@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_DIR="$HOME/projetos/cenps/datacenps"
+MSG="${1:-Atualiza arquivos $(date '+%Y-%m-%d %H:%M')}"
+
+cd "$REPO_DIR"
+git pull --rebase origin main
+git add .
+
+if git diff --cached --quiet; then
+  echo "Nenhuma alteração local nova para enviar."
+else
+  git commit -m "$MSG"
+  git push origin main
+  echo "Sincronizado com sucesso."
+fi
