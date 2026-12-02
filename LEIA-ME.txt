@@ -1,0 +1,94 @@
+============================================================
+ BACKUP DO PROJETO CENPS — ARQUIVO ÚNICO
+============================================================
+
+O QUE É ESTE BACKUP
+-------------------
+Arquivo .7z contendo TUDO o que é necessário para restaurar
+o projeto CENPS em outra máquina:
+
+  - Dumps dos bancos PostgreSQL (legado + novo)
+  - Backup opcional do Firebird (.fdb)
+  - Código-fonte do frontend (React + Vite + TypeScript)
+  - Scripts Python do backend (FastAPI + ETL)
+  - schema.sql regenerado no momento do backup
+  - Log da execução
+  - Este LEIA-ME
+
+ESTRUTURA INTERNA DO ARCHIVE
+----------------------------
+cenps/
+├── bd/                    Dumps dos bancos (.dump)
+├── firebird/              Arquivo .fdb (se incluído)
+├── frontend/              Código-fonte do frontend
+├── *.py, *.sql, *.sh      Scripts do backend
+├── schema.sql             Schema atualizado
+├── backup_projeto.log     Log desta execução
+└── LEIA-ME.txt            Este arquivo
+
+COMO RESTAURAR (passo a passo)
+------------------------------
+1. Extrair o .7z em ~/projetos/:
+
+       cd ~/projetos/
+       7z x /caminho/para/cenps_AAAAMMDD_HHMMSS.7z
+
+   Isso cria/sobrescreve ~/projetos/cenps/ com tudo dentro.
+
+   ATENÇÃO: se já existir uma pasta cenps/ no destino, ela
+   será mesclada. Salve-a antes, se necessário.
+
+2. Restaurar os bancos PostgreSQL:
+
+   a) Inicie o container Docker:
+          docker start postgres_cenps
+
+   b) Crie os bancos vazios:
+          docker exec -i postgres_cenps psql -U postgres \
+              -c "CREATE DATABASE legado_clips_20260921;"
+          docker exec -i postgres_cenps psql -U postgres \
+              -c "CREATE DATABASE novo_db_cenps_20260921;"
+
+   c) Restaure cada dump:
+          docker exec -i postgres_cenps pg_restore -U postgres \
+              -d legado_clips_20260921 < cenps/bd/legado_clips_20260921_*.dump
+
+          docker exec -i postgres_cenps pg_restore -U postgres \
+              -d novo_db_cenps_20260921 < cenps/bd/novo_db_cenps_20260921_*.dump
+
+3. Frontend:
+
+       cd cenps/frontend
+       npm install
+       npm run dev
+       # abre em http://localhost:5173
+
+4. Backend:
+
+       cd cenps
+       python3 -m venv venv
+       source venv/bin/activate
+       pip install fastapi uvicorn psycopg2-binary \
+                   python-jose passlib bcrypt python-multipart
+       uvicorn main:app --reload --port 8000
+       # abre em http://localhost:8000
+
+PRÉ-REQUISITOS
+--------------
+  - Docker com o container postgres_cenps
+  - Node.js 18+ (recomendado via nvm)
+  - Python 3.11+
+  - 7z (p7zip-full) para descompactar
+
+GERADO POR
+----------
+Script: ~/projetos/cenps/bkp_projeto_cenps.sh
+Função: backup unificado (banco + backend + frontend + schema)
+
+OBSERVAÇÕES
+-----------
+- Cada execução gera um arquivo novo com timestamp diferente.
+- Backups antigos NÃO são removidos automaticamente.
+- O log completo de cada execução está em backup_projeto.log,
+  tanto na pasta bkp/ quanto dentro deste archive.
+============================================================

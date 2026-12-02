@@ -1,0 +1,2074 @@
+═══════════════════════════════════════════════════════════
+ MAPA DE CÓDIGO — CENPS
+ Gerado em: 2026-12-02 13:35:29
+═══════════════════════════════════════════════════════════
+
+## ÁRVORE
+
+frontend/src/api/client.ts
+frontend/src/App.tsx
+frontend/src/auth/AuthContext.tsx
+frontend/src/auth/ProtectedRoute.tsx
+frontend/src/components/Breadcrumb.tsx
+frontend/src/components/Campo.tsx
+frontend/src/components/DateInputBR.tsx
+frontend/src/components/DevInfo.tsx
+frontend/src/components/FamiliaresEditor.tsx
+frontend/src/components/FiltrosRelatorio.tsx
+frontend/src/components/FormularioEnterTab.tsx
+frontend/src/components/GradeComData.tsx
+frontend/src/components/GradeOcupacao.tsx
+frontend/src/components/JsonViewer.tsx
+frontend/src/components/Layout.tsx
+frontend/src/components/MenuSuperior.tsx
+frontend/src/components/ModalAguardarRetorno.tsx
+frontend/src/components/ModalDetalheCelula.tsx
+frontend/src/components/ModalEditarAgendamento.tsx
+frontend/src/components/ModalExcluirAgendamento.tsx
+frontend/src/components/ModalFrequencia.tsx
+frontend/src/components/ModalGerenciarAtendimento.tsx
+frontend/src/components/ModalLimparFrequencia.tsx
+frontend/src/components/PaginaDetalhe.tsx
+frontend/src/components/tabelaAlinhamento.ts
+frontend/src/components/TabelaHistoricoPaciente.tsx
+frontend/src/components/TabelaPAdia.tsx
+frontend/src/components/TabelaPadrao.tsx
+frontend/src/config/menuStyles.ts
+frontend/src/config/menu.ts
+frontend/src/contexts/DevModeContext.tsx
+frontend/src/hooks/useApiQuery.ts
+frontend/src/hooks/useAutoHideHeader.ts
+frontend/src/main.tsx
+frontend/src/pages/Agenda/AgendaDia.tsx
+frontend/src/pages/Agenda/FormNovoAgendamento.tsx
+frontend/src/pages/Agenda/FormPrimeiroAtendimento.tsx
+frontend/src/pages/Agenda/FormReserva.tsx
+frontend/src/pages/Agenda/GradeOcupacao.tsx
+frontend/src/pages/Agenda/HistoricoPacienteSecao.tsx
+frontend/src/pages/Agenda/ListaPADiaSecao.tsx
+frontend/src/pages/Agenda/ModalNovoAgendamento.tsx
+frontend/src/pages/Agenda/ModalReserva.tsx
+frontend/src/pages/Cadastros/AtendimentoDetalhe.tsx
+frontend/src/pages/Cadastros/Atendimentos.tsx
+frontend/src/pages/Cadastros/ColaboradorDetalhe.tsx
+frontend/src/pages/Cadastros/ColaboradorEditar.tsx
+frontend/src/pages/Cadastros/Colaboradores.tsx
+frontend/src/pages/Cadastros/ColaboradorNovo.tsx
+frontend/src/pages/Cadastros/PacienteDetalhe.tsx
+frontend/src/pages/Cadastros/PacienteEditar.tsx
+frontend/src/pages/Cadastros/Pacientes.tsx
+frontend/src/pages/Etiquetas/CartaoRetorno.tsx
+frontend/src/pages/Etiquetas/Prontuario.tsx
+frontend/src/pages/Legado/BuscaGeral.tsx
+frontend/src/pages/Legado/Diagnostico.tsx
+frontend/src/pages/Legado/secoes/SecaoAgendamentoTemporario.tsx
+frontend/src/pages/Legado/secoes/SecaoCadastroSemAtendimento.tsx
+frontend/src/pages/Legado/secoes/SecaoPAExcluidoSemProntuario.tsx
+frontend/src/pages/Legado/secoes/SecaoPAMantidoSemProntuario.tsx
+frontend/src/pages/Legado/secoes/SecaoSemResponsavel.tsx
+frontend/src/pages/Login.tsx
+frontend/src/pages/Relatorios/Acolhimentos.tsx
+frontend/src/pages/Relatorios/AgendaDia.tsx
+frontend/src/pages/Relatorios/AgendaPeriodo.tsx
+frontend/src/pages/Relatorios/AtendimentosPaciente.tsx
+frontend/src/pages/Relatorios/AtendimentosResponsavel.tsx
+frontend/src/pages/Relatorios/AtendimentosSupervisor.tsx
+frontend/src/pages/Relatorios/DetalhamentoAtendimentos.tsx
+frontend/src/pages/Relatorios/EstatisticasMensais.tsx
+frontend/src/pages/Relatorios/PrimeirosAtendimentos.tsx
+frontend/src/pages/Relatorios/SituacaoPacientes.tsx
+frontend/src/theme.ts
+frontend/src/utils/categoria.ts
+frontend/src/utils/coresDominio.ts
+frontend/src/utils/formatters.ts
+frontend/src/utils/inconsistencias.ts
+frontend/src/utils/relatorios.tsx
+
+bkp_projeto_cenps.sh
+criar_novo_db_cenps.py
+gerar_contexto_ia.sh
+gerar_mapa_codigo.sh
+iniciar_dev.sh
+main.py
+migrar_legado_final.py
+start_backend.sh
+start_frontend.sh
+
+═══════════════════════════════════════════════════════════
+## BACKEND (Python)
+═══════════════════════════════════════════════════════════
+
+### criar_novo_db_cenps.py — 1216 linhas
+
+Propósito:
+# ============================================================
+# HASH DE SENHAS (bcrypt)
+# ============================================================
+# Contexto para hash de senhas usando bcrypt
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+# ============================================================
+# CONFIGURAÇÕES
+# ============================================================
+
+Imports:
+import psycopg2
+import psycopg2.extras
+from passlib.context import CryptContext
+
+Endpoints e funções:
+566:def get_connection(config):
+569:def criar_banco_se_nao_existe():
+590:def executar_ddl(cur):
+599:def truncate_tables(cur):
+624:def obter_ids_validos(cur, tabela):
+628:def obter_codigos_estados(cur):
+636:def migrar_estados(cur_origem, cur_destino):
+645:def migrar_funcoes(cur_origem, cur_destino):
+654:def migrar_status_atendimento(cur_origem, cur_destino):
+663:def migrar_salas(cur_origem, cur_destino):
+672:def migrar_horarios(cur_origem, cur_destino):
+683:def migrar_tipo_frequencia(cur_origem, cur_destino):
+692:def migrar_estados_civis(cur_origem, cur_destino):
+701:def migrar_pacientes(cur_origem, cur_destino):
+751:def migrar_colaboradores(cur_origem, cur_destino):
+781:def migrar_familiares(cur_origem, cur_destino):
+795:def migrar_atendimentos(cur_origem, cur_destino):
+815:def migrar_agendamentos(cur_origem, cur_destino,
+882:def migrar_atendimento_agenda(cur_origem, cur_destino, ids_atendimentos_validos, ids_agendamentos_validos):
+917:def migrar_agenda_responsaveis(cur_origem, cur_destino, ids_agendamentos_validos, ids_colaboradores_validos):
+951:def migrar_agenda_externa(cur_origem, cur_destino, ids_agendamentos_validos):
+987:def migrar_agendaprimeiroatendimento(cur_origem, cur_destino, ids_agendamentos_validos, ids_status, ids_freq):
+1043:def migrar_atendimento_familiares(cur_origem, cur_destino,
+1084:def ajustar_sequencias(cur):
+1098:def migrar_schema_legado(cur):
+1124:def main():
+
+---
+
+### main.py — 10465 linhas
+
+Propósito:
+# ============================================================
+# SEGURANÇA (JWT e bcrypt)
+# ============================================================
+#from passlib.context import CryptContext
+
+Imports:
+from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi.openapi.utils import get_openapi
+from fastapi.middleware.cors import CORSMiddleware   # ⬅️ adicione aqui
+from fastapi.routing import APIRoute
+from datetime import date, datetime
+from typing import Optional, List, Callable
+import psycopg2
+from psycopg2.extras import RealDictCursor
+import locale
+import re
+import asyncio
+import io
+import csv
+from jose import JWTError, jwt
+from datetime import timedelta
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from fastapi import Depends, status, Body
+from pydantic import BaseModel
+import functools
+from fastapi.middleware.cors import CORSMiddleware
+
+Endpoints e funções:
+33:def formatar_data_com_dia_semana(data):
+52:def _resolver_periodo(
+108:def _buscar_pacientes_do_agendamento(
+203:def _buscar_pacientes_batch(
+311:def limpar_string(valor):
+322:def sanitizar_dados(dados):
+340:class SanitizedRoute(APIRoute):
+380:def custom_openapi():
+418:def get_db_connection():
+442:def verify_password(plain_password, hashed_password):
+449:def validar_dupla_confirmacao(
+517:def create_access_token(data: dict, expires_delta: timedelta = None):
+527:async def get_current_user(token: str = Depends(oauth2_scheme)):
+545:@app.post("/auth/login", tags=["Autenticação"])
+546:def login(form_data: OAuth2PasswordRequestForm = Depends()):
+577:class SenhaConfirmPayload(BaseModel):
+581:@app.post("/auth/confirmar-senha", tags=["Autenticação"])
+582:def confirmar_senha(
+623:@app.get("/", tags=["Status"])
+624:def status_api():
+647:@app.get("/cadastros/pacientes/busca", tags=["Cadastros"])
+648:def cadastros_busca_pacientes(
+742:@app.get("/cadastros/pacientes/verificar-duplicidade", tags=["Cadastros"])
+743:def verificar_duplicidade_paciente(
+819:@app.get("/cadastros/pacientes/verificar-hc", tags=["Cadastros"])
+820:def verificar_hc_paciente(
+870:@app.get("/cadastros/pacientes/{paciente_id}", tags=["Cadastros"])
+871:def cadastros_obter_paciente(
+925:@app.get("/cadastros/estados", tags=["Cadastros"])
+926:def listar_estados(current_user: dict = Depends(get_current_user)):
+939:@app.get("/cadastros/estados-civis", tags=["Cadastros"])
+940:def listar_estados_civis(current_user: dict = Depends(get_current_user)):
+961:class PacienteUpdate(BaseModel):
+983:@app.patch("/cadastros/pacientes/{paciente_id}", tags=["Cadastros"])
+984:def atualizar_paciente(
+1144:class ExclusaoPayload(BaseModel):
+1148:@app.delete("/cadastros/pacientes/{paciente_id}", tags=["Cadastros"])
+1149:def excluir_paciente(
+1243:@app.get("/cadastros/pacientes/{paciente_id}/familiares", tags=["Cadastros"])
+1244:def listar_familiares_do_paciente(
+1283:class FamiliarPayload(BaseModel):
+1289:@app.post("/cadastros/pacientes/{paciente_id}/familiares", tags=["Cadastros"])
+1290:def criar_familiar(
+1339:@app.patch("/cadastros/pacientes/{paciente_id}/familiares/{familiar_id}", tags=["Cadastros"])
+1340:def editar_familiar(
+1396:@app.delete("/cadastros/pacientes/{paciente_id}/familiares/{familiar_id}", tags=["Cadastros"])
+1397:def excluir_familiar(
+1465:@app.get("/cadastros/colaboradores/busca", tags=["Cadastros"])
+1466:def cadastros_busca_colaboradores(
+1524:@app.get("/cadastros/funcoes", tags=["Cadastros"])
+1525:def listar_funcoes(
+1546:@app.get("/cadastros/colaboradores/responsaveis", tags=["Cadastros"])
+1547:def listar_responsaveis(
+1593:@app.get("/cadastros/colaboradores/supervisores", tags=["Cadastros"])
+1594:def listar_supervisores(
+1622:@app.get("/cadastros/colaboradores/verificar-nome", tags=["Cadastros"])
+1623:def verificar_nome_colaborador(
+1683:@app.get("/cadastros/colaboradores/verificar-matricula", tags=["Cadastros"])
+1684:def verificar_matricula_colaborador(
+1734:@app.get("/cadastros/colaboradores/{colaborador_id}", tags=["Cadastros"])
+1735:def cadastros_obter_colaborador(
+1779:class ColaboradorNovo(BaseModel):
+1789:@app.post("/cadastros/colaboradores", tags=["Cadastros"])
+1790:def criar_colaborador(
+1905:class ColaboradorUpdate(BaseModel):
+1915:@app.patch("/cadastros/colaboradores/{colaborador_id}", tags=["Cadastros"])
+1916:def atualizar_colaborador(
+2055:class ReatribuirPayload(BaseModel):
+2062:@app.post("/cadastros/colaboradores/{colaborador_id}/reatribuir", tags=["Cadastros"])
+2063:def reatribuir_vinculos_colaborador(
+2205:class ExclusaoColaboradorPayload(BaseModel):
+2209:@app.delete("/cadastros/colaboradores/{colaborador_id}", tags=["Cadastros"])
+2210:def excluir_colaborador(
+2311:class SenhaUpdate(BaseModel):
+2316:@app.patch("/auth/alterar-senha", tags=["Autenticação"])
+2317:def alterar_minha_senha(
+2397:@app.get("/cadastros/atendimentos/busca", tags=["Cadastros"])
+2398:def cadastros_busca_atendimentos(
+2494:@app.get("/cadastros/status-atendimento", tags=["Cadastros"])
+2495:def listar_status_atendimento(
+2520:@app.get("/cadastros/status-atendimento/com-contagem", tags=["Cadastros"])
+2521:def listar_status_com_contagem(
+2583:@app.get("/cadastros/atendimentos/{atendimento_id}", tags=["Cadastros"])
+2584:def cadastros_obter_atendimento(
+2631:@app.patch("/cadastros/atendimentos/{atendimento_id}/status", tags=["Cadastros"])
+2632:def alterar_status_atendimento(
+2737:@app.get("/agenda/agendamento", tags=["Agenda"])
+2738:def historico_paciente_para_agendamento(
+2878:@app.get("/agenda/agendamento/{agendamento_id}", tags=["Agenda"])
+2879:def obter_agendamento_para_retorno(
+3028:class AgendamentoEditarPayload(BaseModel):
+3034:@app.patch("/agenda/agendamentos/{agendamento_id}", tags=["Agenda"])
+3035:def editar_agendamento(
+3145:class AguardarRetornoPayload(BaseModel):
+3149:@app.patch("/agenda/agendamentos/{agendamento_id}/aguardar-retorno", tags=["Agenda"])
+3150:def atualizar_aguardar_retorno(
+3224:class AgendamentoExcluirPayload(BaseModel):
+3228:@app.delete("/agenda/agendamentos/{agendamento_id}", tags=["Agenda"])
+3229:def excluir_agendamento(
+3284:@app.get("/agenda/disponibilidade", tags=["Agenda"])
+3285:def disponibilidade_salas(
+3329:@app.get("/agenda/dia", tags=["Agenda"])
+3330:def agenda_dia(
+3675:def _detectar_conflitos_pessoa(
+3815:class VerificarSobreposicaoPayload(BaseModel):
+3824:@app.post("/agenda/verificar-sobreposicao", tags=["Agenda"])
+3825:def verificar_sobreposicao_pessoa(
+3856:@app.get("/agenda/verificar-sobreposicao-agendamento/{agendamento_id}", tags=["Agenda"])
+3857:def verificar_sobreposicao_agendamento(
+3943:class FrequenciaResponsavel(BaseModel):
+3948:class FrequenciaPaciente(BaseModel):
+3954:class FrequenciaPayload(BaseModel):
+3961:def _validar_consistencia_frequencia(responsaveis, pacientes):
+4031:@app.post("/agenda/frequencia", tags=["Agenda"])
+4032:def registrar_frequencia(
+4245:class LimparFrequenciaPayload(BaseModel):
+4250:@app.post("/agenda/frequencia/limpar", tags=["Agenda"])
+4251:def limpar_frequencia(
+4394:class ConverterPacientePayload(BaseModel):
+4402:@app.post("/agenda/converter-paciente", tags=["Agenda"])
+4403:def converter_paciente(
+4516:@app.get("/agenda/reservas", tags=["Agenda"])
+4517:def listar_reservas_salas(
+4570:class ReservaCelula(BaseModel):
+4576:class ReservaCriarPayload(BaseModel):
+4581:class ReservaVerificarPayload(BaseModel):
+4586:def _validar_reserva_payload(dados):
+4598:def _coletar_conflitos(cur, datas, celulas):
+4624:@app.post("/agenda/reservas/verificar", tags=["Agenda"])
+4625:def verificar_reservas(
+4692:@app.post("/agenda/reservas", tags=["Agenda"])
+4693:def criar_reservas(
+4784:class ReservaExcluirPayload(BaseModel):
+4789:@app.delete("/agenda/reservas", tags=["Agenda"])
+4790:def excluir_reservas(
+4855:@app.get("/agenda/primeiro-atendimento", tags=["Agenda"])
+4856:def listar_primeiros_atendimentos(
+4982:class PacientePrimeiroAtendimento(BaseModel):
+4987:class PrimeiroAtendimentoPayload(BaseModel):
+5002:class AtendimentoNovoAgendamento(BaseModel):
+5007:class NovoAgendamentoPayload(BaseModel):
+5020:@app.post("/agenda/primeiro-atendimento", tags=["Agenda"])
+5021:def criar_primeiro_atendimento(
+5263:@app.post("/agenda/novo-agendamento", tags=["Agenda"])
+5264:def criar_novo_agendamento(
+5621:@app.get("/relatorio/agenda-dia", tags=["Relatórios"])
+5622:def registro_atendimentos_dia(
+5935:@app.get("/relatorio/agenda-periodo", tags=["Relatórios"])
+5936:def registro_atendimentos_periodo(
+6255:@app.get("/relatorio/ocupacao", tags=["Relatórios"])
+6256:def relatorio_ocupacao_salas(
+6389:@app.get("/relatorio/estatisticas-mensais", tags=["Relatórios"])
+6390:def relatorio_estatisticas_mensais(
+7038:@app.get("/relatorio/primeiros-atendimentos", tags=["Relatórios"])
+7039:def relatorio_primeiros_atendimentos(
+7780:@app.get("/relatorio/atendimentos-paciente", tags=["Relatórios"])
+7781:def relatorio_atendimentos_paciente(
+8003:@app.get("/relatorio/atendimentos-responsavel", tags=["Relatórios"])
+8004:def relatorio_atendimentos_por_responsavel(
+8282:@app.get("/relatorio/atendimentos-por-supervisor", tags=["Relatórios"])
+8283:def relatorio_atendimentos_por_supervisor(
+8579:@app.get("/relatorio/situacao-pacientes", tags=["Relatórios"])
+8580:def relatorio_situacao_pacientes(
+8667:@app.get("/relatorio/detalhamento-atendimentos", tags=["Relatórios"])
+8668:def relatorio_detalhamento_atendimentos(
+9035:@app.get("/etiquetas/cartao-retorno", tags=["Etiquetas"])
+9036:def etiqueta_cartao_retorno(
+9103:@app.get("/etiquetas/prontuario", tags=["Etiquetas"])
+9104:def etiqueta_prontuario(
+9169:@app.get("/diagnostico/resumo", tags=["Legado"])
+9170:def diagnostico_resumo(current_user: dict = Depends(get_current_user)):
+9269:@app.get("/diagnostico/sem-responsavel", tags=["Legado"])
+9270:def diagnostico_sem_responsavel(
+9473:@app.get("/diagnostico/pa-excluido-sem-prontuario", tags=["Legado"])
+9474:def diagnostico_pa_excluido_sem_prontuario(
+9610:@app.get("/diagnostico/pa-mantido-sem-prontuario", tags=["Legado"])
+9611:def diagnostico_pa_mantido_sem_prontuario(
+9847:@app.get("/diagnostico/cadastro-sem-atendimento", tags=["Legado"])
+9848:def diagnostico_cadastro_sem_atendimento(
+9998:@app.get("/diagnostico/agendamento-temporario", tags=["Legado"])
+9999:def diagnostico_agendamento_temporario(
+10175:@app.get("/legado/busca-geral", tags=["Legado"])
+10176:def busca_geral_legado(
+
+---
+
+### migrar_legado_final.py — 156 linhas
+
+Propósito:
+# ============================================================
+# CONFIGURAÇÕES
+# ============================================================
+FB_HOST = "localhost"
+FB_PORT = 3051
+FB_DATABASE = "/firebird/data/legado_novo_20260921.fdb"
+FB_USER = "SYSDBA"
+FB_PASSWORD = "masterkey"
+
+Imports:
+import fdb
+import psycopg2
+from psycopg2.extras import execute_values
+
+Endpoints e funções:
+26:def decodificar_para_texto(valor):
+58:def migrar_banco_direto():
+
+---
+
+═══════════════════════════════════════════════════════════
+## FRONTEND (TypeScript/React)
+═══════════════════════════════════════════════════════════
+
+### frontend/src/api/client.ts — 56 linhas
+
+Propósito:
+// ------------------------------------------------------------
+
+Imports (não-Mantine):
+import axios from 'axios';
+
+Exports e tipos:
+4:const TOKEN_KEY = 'cenps_token';
+6:export const api = axios.create({
+54:export function apiUrl(path: string): string {
+
+---
+
+### frontend/src/App.tsx — 97 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { Routes, Route, Navigate } from 'react-router-dom';
+import { Layout } from './components/Layout';
+import { Login } from './pages/Login';
+import { ProtectedRoute } from './auth/ProtectedRoute';
+import { Pacientes } from './pages/Cadastros/Pacientes';
+import { PacienteDetalhe } from './pages/Cadastros/PacienteDetalhe';
+import { PacienteEditar } from './pages/Cadastros/PacienteEditar';
+import { Colaboradores } from './pages/Cadastros/Colaboradores';
+import { ColaboradorDetalhe } from './pages/Cadastros/ColaboradorDetalhe';
+import { ColaboradorEditar } from './pages/Cadastros/ColaboradorEditar';
+import { ColaboradorNovo } from './pages/Cadastros/ColaboradorNovo';
+import { Atendimentos } from './pages/Cadastros/Atendimentos';
+import { AtendimentoDetalhe } from './pages/Cadastros/AtendimentoDetalhe';
+import { AgendaDia } from './pages/Agenda/AgendaDia';
+import { GradeOcupacaoPage } from './pages/Agenda/GradeOcupacao';
+
+Exports e tipos:
+31:export default function App() {
+90:function EmConstrucao({ titulo }: { titulo: string }) {
+
+---
+
+### frontend/src/auth/AuthContext.tsx — 84 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { api } from '../api/client';
+
+Exports e tipos:
+5:const TOKEN_KEY = 'cenps_token';
+6:const USER_KEY = 'cenps_user';
+8:export type UsuarioLogado = {
+13:type AuthContextType = {
+21:const AuthContext = createContext<AuthContextType | undefined>(undefined);
+23:export function AuthProvider({ children }: { children: ReactNode }) {
+80:export function useAuth() {
+
+---
+
+### frontend/src/auth/ProtectedRoute.tsx — 15 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { Navigate, useLocation } from 'react-router-dom';
+import { useAuth } from './AuthContext';
+
+Exports e tipos:
+5:export function ProtectedRoute({ children }: { children: ReactNode }) {
+
+---
+
+### frontend/src/components/Breadcrumb.tsx — 77 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { Link } from 'react-router-dom';
+
+Exports e tipos:
+5:export type BreadcrumbItem = {
+13:type Props = {
+26:export function Breadcrumb({ items }: Props) {
+
+---
+
+### frontend/src/components/Campo.tsx — 43 linhas
+
+Propósito:
+// Fichas de detalhe: campos vazios mostram "—" (Política 4.4, exceção)
+
+Imports (não-Mantine):
+
+Exports e tipos:
+4:export function Campo({
+22:export function CampoImpresso(props: {
+30:export function CampoBooleano({ rotulo, valor }: { rotulo: string; valor: boolean | null }) {
+
+---
+
+### frontend/src/components/DateInputBR.tsx — 191 linhas
+
+Propósito:
+/**
+ * Entrada de data no padrão brasileiro (dd/mm/aaaa).
+ * Comportamento:
+ *   - Digitação livre com máscara automática: "27032026" → "27/03/2026"
+ *   - Botão ✕ limpa o campo
+ *   - Botão 📅 abre calendário em popover (pt-br)
+
+Imports (não-Mantine):
+import dayjs from 'dayjs';
+
+Exports e tipos:
+22:type Props = {
+36:function aplicarMascara(texto: string): string {
+44:function brParaISO(texto: string): string | null {
+70:function isoParaBR(iso: string | null): string {
+77:export function DateInputBR({
+
+---
+
+### frontend/src/components/DevInfo.tsx — 79 linhas
+
+Propósito:
+/**
+ * Bloco de informações do desenvolvedor.
+ * Renderiza SOMENTE quando a Visão do Desenvolvedor está ativa
+ * (toggle no menu do usuário → Ferramentas).
+ * Toda tela que consome endpoint deve incluir este componente
+ * no final da estrutura, envolvendo (ou não) o JsonViewer.
+
+Imports (não-Mantine):
+import { useDevMode } from '../contexts/DevModeContext';
+
+Exports e tipos:
+21:type Props = {
+28:export function DevInfo({ endpoints, urlChamada, children }: Props) {
+
+---
+
+### frontend/src/components/FamiliaresEditor.tsx — 317 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../hooks/useApiQuery';
+import { api } from '../api/client';
+import { ouTraco } from '../utils/formatters';
+
+Exports e tipos:
+10:type Familiar = {
+17:type RespostaFamiliares = {
+22:type FormFamiliar = {
+28:const FORM_VAZIO: FormFamiliar = { nome: '', grau_parentesco: '', prontuario_hc: '' };
+30:const SUGESTOES_PARENTESCO = [
+35:export function FamiliaresEditor({ pacienteId }: { pacienteId: string }) {
+
+---
+
+### frontend/src/components/FiltrosRelatorio.tsx — 66 linhas
+
+Propósito:
+// ─────────────────────────────────────────────────────────────
+//  Filtros de relatório de atendimentos (27/10/2026)
+//  Consolida os controles que estavam duplicados em
+//  AtendimentosPaciente, AtendimentosResponsavel e
+//  AtendimentosSupervisor.
+//  "Consolidar frequências" é independente (on/off).
+
+Imports (não-Mantine):
+
+Exports e tipos:
+21:export type FiltroTipo = 'todos' | 'realizados' | 'pendentes' | 'inconsistentes';
+23:interface Props {
+30:export function FiltrosRelatorio({
+
+---
+
+### frontend/src/components/FormularioEnterTab.tsx — 85 linhas
+
+Propósito:
+/**
+ * FormularioEnterTab
+ * Formulário para telas de ESCRITA (cadastro / edição / criação).
+ * Diferente do padrão de telas de busca: aqui, Enter NÃO submete o form.
+ * Regras:
+ *   - Enter em campo de texto/número/data  -> move foco para o próximo
+
+Imports (não-Mantine):
+
+Exports e tipos:
+20:type Props = {
+26:const SELETOR_FOCAVEIS =
+32:function ehElementoFocavelVisivel(el: HTMLElement): boolean {
+39:function permiteEnterNativo(el: HTMLElement): boolean {
+51:export function FormularioEnterTab({ onSubmit, children, noValidate }: Props) {
+
+---
+
+### frontend/src/components/GradeComData.tsx — 198 linhas
+
+Propósito:
+// ============================================================
+// GradeComData — datepicker + grade de ocupação, controlado.
+// Usado em:
+//   - ModalEditarAgendamento (editar agendamento existente)
+//   - ModalNovoAgendamento   (criar novo agendamento / retorno)
+// Contrato:
+
+Imports (não-Mantine):
+import { useApiQuery } from '../hooks/useApiQuery';
+import { DateInputBR } from './DateInputBR';
+import {
+import { formatarDataComDiaSemana } from '../utils/formatters';
+
+Exports e tipos:
+30:type Ocupacao = {
+35:export type PosicaoOriginal = {
+41:type Props = {
+58:export function GradeComData({
+
+---
+
+### frontend/src/components/GradeOcupacao.tsx — 573 linhas
+
+Propósito:
+// ─────────────────────────────────────────────────────────────
+// Tipos públicos
+// ─────────────────────────────────────────────────────────────
+
+Imports (não-Mantine):
+
+Exports e tipos:
+8:export type HorarioItem = {
+18:export type SalaOcup = {
+24:export type CelulaInfo = {
+33:export type ModoGrade = 'readonly' | 'single' | 'multi' | 'dispatch';
+35:export type LegendaItem = {
+40:type GradeOcupacaoProps = {
+95:function chaveCelula(sala_id: number, horario: string): string {
+99:function ehPrimeiroAtendimento(tipo: string | null | undefined): boolean {
+107:export function GradeOcupacao({
+
+---
+
+### frontend/src/components/JsonViewer.tsx — 100 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+
+Exports e tipos:
+4:type Props = {
+10:export function JsonViewer({
+
+---
+
+### frontend/src/components/Layout.tsx — 220 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { Outlet, Link as RouterLink, useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth/AuthContext';
+import { useDevMode } from '../contexts/DevModeContext';
+import { useAutoHideHeader } from '../hooks/useAutoHideHeader';
+import { MenuSuperior } from './MenuSuperior';
+import { AZUL, FUNDO_HOVER, FONTE_MENU } from '../config/menuStyles';
+import { api } from '../api/client';
+
+Exports e tipos:
+15:function hojeISO(): string {
+22:export function Layout() {
+
+---
+
+### frontend/src/components/MenuSuperior.tsx — 108 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useLocation, useNavigate } from 'react-router-dom';
+import { MENU, AJUDA_ITEM, type GrupoMenu } from '../config/menu';
+import { AZUL, FUNDO_HOVER, PRETO, FONTE_MENU } from '../config/menuStyles';
+
+Exports e tipos:
+8:function hojeISO(): string {
+15:export function MenuSuperior() {
+
+---
+
+### frontend/src/components/ModalAguardarRetorno.tsx — 98 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { api } from '../api/client';
+
+Exports e tipos:
+5:type Props = {
+12:export function ModalAguardarRetorno({
+
+---
+
+### frontend/src/components/ModalDetalheCelula.tsx — 204 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useNavigate } from 'react-router-dom';
+import { api } from '../api/client';
+import { formatarData, ouTraco } from '../utils/formatters';
+
+Exports e tipos:
+7:export type InfoCelulaOcupada = {
+16:type ColaboradorSimples = { id: number; nome: string };
+18:type Props = {
+30:export function ModalDetalheCelula({
+
+---
+
+### frontend/src/components/ModalEditarAgendamento.tsx — 257 linhas
+
+Propósito:
+// ============================================================
+// ModalEditarAgendamento — edição de data/sala/horário.
+// Desde o refactor que extraiu GradeComData, este modal concentra-se
+// na lógica de edição: confirmar PATCH, detectar no-op, mostrar erro.
+// Toda a parte visual de grade + datepicker + preview vem do
+// componente compartilhado GradeComData.
+
+Imports (não-Mantine):
+import {
+import { api } from '../api/client';
+import { GradeComData, type PosicaoOriginal } from './GradeComData';
+import type { CelulaInfo } from './GradeOcupacao';
+import { formatarData } from '../utils/formatters';
+
+Exports e tipos:
+19:export type AgendamentoParaEditar = {
+30:type DetalheAgendamento = {
+47:type Props = {
+56:function hhmm(hora: string | null | undefined): string {
+61:export function ModalEditarAgendamento({
+
+---
+
+### frontend/src/components/ModalExcluirAgendamento.tsx — 156 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { api } from '../api/client';
+import { formatarData } from '../utils/formatters';
+import { categoriaLabel } from '../utils/categoria';
+
+Exports e tipos:
+9:export type AgendamentoParaExcluir = {
+21:type Props = {
+28:export function ModalExcluirAgendamento({
+
+---
+
+### frontend/src/components/ModalFrequencia.tsx — 849 linhas
+
+Propósito:
+// ─────────────────────────────────────────────────────────────
+
+Imports (não-Mantine):
+import {
+import { api } from '../api/client';
+import { DateInputBR } from './DateInputBR';
+import { ModalLimparFrequencia } from './ModalLimparFrequencia';
+import { ouTraco, formatarData } from '../utils/formatters';
+
+Exports e tipos:
+16:type Paciente = {
+27:type Responsavel = {
+33:type Agendamento = {
+44:type Props = {
+50:type FreqResp = {
+56:type FreqPac = {
+64:type ConversaoEstado = {
+83:const SIGLA_PARA_ID: Record<string, number> = {
+91:const OPCOES_RESP_1 = [
+96:const OPCOES_RESP_N = [
+102:const OPCOES_PAC = [
+113:function calcularProblemas(freqResp: FreqResp[], freqPac: FreqPac[]): string[] {
+
+---
+
+### frontend/src/components/ModalGerenciarAtendimento.tsx — 276 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../hooks/useApiQuery';
+import { formatarData } from '../utils/formatters';
+import { ModalEditarAgendamento, type AgendamentoParaEditar } from './ModalEditarAgendamento';
+import { ModalExcluirAgendamento, type AgendamentoParaExcluir } from './ModalExcluirAgendamento';
+import { TabelaPAdia } from './TabelaPAdia';
+import { TabelaHistoricoPaciente } from './TabelaHistoricoPaciente';
+
+Exports e tipos:
+12:type ColaboradorSimples = { id: number; nome: string };
+14:type Props = {
+25:type Detalhe = {
+39:type ItemLista = {
+61:type HistoricoResp = {
+66:export function ModalGerenciarAtendimento({
+
+---
+
+### frontend/src/components/ModalLimparFrequencia.tsx — 137 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { api } from '../api/client';
+
+Exports e tipos:
+7:interface Props {
+23:export function ModalLimparFrequencia({ agendamentoId, onClose, onSucesso }: Props) {
+
+---
+
+### frontend/src/components/PaginaDetalhe.tsx — 65 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useNavigate } from 'react-router-dom';
+import { Breadcrumb, type BreadcrumbItem } from './Breadcrumb';
+
+Exports e tipos:
+6:type Props = {
+16:export function PaginaDetalhe({ titulo, subtitulo, breadcrumb, children, voltarPara }: Props) {
+51:type SecaoProps = {
+56:export function SecaoDetalhe({ titulo, children }: SecaoProps) {
+
+---
+
+### frontend/src/components/tabelaAlinhamento.ts — 36 linhas
+
+Propósito:
+/**
+ * Constantes de alinhamento para colunas de TabelaPadrao.
+ * Regras (definidas 23/11/2026):
+ *   - Header: SEMPRE left (forçado via CSS em TabelaPadrao)
+ *   - Números, datas, horas, siglas, badges, tipo, sala, função, faixa: CENTER
+ *   - Nomes, textos longos, locais, telefone, email, endereço, observação: LEFT
+
+Imports (não-Mantine):
+
+Exports e tipos:
+16:export const ALINHAR = {
+
+---
+
+### frontend/src/components/TabelaHistoricoPaciente.tsx — 190 linhas
+
+Propósito:
+// ============================================================
+// Tabela compartilhada de Histórico do Paciente.
+// Usada em dois contextos:
+//   - FormNovoAgendamento (retorno de paciente convertido)
+//   - ModalGerenciarAtendimento (modo N/F, aberto pelo hub)
+// Colunas: Data | Hora | Sala | Tipo de sessão | Situação | Ações
+
+Imports (não-Mantine):
+import { formatarData, ouTraco } from '../utils/formatters';
+import { categoriaLabel, categoriaCor } from '../utils/categoria';
+import { TabelaPadrao } from './TabelaPadrao';
+import { ALINHAR } from './tabelaAlinhamento';
+
+Exports e tipos:
+27:export type HistoricoItem = {
+46:const PAGINA_TAMANHO = 10;
+48:type Props = {
+58:export function TabelaHistoricoPaciente({
+
+---
+
+### frontend/src/components/TabelaPAdia.tsx — 137 linhas
+
+Propósito:
+// ============================================================
+// Tabela compartilhada de Primeiros Atendimentos do Dia (PA).
+// Usada em dois contextos:
+//   - FormPrimeiroAtendimento (tela de agendar retorno de PA)
+//   - ModalGerenciarAtendimento (modo PA, aberto pelo hub de célula)
+// Colunas: Hora | Sala | Tipo | Paciente | Situação | Ações
+
+Imports (não-Mantine):
+import { ouTraco } from '../utils/formatters';
+import { categoriaLabel, categoriaCor } from '../utils/categoria';
+import { TabelaPadrao } from './TabelaPadrao';
+import { ALINHAR } from './tabelaAlinhamento';
+
+Exports e tipos:
+20:export type PAItem = {
+42:type Props = {
+50:function horaDe(item: PAItem): string {
+55:export function TabelaPAdia({
+
+---
+
+### frontend/src/components/TabelaPadrao.tsx — 52 linhas
+
+Propósito:
+/**
+ * TabelaPadrao — wrapper do mantine-datatable com os defaults do CENPS.
+ * Padrão (definido 19/11/2026, atualizado 23/11/2026):
+ *   - fontSize: 14px (fz="sm")
+ *   - striped, highlightOnHover, withTableBorder, withColumnBorders
+ *   - Header das colunas: sempre LEFT (forçado via CSS)
+
+Imports (não-Mantine):
+import { DataTable, type DataTableProps } from 'mantine-datatable';
+import './tabelaPadrao.css';
+
+Exports e tipos:
+19:export function TabelaPadrao<T = any>(props: DataTableProps<T>) {
+
+---
+
+### frontend/src/config/menuStyles.ts — 4 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+
+Exports e tipos:
+1:export const AZUL = 'var(--mantine-color-cenps-8)';
+2:export const FUNDO_HOVER = 'var(--mantine-color-cenps-0)';
+3:export const PRETO = '#1e293b';
+4:export const FONTE_MENU = 16;
+
+---
+
+### frontend/src/config/menu.ts — 61 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+
+Exports e tipos:
+1:export type ItemMenu = {
+6:export type GrupoMenu = {
+11:export const MENU: GrupoMenu[] = [
+58:export const AJUDA_ITEM = {
+
+---
+
+### frontend/src/contexts/DevModeContext.tsx — 44 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+
+Exports e tipos:
+3:const STORAGE_KEY = 'cenps_dev_mode';
+5:type DevModeContextType = {
+10:const DevModeContext = createContext<DevModeContextType | null>(null);
+12:export function DevModeProvider({ children }: { children: ReactNode }) {
+38:export function useDevMode() {
+
+---
+
+### frontend/src/hooks/useApiQuery.ts — 65 linhas
+
+Propósito:
+/**
+ * Hook para carregar dados de um endpoint automaticamente
+ * quando `path` ou `params` mudam.
+
+Imports (não-Mantine):
+import { api } from '../api/client';
+
+Exports e tipos:
+4:type Estado<T> = {
+16:export function useApiQuery<T>(
+
+---
+
+### frontend/src/hooks/useAutoHideHeader.ts — 49 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+
+Exports e tipos:
+3:const ZONA_GATILHO = 10;
+4:const DELTA_SCROLL = 5;
+6:export function useAutoHideHeader() {
+
+---
+
+### frontend/src/main.tsx — 34 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import ReactDOM from 'react-dom/client';
+import { BrowserRouter } from 'react-router-dom';
+import dayjs from 'dayjs';
+import 'dayjs/locale/pt-br';
+import 'mantine-datatable/styles.css';
+import { theme } from './theme';
+import { AuthProvider } from './auth/AuthContext';
+import { DevModeProvider } from './contexts/DevModeContext';
+import App from './App';
+
+Exports e tipos:
+
+---
+
+### frontend/src/pages/Agenda/AgendaDia.tsx — 656 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import { ModalFrequencia } from '../../components/ModalFrequencia';
+import { ModalNovoAgendamento } from './ModalNovoAgendamento';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { api } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { formatarDataComDiaSemanaParenteses, ouTraco } from '../../utils/formatters';
+import { corStatusAtendimento } from '../../utils/coresDominio';
+import {
+
+Exports e tipos:
+25:type Paciente = {
+37:type Agendamento = {
+51:type Resumo = {
+57:type Resposta = {
+63:type FiltrosDia = {
+67:const FILTROS_VAZIOS: FiltrosDia = {
+71:function normalizar(s: string): string {
+75:function hojeISO(): string {
+87:function corBadgeStatus(ag: {
+133:export function AgendaDia() {
+
+---
+
+### frontend/src/pages/Agenda/FormNovoAgendamento.tsx — 1098 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { api } from '../../api/client';
+import { useAuth } from '../../auth/AuthContext';
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { HistoricoPacienteSecao } from './HistoricoPacienteSecao';
+import { AZUL, FUNDO_HOVER, PRETO, FONTE_MENU } from '../../config/menuStyles';
+import { formatarData, formatarDataComDiaSemana } from '../../utils/formatters';
+
+Exports e tipos:
+18:type PacienteBusca = {
+26:type Familiar = {
+33:type AtendimentoForm = {
+39:type TipoSessao = 'Individual' | 'Grupo' | 'Familiar' | 'Grupo-família';
+41:type Colaborador = { id: number; nome: string; ativo?: boolean };
+42:type RespostaColaboradores = { total: number; dados: Colaborador[] };
+44:type RetornoInfo = {
+75:type CelulaForm = {
+82:type Props = {
+96:const TIPOS_SESSAO_VALIDOS: TipoSessao[] = [
+104:export function FormNovoAgendamento({
+
+---
+
+### frontend/src/pages/Agenda/FormPrimeiroAtendimento.tsx — 724 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { api } from '../../api/client';
+import { useAuth } from '../../auth/AuthContext';
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { formatarData, formatarDataComDiaSemana } from '../../utils/formatters';
+import { ListaPADiaSecao } from './ListaPADiaSecao';
+import { AZUL, FUNDO_HOVER, PRETO, FONTE_MENU } from '../../config/menuStyles';
+
+Exports e tipos:
+19:type Colaborador = { id: number; nome: string; ativo?: boolean };
+20:type RespostaColaboradores = { total: number; dados: Colaborador[] };
+22:type PacienteForm = {
+27:type CelulaForm = {
+34:type Mensagem = {
+39:type Props = {
+50:type RetornoInfo = {
+70:function pacienteVazio(): PacienteForm {
+82:export function FormPrimeiroAtendimento({
+
+---
+
+### frontend/src/pages/Agenda/FormReserva.tsx — 609 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { api } from '../../api/client';
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { DateInputBR } from '../../components/DateInputBR';
+import {
+import { formatarData, ouTraco } from '../../utils/formatters';
+
+Exports e tipos:
+21:type CelulaInicial = {
+28:type Reserva = {
+38:type RespostaReservas = {
+44:type Verificacao = {
+53:type Props = {
+61:const COR_SELECAO_RESERVAS = 'var(--mantine-color-blue-4)';
+67:export function FormReserva({
+
+---
+
+### frontend/src/pages/Agenda/GradeOcupacao.tsx — 435 linhas
+
+Propósito:
+/**
+ * GRADE DE OCUPAÇÃO — HUB UNIFICADO DE AGENDA
+ * ──────────────────────────────────────────────────────────
+ * A partir de 19/10/2026, esta tela substituiu quatro telas
+ * anteriores, reunindo todas as operações de agenda em um
+ * único lugar:
+
+Imports (não-Mantine):
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { DevInfo } from '../../components/DevInfo';
+import { DateInputBR } from '../../components/DateInputBR';
+import { useAuth } from '../../auth/AuthContext';
+import {
+import { ModalDetalheCelula } from '../../components/ModalDetalheCelula';
+import { ModalGerenciarAtendimento } from '../../components/ModalGerenciarAtendimento';
+import { ModalNovoAgendamento } from './ModalNovoAgendamento';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { ModalReserva } from './ModalReserva';
+import { formatarData, formatarDataComDiaSemanaParenteses } from '../../utils/formatters';
+
+Exports e tipos:
+63:type Ocupacao = {
+68:type Colaborador = {
+74:type RespostaColaboradores = {
+79:type Acao = 'agendar' | 'primeiro' | 'reserva';
+81:function hojeISO(): string {
+92:export function GradeOcupacaoPage() {
+
+---
+
+### frontend/src/pages/Agenda/HistoricoPacienteSecao.tsx — 283 linhas
+
+Propósito:
+// ============================================================
+// HistoricoPacienteSecao — histórico do paciente, extraído
+// do FormNovoAgendamento para poder ser renderizado como seção
+// independente (usado pelo ModalNovoAgendamento).
+// Contém:
+//   - título "Histórico do Paciente"
+
+Imports (não-Mantine):
+import { useApiQuery } from '../../hooks/useApiQuery';
+import {
+import {
+import {
+
+Exports e tipos:
+32:type PacienteRef = {
+38:type AtendimentoRef = {
+42:type HistoricoResposta = {
+47:type Mensagem = { cor: 'green' | 'red'; texto: string };
+49:type Props = {
+58:export function HistoricoPacienteSecao({
+
+---
+
+### frontend/src/pages/Agenda/ListaPADiaSecao.tsx — 144 linhas
+
+Propósito:
+// ============================================================
+// ListaPADiaSecao — lista dos Primeiros Atendimentos do dia.
+// Extraída do FormPrimeiroAtendimento para ser renderizada como
+// seção independente (usada pelo ModalNovoAgendamento).
+// Contém:
+//   - título "Primeiros atendimentos do dia — N"
+
+Imports (não-Mantine):
+import { useApiQuery } from '../../hooks/useApiQuery';
+import {
+import {
+import {
+
+Exports e tipos:
+29:type RespostaListaPA = {
+35:type Mensagem = { cor: 'green' | 'red'; texto: string };
+37:type Props = {
+44:export function ListaPADiaSecao({
+
+---
+
+### frontend/src/pages/Agenda/ModalNovoAgendamento.tsx — 407 linhas
+
+Propósito:
+// ============================================================
+// ModalNovoAgendamento — modal unificado para novo agendamento
+// e retorno, com grade + datepicker internos.
+// Substitui, no fluxo de retorno da Agenda do Dia, a navegaçăo
+// para /agenda/grade-ocupacao. (O hub continua existindo como
+// visăo geral da agenda.)
+
+Imports (não-Mantine):
+import { api } from '../../api/client';
+import { GradeComData, type PosicaoOriginal } from '../../components/GradeComData';
+import type { CelulaInfo } from '../../components/GradeOcupacao';
+import { DateInputBR } from '../../components/DateInputBR';
+import { FormNovoAgendamento } from './FormNovoAgendamento';
+import { FormPrimeiroAtendimento } from './FormPrimeiroAtendimento';
+import { HistoricoPacienteSecao } from './HistoricoPacienteSecao';
+import { ListaPADiaSecao } from './ListaPADiaSecao';
+import { formatarDataComDiaSemana } from '../../utils/formatters';
+
+Exports e tipos:
+37:type TipoSessao = 'Individual' | 'Grupo' | 'Familiar' | 'Grupo-família';
+39:type RetornoInfo = {
+55:type Props = {
+68:function mais7Dias(iso: string): string {
+74:export function ModalNovoAgendamento({
+
+---
+
+### frontend/src/pages/Agenda/ModalReserva.tsx — 62 linhas
+
+Propósito:
+// ============================================================
+// ModalReserva — modal de reserva de sala.
+// Embrulha FormReserva num <Modal> próprio, seguindo o mesmo
+// padrão do ModalNovoAgendamento: hub monta o componente, o
+// componente cuida da casca. Elimina "modal dentro de modal".
+// Props espelham as que o hub já passava ao FormReserva inline.
+
+Imports (não-Mantine):
+import { FormReserva } from './FormReserva';
+import type { SalaOcup, CelulaInfo } from '../../components/GradeOcupacao';
+
+Exports e tipos:
+15:type Props = {
+24:export function ModalReserva({
+
+---
+
+### frontend/src/pages/Cadastros/AtendimentoDetalhe.tsx — 245 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useParams, useNavigate } from 'react-router-dom';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { PaginaDetalhe, SecaoDetalhe } from '../../components/PaginaDetalhe';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Campo } from '../../components/Campo';
+import { formatarData, ouTraco } from '../../utils/formatters';
+import { api } from '../../api/client';
+import { corStatusAtendimento } from '../../utils/coresDominio';
+
+Exports e tipos:
+16:type Status = {
+22:type RespostaStatus = {
+27:type Atendimento = {
+40:export function AtendimentoDetalhe() {
+
+---
+
+### frontend/src/pages/Cadastros/Atendimentos.tsx — 261 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useNavigate } from 'react-router-dom';
+import { api, apiUrl } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import type { DataTableSortStatus } from 'mantine-datatable';
+import { corStatusAtendimento } from '../../utils/coresDominio';
+
+Exports e tipos:
+17:type AtendimentoResumo = {
+24:type RespostaBusca = {
+29:type StatusAtendimento = {
+35:type RespostaStatus = {
+40:export function Atendimentos() {
+
+---
+
+### frontend/src/pages/Cadastros/ColaboradorDetalhe.tsx — 632 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useParams, useNavigate } from 'react-router-dom';
+import type { DataTableSortStatus } from 'mantine-datatable';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { PaginaDetalhe, SecaoDetalhe } from '../../components/PaginaDetalhe';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Campo, CampoBooleano } from '../../components/Campo';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import { ouTraco } from '../../utils/formatters';
+import { api } from '../../api/client';
+
+Exports e tipos:
+19:type Colaborador = {
+30:type ColaboradorBusca = {
+38:type RespostaBusca = {
+45:export function ColaboradorDetalhe() {
+
+---
+
+### frontend/src/pages/Cadastros/ColaboradorEditar.tsx — 409 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useParams, useNavigate } from 'react-router-dom';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { api } from '../../api/client';
+import { useAuth } from '../../auth/AuthContext';
+import { FormularioEnterTab } from '../../components/FormularioEnterTab';
+
+Exports e tipos:
+14:type Colaborador = {
+26:type Funcao = { id: number; descricao: string };
+28:type Form = {
+38:function paraForm(c: Colaborador): Form {
+50:function formsIguais(a: Form, b: Form): boolean {
+54:export function ColaboradorEditar() {
+
+---
+
+### frontend/src/pages/Cadastros/Colaboradores.tsx — 263 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useNavigate } from 'react-router-dom';
+import { api, apiUrl } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import type { DataTableSortStatus } from 'mantine-datatable';
+
+Exports e tipos:
+16:type ColaboradorResumo = {
+23:type RespostaBusca = {
+28:type Funcao = {
+33:type RespostaFuncoes = {
+38:export function Colaboradores() {
+
+---
+
+### frontend/src/pages/Cadastros/ColaboradorNovo.tsx — 333 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useNavigate } from 'react-router-dom';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { api } from '../../api/client';
+import { FormularioEnterTab } from '../../components/FormularioEnterTab';
+
+Exports e tipos:
+13:type Funcao = { id: number; descricao: string };
+15:type Form = {
+25:const FORM_VAZIO: Form = {
+35:function formsIguais(a: Form, b: Form): boolean {
+39:export function ColaboradorNovo() {
+
+---
+
+### frontend/src/pages/Cadastros/PacienteDetalhe.tsx — 275 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useParams, useNavigate } from 'react-router-dom';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { PaginaDetalhe, SecaoDetalhe } from '../../components/PaginaDetalhe';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Campo } from '../../components/Campo';
+import { formatarData, calcularIdade, ouTraco } from '../../utils/formatters';
+import { api } from '../../api/client';
+
+Exports e tipos:
+15:type Paciente = {
+39:type Familiar = {
+46:type RespostaFamiliares = {
+52:export function PacienteDetalhe() {
+
+---
+
+### frontend/src/pages/Cadastros/PacienteEditar.tsx — 510 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useParams, useNavigate } from 'react-router-dom';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { api } from '../../api/client';
+import { FamiliaresEditor } from '../../components/FamiliaresEditor';
+
+Exports e tipos:
+14:type Paciente = {
+38:type Estado = { codigo: string; descricao: string };
+39:type EstadoCivil = { id: number; descricao: string };
+41:type Form = {
+63:function paraForm(p: Paciente): Form {
+87:function formsIguais(a: Form, b: Form): boolean {
+91:export function PacienteEditar() {
+
+---
+
+### frontend/src/pages/Cadastros/Pacientes.tsx — 269 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { api, apiUrl } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import type { DataTableSortStatus } from 'mantine-datatable';
+import { formatarData } from '../../utils/formatters';
+
+Exports e tipos:
+17:type PacienteResumo = {
+25:type RespostaBusca = {
+30:export function Pacientes() {
+
+---
+
+### frontend/src/pages/Etiquetas/CartaoRetorno.tsx — 346 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { api } from '../../api/client';
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { CampoImpresso as Campo } from '../../components/Campo';
+import { ouTraco } from '../../utils/formatters';
+import { valorOuVazioHC } from '../../utils/relatorios';
+
+Exports e tipos:
+27:type BuscaPaciente = {
+33:type BuscaResposta = {
+38:type Etiqueta = {
+47:export function CartaoRetorno() {
+
+---
+
+### frontend/src/pages/Etiquetas/Prontuario.tsx — 412 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { api } from '../../api/client';
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { CampoImpresso as Campo } from '../../components/Campo';
+import { formatarDataEtiqueta, ouTraco } from '../../utils/formatters';
+import { valorOuVazioHC } from '../../utils/relatorios';
+
+Exports e tipos:
+28:type BuscaPaciente = {
+34:type BuscaResposta = {
+39:type EtiquetaProntuario = {
+56:export function Prontuario() {
+
+---
+
+### frontend/src/pages/Legado/BuscaGeral.tsx — 500 linhas
+
+Propósito:
+/**
+ * Busca Geral — painel Legado.
+ * Localiza qualquer pessoa registrada no banco (pacientes, PA
+ * convertidos e não convertidos, familiares) por nome, prontuário
+ * ou Pront. HC. Sem filtro de origem — busca cega.
+ * Regra crítica: PAs com virou_paciente=true e agendamento ainda
+
+Imports (não-Mantine):
+import { useNavigate } from 'react-router-dom';
+import type { DataTableSortStatus } from 'mantine-datatable';
+import { DevInfo } from '../../components/DevInfo';
+import {
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import { api } from '../../api/client';
+import { formatarData } from '../../utils/formatters';
+import { corStatusAtendimento } from '../../utils/coresDominio';
+
+Exports e tipos:
+30:type Item = {
+53:type Resposta = {
+63:function corOrigem(item: Item): string {
+75:function labelOrigem(item: Item): string {
+85:export function BuscaGeral() {
+
+---
+
+### frontend/src/pages/Legado/Diagnostico.tsx — 272 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { DevInfo } from '../../components/DevInfo';
+import { SecaoSemResponsavel } from './secoes/SecaoSemResponsavel';
+import { SecaoPAExcluidoSemProntuario } from './secoes/SecaoPAExcluidoSemProntuario';
+import { SecaoPAMantidoSemProntuario } from './secoes/SecaoPAMantidoSemProntuario';
+import { SecaoCadastroSemAtendimento } from './secoes/SecaoCadastroSemAtendimento';
+import { SecaoAgendamentoTemporario } from './secoes/SecaoAgendamentoTemporario';
+
+Exports e tipos:
+14:type ResumoResponse = {
+22:type CampoResumo = keyof ResumoResponse;
+24:type SecaoConfig = {
+31:const SECOES: SecaoConfig[] = [
+136:export function Diagnostico() {
+
+---
+
+### frontend/src/pages/Legado/secoes/SecaoAgendamentoTemporario.tsx — 166 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../../hooks/useApiQuery';
+import { DevInfo } from '../../../components/DevInfo';
+import { apiUrl } from '../../../api/client';
+import { formatarData, ouTraco } from '../../../utils/formatters';
+
+Exports e tipos:
+11:type Item = {
+20:type Resposta = {
+28:export function SecaoAgendamentoTemporario() {
+
+---
+
+### frontend/src/pages/Legado/secoes/SecaoCadastroSemAtendimento.tsx — 231 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../../hooks/useApiQuery';
+import { DevInfo } from '../../../components/DevInfo';
+import { apiUrl } from '../../../api/client';
+import { formatarData, ouTraco } from '../../../utils/formatters';
+
+Exports e tipos:
+11:type Item = {
+24:type Resposta = {
+32:export function SecaoCadastroSemAtendimento() {
+
+---
+
+### frontend/src/pages/Legado/secoes/SecaoPAExcluidoSemProntuario.tsx — 163 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../../hooks/useApiQuery';
+import { DevInfo } from '../../../components/DevInfo';
+import { apiUrl } from '../../../api/client';
+import { ouTraco } from '../../../utils/formatters';
+
+Exports e tipos:
+11:type Item = {
+19:type Resposta = {
+27:export function SecaoPAExcluidoSemProntuario() {
+
+---
+
+### frontend/src/pages/Legado/secoes/SecaoPAMantidoSemProntuario.tsx — 248 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../../hooks/useApiQuery';
+import { DevInfo } from '../../../components/DevInfo';
+import { apiUrl } from '../../../api/client';
+import { formatarData, ouTraco } from '../../../utils/formatters';
+
+Exports e tipos:
+11:type Paciente = {
+17:type Item = {
+31:type Resposta = {
+40:export function SecaoPAMantidoSemProntuario() {
+
+---
+
+### frontend/src/pages/Legado/secoes/SecaoSemResponsavel.tsx — 252 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../../hooks/useApiQuery';
+import { DevInfo } from '../../../components/DevInfo';
+import { apiUrl } from '../../../api/client';
+import { formatarData, ouTraco } from '../../../utils/formatters';
+
+Exports e tipos:
+11:type Paciente = {
+18:type Item = {
+32:type Resposta = {
+40:const ANOS = Array.from({ length: 20 }, (_, i) => 2007 + i);
+42:export function SecaoSemResponsavel() {
+
+---
+
+### frontend/src/pages/Login.tsx — 91 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth/AuthContext';
+
+Exports e tipos:
+10:export function Login() {
+
+---
+
+### frontend/src/pages/Relatorios/Acolhimentos.tsx — 807 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
+import { formatarNumeroBR, formatarPctBR, valorOuVazio, CartaoNumero, Secao } from '../../utils/relatorios';
+
+Exports e tipos:
+17:type StatusPorFaixaRow = {
+27:type DetalheSexoIdade = {
+34:type SupervisorInfo = {
+52:type AcolhidoResponsavel = {
+61:type AcolhidoSupervisor = {
+69:type PorDiaSemana = { dia: string; agendados: number; realizados: number };
+70:type PorHorario = { periodo: string; agendados: number; realizados: number };
+72:type PrimeiroAtendimento = {
+87:type Resposta = {
+116:const SIGLAS = ['AND', 'ALT', 'CAN', 'ENF', 'ENO'];
+118:const SIGLA_DESCRICAO: Record<string, string> = {
+126:const FAIXA_COR_BG: Record<string, string> = {
+
+---
+
+### frontend/src/pages/Relatorios/AgendaDia.tsx — 510 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { ouTraco, formatarDataComDiaSemanaParenteses } from '../../utils/formatters';
+import {
+
+Exports e tipos:
+24:type Familiar = {
+30:function capitalizar(s: string | null | undefined): string {
+39:type Paciente = {
+48:type Responsavel = {
+53:type Atendimento = {
+65:type LegendaItem = {
+70:type Resposta = {
+81:function hojeISO(): string {
+99:export function RelatorioAgendaDia() {
+
+---
+
+### frontend/src/pages/Relatorios/AgendaPeriodo.tsx — 500 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { formatarData, formatarIntervaloComDias, ouTraco } from '../../utils/formatters';
+import {
+
+Exports e tipos:
+23:type Familiar = {
+29:function capitalizar(s: string | null | undefined): string {
+38:type Paciente = {
+47:type Responsavel = {
+52:type Atendimento = {
+65:type LegendaItem = {
+70:type Resposta = {
+82:function hojeISO(): string {
+89:function primeiroDiaMesISO(): string {
+106:export function RelatorioAgendaPeriodo() {
+
+---
+
+### frontend/src/pages/Relatorios/AtendimentosPaciente.tsx — 548 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import type { DataTableSortStatus } from 'mantine-datatable';
+import {
+import { api } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import { FiltrosRelatorio, type FiltroTipo } from '../../components/FiltrosRelatorio';
+import { formatarData, ouTraco } from '../../utils/formatters';
+import {
+
+Exports e tipos:
+25:type PacienteBusca = {
+33:type ResponsavelAtendimento = {
+38:type Atendimento = {
+50:type Resposta = {
+74:export function RelatorioAtendimentosPaciente() {
+
+---
+
+### frontend/src/pages/Relatorios/AtendimentosResponsavel.tsx — 477 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { api } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { FiltrosRelatorio, type FiltroTipo } from '../../components/FiltrosRelatorio';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { formatarData, formatarIntervalo, ouTraco } from '../../utils/formatters';
+import {
+
+Exports e tipos:
+25:type Supervisor = ItemComDatas & {
+30:type Resposta = {
+38:type Colaborador = { id: number; nome: string; ativo?: boolean };
+39:type RespostaResponsaveis = { total: number; dados: Colaborador[] };
+45:function hojeISO(): string {
+52:function primeiroDiaMesISO(): string {
+62:export function RelatorioAtendimentosResponsavel() {
+
+---
+
+### frontend/src/pages/Relatorios/AtendimentosSupervisor.tsx — 541 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { api } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { FiltrosRelatorio, type FiltroTipo } from '../../components/FiltrosRelatorio';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { formatarData, formatarIntervalo, ouTraco } from '../../utils/formatters';
+import {
+
+Exports e tipos:
+21:type ResponsavelItem = ItemComDatas & {
+27:type Resposta = {
+35:type Colaborador = { id: number; nome: string; ativo?: boolean };
+36:type RespostaColaboradores = { total: number; dados: Colaborador[] };
+38:function hojeISO(): string {
+45:function primeiroDiaMesISO(): string {
+51:export function RelatorioAtendimentosSupervisor() {
+
+---
+
+### frontend/src/pages/Relatorios/DetalhamentoAtendimentos.tsx — 797 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
+import { formatarNumeroBR, valorOuVazio, valorOuVazioHC, CartaoNumero, Secao } from '../../utils/relatorios';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import {
+import { categoriaLabel } from '../../utils/categoria';
+
+Exports e tipos:
+25:function calcEfetividade(realizados: number, agendados: number): string {
+32:type Paciente = {
+46:type Responsavel = { nome: string; funcao: string | null; frequencia: string | null };
+47:type Supervisor = { nome: string; funcao: string | null };
+49:type Atendimento = {
+63:type Resposta = {
+87:type SupervisorItem = {
+94:type ParResponsavelSupervisor = {
+105:function CartoesAgrupamento({ dados }: { dados: Record<string, number> }) {
+124:export function RelatorioDetalhamentoAtendimentos() {
+
+---
+
+### frontend/src/pages/Relatorios/EstatisticasMensais.tsx — 895 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
+import { formatarNumeroBR, formatarPctBR, CartaoNumero, Secao } from '../../utils/relatorios';
+
+Exports e tipos:
+14:type Resposta = {
+75:type SupervisorStats = {
+106:function CartaoComMedia({
+141:function CartaoSemFreqInconsist({
+174:export function RelatorioEstatisticasMensais() {
+
+---
+
+### frontend/src/pages/Relatorios/PrimeirosAtendimentos.tsx — 743 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
+import { formatarNumeroBR, formatarPctBR, valorOuVazio, CartaoNumero, Secao } from '../../utils/relatorios';
+
+Exports e tipos:
+19:type StatusPorFaixaRow = {
+29:type DetalheSexoIdade = {
+36:type SupervisorInfo = {
+54:type AcolhidoResponsavel = {
+63:type AcolhidoSupervisor = {
+71:type PorDiaSemana = { dia: string; agendados: number; realizados: number };
+72:type PorHorario = { periodo: string; agendados: number; realizados: number };
+74:type PrimeiroAtendimento = {
+89:type Resposta = {
+118:const SIGLAS = ['AND', 'ALT', 'CAN', 'ENF', 'ENO'];
+120:const SIGLA_DESCRICAO: Record<string, string> = {
+128:const FAIXA_COR_BG: Record<string, string> = {
+
+---
+
+### frontend/src/pages/Relatorios/SituacaoPacientes.tsx — 387 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { api } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { formatarData, ouTraco } from '../../utils/formatters';
+import { corStatusAtendimento } from '../../utils/coresDominio';
+
+Exports e tipos:
+17:type Paciente = {
+25:type RespostaSituacao = {
+30:type StatusContagem = {
+37:type RespostaStatus = {
+42:type StatusSimples = {
+48:type RespostaStatusSimples = {
+55:export function RelatorioSituacaoPacientes() {
+
+---
+
+### frontend/src/theme.ts — 29 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+
+Exports e tipos:
+3:export const theme = createTheme({
+
+---
+
+### frontend/src/utils/categoria.ts — 47 linhas
+
+Propósito:
+/**
+ * Categoria consolidada de um agendamento.
+ * Fonte única de verdade para:
+ *   - cores dos badges
+ *   - rótulos legíveis
+ * A LÓGICA de classificação fica no backend (view vw_agendamento_categoria).
+
+Imports (não-Mantine):
+
+Exports e tipos:
+21:export type Categoria = 'OK' | 'NOFREQ' | 'INCONS' | 'DESM' | 'NC' | 'NJ' | 'FALTA';
+23:export function categoriaLabel(cat: string | null | undefined): string {
+36:export function categoriaCor(cat: string | null | undefined): string {
+
+---
+
+### frontend/src/utils/coresDominio.ts — 40 linhas
+
+Propósito:
+// utils/coresDominio.ts
+/**
+ * Mapeamento central de STATUS DE ATENDIMENTO.
+ * Aceita tanto sigla (PRI, AND, ALT, CAN, ENF, ENO) quanto descrição
+ * (Primeiros Atend. / Em andamento / Alta / Cancelado / Encam. Fila Espera
+ * / Encam. Outro Local) — o backend retorna ora um, ora outro dependendo
+
+Imports (não-Mantine):
+
+Exports e tipos:
+18:export function corStatusAtendimento(entrada: string | null | undefined): string {
+
+---
+
+### frontend/src/utils/formatters.ts — 120 linhas
+
+Propósito:
+/** Converte "2026-09-15" em "15/09/2026" */
+/** Igual a formatarData, mas retorna null em vez de "—" (para etiquetas impressas) */
+
+Imports (não-Mantine):
+
+Exports e tipos:
+2:export function formatarData(iso: string | null | undefined): string {
+10:export function formatarDataEtiqueta(iso: string | null | undefined): string | null {
+18:export function formatarIntervalo(
+27:export function formatarIntervaloComDias(
+44:export function formatarDataComDiaSemanaParenteses(entrada: string | null | undefined): string {
+71:export function formatarDataComDiaSemana(iso: string | null | undefined): string {
+94:export function calcularIdade(iso: string | null | undefined): string {
+106:export function formatarDataHora(iso: string | null | undefined): string {
+117:export function ouTraco(valor: unknown): string {
+
+---
+
+### frontend/src/utils/inconsistencias.ts — 558 linhas
+
+Propósito:
+// ─────────────────────────────────────────────────────────────
+//  VALORES ACEITOS COMO "COMPARECEU"
+//  O backend historicamente mistura `sigla` e `descricao` de
+//  `tipo_frequencia` entre endpoints. Para não depender de qual
+//  formato está chegando, aceitamos as duas formas.
+//  Ajuste esta lista se a sua tabela `tipo_frequencia` usar
+
+Imports (não-Mantine):
+import { formatarData } from './formatters';
+
+Exports e tipos:
+13:const VALORES_COMPARECEU = [
+21:export const COR_LINHA_INCONSISTENTE = 'var(--mantine-color-red-1)';
+24:export const COR_LINHA_PENDENTE = 'var(--mantine-color-yellow-1)';
+30:export function normalizar(v: string | null | undefined): string {
+38:export function ehCompareceu(valor: string | null | undefined): boolean {
+52:export function sessaoJaComecou(
+91:export function passouDoGate(
+126:export type PacienteInconsistencia = {
+134:export type AgendamentoInconsistencia = {
+152:export type DataBlocoInconsistencia = {
+158:export type ItemComDatas = {
+162:export type LinhaInconsistencia = {
+
+---
+
+### frontend/src/utils/relatorios.tsx — 80 linhas
+
+Propósito:
+// ============================================================
+// Formatação — usada em várias telas de relatório
+// ============================================================
+
+Imports (não-Mantine):
+
+Exports e tipos:
+8:export function formatarNumeroBR(v: number | string | null | undefined): string {
+18:export function formatarPctBR(v: number | null | undefined): string {
+24:export function valorOuVazio(v: unknown): string | number | null {
+40:export function valorOuVazioHC(v: unknown): string | number | null {
+51:export function CartaoNumero({
+73:export function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
+
+---
+
