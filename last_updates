@@ -1998,3 +1998,36 @@ Essa lista é uma hipótese de trabalho, não uma regra aprovada. Ela deve ser c
 Também será necessário verificar se códigos diferentes, como NC e FALTA, devem produzir a mesma situação ou se representam condições distintas que precisam permanecer diferenciadas.
 Esta definição permanece pendente. Antes de consolidar a coluna como Status de Frequência, deve-se revisar a concepção, identificar a regra correta e só então corrigir a implementação e sua documentação. O objetivo é evitar que uma solução visualmente uniforme esconda uma classificação semanticamente incorreta.
 
+
+
+Capítulo 60 — Padronização de tabelas em 3 ecrãs e consolidação de armadilhas técnicas
+Data: 02/12/2026
+
+1. DetalhamentoAtendimentos — sort controlado nas tabelas auxiliares
+As tabelas Supervisores e Responsáveis já usavam TabelaPadrao mas não tinham setas de ordenação. Causa dupla: accessor apontava para objeto Set (o DataTable compararia Sets), e mesmo com sortable: true as setas apareciam mas não reagiam, porque o mantine-datatable em modo não-controlado não aplica a ordenação.
+Primeira tentativa (accessor como função) gerou 12 erros TS2322 — a biblioteca exige accessor como string (keyof T).
+Solução final: accessor de volta a string; sortStatus + onSortStatusChange com DataTableSortStatus<any>; ordenação dos arrays no records via IIFE e switch (.size para contagens; rácio realizados/agendados para efetividade, -1 quando agendados=0); state inserido via regex no primeiro useState real do ficheiro. tsc limpo.
+
+2. Diagnóstico do Legado — 5 secções
+As 5 secções em pages/Legado/secoes/ usavam <Table> cru com striped/highlightOnHover/withTableBorder (4 com withColumnBorders). Nenhuma tinha fz="sm".
+Aplicado: fz="sm" nas 5; withColumnBorders em CadastroSemAtendimento. rowSpan/colSpan intocados em PAMantidoSemProntuario e SemResponsavel. verticalAlign: 'top' → 'middle' nas 15 células com rowSpan — a primeira tentativa abortou corretamente por esperar 8 ocorrências em PAMantido quando havia 7; fail-fast evitou escrita parcial. Confirmação visual: #OK.
+
+3. Estatísticas Mensais — 2 tabelas
+895 linhas, duas tabelas: Supervisores (cross-tab, rowSpan+colSpan) e Consolidada (flat).
+O grep de props não revelou, mas o cat -A mostrou que ambas tinham inline style={ fontSize: 12 } — o primeiro patch abortou por assumir <Table> sem essa inline style; o fz="sm" que se acrescentasse seria ignorado.
+Correções: T1 e T2 style fontSize:12 → fz="sm"; highlightOnHover na T2 (faltava); fw=600 removido de 3 células (nome do supervisor, Pac. Atendidos, Valor). rowSpan/colSpan preservados na T1. tsc limpo.
+
+4. Armadilhas registadas
+a) TabelaPadrao não ordena sozinho — sortStatus controlado é obrigatório.
+b) accessor do DataTable é keyof T (string), não aceita função.
+c) Inline style={ fontSize: N } anula fz="sm" — procurar com grep "fontSize" antes de acrescentar fz (o grep de props visuais não apanha inline styles).
+d) Tabelas com rowSpan/colSpan não migram; harmonizar props no <Table> existente e usar verticalAlign middle (não top).
+
+5. Pendências
+- Confirmação visual de /relatorios/estatisticas-mensais (fonte 14px, hover na T2, negritos removidos, headers multi-nível intactos).
+- Tabela consolidada do DetalhamentoAtendimentos (linha 760, terceira) ficou de fora.
+- bkp_projeto_cenps.sh não executado nesta sessão.
+- IA_CONTEXT_ATUAL.txt: secção 6.50 acrescentada manualmente; o gerador gerar_contexto_ia.sh não foi localizado em datacenps/ — replicar a alteração no heredoc do gerador quando for localizado.
+
+Encerramento
+Consolidação da padronização em três ecrãs, distinguindo migração estrutural para TabelaPadrao (tabelas flat) de harmonização manual (tabelas com rowSpan). O padrão de sort controlado ficou estabelecido, assim como a armadilha do inline fontSize.

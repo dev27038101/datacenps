@@ -3195,6 +3195,56 @@ componente <TabelaPadrao> (mantine-datatable):
 
 ------------------------------------------------------------
 
+6.49.1. Padrões complementares de tabelas — 02/12/2026
+------------------------------------------------------------
+
+a) Sort controlado (TabelaPadrao / DataTable)
+   TabelaPadrao NÃO ordena sozinho. Sequência obrigatória:
+     1. accessor: string (keyof T) — NÃO aceita função.
+     2. Estado: const [sortStatus, setSortStatus] =
+        useState<DataTableSortStatus<T>>({...})
+     3. Passar sortStatus={sortStatus}
+        onSortStatusChange={setSortStatus}
+     4. Ordenar os arrays no records (useMemo ou IIFE) com
+        base em sortStatus.columnAccessor e direction.
+     5. Para Sets (agendados.size): ordenar por .size.
+        Para efetividade: ordenar por rácio
+        realizados/agendados (-1 quando agendados=0, para
+        colocar no fim do ascending).
+   Referência: DetalhamentoAtendimentos.tsx (Supervisores e
+   Responsáveis), Pacientes.tsx, Atendimentos.tsx.
+
+b) Armadilha — inline style fontSize
+   Antes de acrescentar fz="sm" a um <Table> cru:
+     grep "fontSize" arquivo.tsx
+   Se existir style={{ fontSize: 12 }} ou similar, SUBSTITUIR
+   por fz="sm". NÃO acrescentar fz — a inline style tem
+   prioridade e anula a prop.
+   O grep de props visuais (striped, withTableBorder,
+   withColumnBorders, highlightOnHover, fz=) NÃO deteta
+   inline styles; é preciso grep específico a "fontSize"
+   ou cat -A na zona do <Table>.
+   Referência: EstatisticasMensais.tsx (T1 e T2, 02/12/2026).
+
+c) Restrição do accessor
+   DataTableProps<T>['columns'][].accessor é keyof T (string).
+   Funções causam erro TS2322. Para ordenar por valor derivado
+   (.size, rácio, %), usar sortStatus controlado + switch no
+   records, conforme item (a).
+
+d) Harmonização de tabelas com rowSpan/colSpan
+   TabelaPadrao não suporta rowSpan/colSpan. Tabelas cross-tab
+   (Supervisores de Estatísticas Mensais, PAMantido e
+   SemResponsavel do Diagnóstico) NÃO podem migrar.
+   Estratégia: harmonizar props no <Table> existente —
+   striped, highlightOnHover, withTableBorder,
+   withColumnBorders, fz="sm"; remover fw={600} das células
+   numéricas. verticalAlign das células com rowSpan: 'middle'
+   (não 'top'), para alinhar com as células normais.
+   Ver também 6.49 (regras gerais) e 6.50 (verificações).
+
+------------------------------------------------------------
+
 6.50. Verificações e fechamentos (24/11/2026)
 ------------------------------------------------------------
 
