@@ -1,6 +1,7 @@
 # Links RAW - datacenps (2026-12-02 14:47)
 https://raw.githubusercontent.com/dev27038101/datacenps/main/IA_CONTEXT_ATUAL.txt
+https://raw.githubusercontent.com/dev27038101/datacenps/main/last_updates
 https://raw.githubusercontent.com/dev27038101/datacenps/main/LEIA-ME.txt
 https://raw.githubusercontent.com/dev27038101/datacenps/main/log261202_1
 https://raw.githubusercontent.com/dev27038101/datacenps/main/mapa_codigo.txt
-https://raw.githubusercontent.com/dev27038101/datacenps/main/sync-datacenps22.sh
+https://raw.githubusercontent.com/dev27038101/datacenps/main/UPDATES.txt
