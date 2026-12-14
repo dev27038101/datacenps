@@ -2,6 +2,7 @@
 https://raw.githubusercontent.com/dev27038101/datacenps/main/IA_CONTEXT_ATUAL.txt
 https://raw.githubusercontent.com/dev27038101/datacenps/main/last_updates
 https://raw.githubusercontent.com/dev27038101/datacenps/main/LEIA-ME.txt
+https://raw.githubusercontent.com/dev27038101/datacenps/main/log_20261214_1
 https://raw.githubusercontent.com/dev27038101/datacenps/main/log261202_1
 https://raw.githubusercontent.com/dev27038101/datacenps/main/log261202_2
 https://raw.githubusercontent.com/dev27038101/datacenps/main/mapa_codigo.txt
