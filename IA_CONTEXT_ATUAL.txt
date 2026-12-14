@@ -1,6 +1,6 @@
 ============================================================
  CENPS - CONTEXTO ATUAL PARA IA
- Gerado em: 2026-12-02 13:35:29
+ Gerado em: 2026-12-14 15:23:52
 ============================================================
 
 PROPÓSITO
@@ -178,14 +178,18 @@ NÃO usar `tsc --noEmit` sozinho.
 Toda alteração em arquivo é feita por script Python ou bash
 que:
 
-  1. Faz BACKUP AUTOMÁTICO do arquivo (.bak com timestamp)
+  1. Faz BACKUP AUTOMÁTICO em frontend/bkp/ (path relativo + .bak_<ts>)
   2. Verifica que a âncora existe EXATAMENTE UMA VEZ
   3. Se não encontrar, ABORTA sem alterar nada
   4. Se encontrar, substitui e escreve
 
 Padrão do script:
 
-  cp arquivo "arquivo.bak.$(date +%Y%m%d_%H%M%S)"
+  # backup em frontend/bkp/ preservando path relativo ao src/
+  # ex: frontend/src/pages/Foo.tsx -> frontend/bkp/pages/Foo.tsx.bak_<ts>
+  REL=$(echo "arquivo" | sed 's|^frontend/src/||')
+  mkdir -p "frontend/bkp/$(dirname "$REL")"
+  cp arquivo "frontend/bkp/${REL}.bak_$(date +%Y%m%d_%H%M%S)"
   python3 - << 'PYEOF'
   from pathlib import Path
   p = Path("arquivo")
@@ -224,8 +228,8 @@ O humano testa no navegador (frontend) ou via terminal
  3.5. RECUPERAÇÃO
 ------------------------------------------------------------
 
-Se algo der errado, o backup .bak.<timestamp> é copiado de
-volta por cima do arquivo. Nunca se perde trabalho.
+Se algo der errado, o backup em frontend/bkp/<path>/arquivo.bak_<ts>
+é copiado de volta para o local original. Nunca se perde trabalho.
 
 ------------------------------------------------------------
  3.6. DDL NO BANCO — PROTOCOLO ESPECÍFICO
@@ -266,7 +270,8 @@ Protocolo:
 - Backups manuais de banco: ~/projetos/cenps/bkp/*.dump
 - Backups unificados: ~/projetos/cenps/bkp/cenps_<ts>.7z
   (gerado por bkp_projeto_cenps.sh)
-- Backups de arquivos alterados: .bak.<timestamp> ao lado
+- Backups de arquivos alterados: frontend/bkp/<path>/arquivo.bak_<ts>
+  (path relativo ao src/, preservado)
 
 O script de backup unificado gera UM arquivo .7z com:
 bancos + frontend + backend + schema.sql + log + LEIAME.
@@ -316,8 +321,9 @@ hardcoded) foi fechado sem mudanças.
  4.5. PADRÃO DE PATCHES — NOMENCLATURA
 ------------------------------------------------------------
 
-Arquivos alterados ganham cópia com sufixo:
-  arquivo.tsx.bak.20260925_141500
+Arquivos alterados ganham cópia em frontend/bkp/ com path
+relativo ao src/ + sufixo:
+  frontend/src/pages/Foo.tsx  ->  frontend/bkp/pages/Foo.tsx.bak_<ts>
 
 Nunca apagar os .bak.* manualmente — eles são limpos pela
 política de retenção, quando houver.
@@ -572,33 +578,90 @@ Curto prazo concluído em 18/11/2026. Lotes fechados:
 Médio prazo (varredura estética continuada):
   1d  Vazios hardcoded (auditado 19/11/2026 — 100%
       conforme Política 4.4, NADA a mudar)            FECHADO
-  1b  Cartões de métrica (3 variantes -> 1)          Média
-  1c  Colisão Secao x SecaoDetalhe                   Média
+  1b  Cartões de métrica (3 variantes -> 1)
+      — NÃO APLICÁVEL em 09/12/2026: CartaoComMedia e
+      CartaoSemFreqInconsist são LOCAIS de
+      EstatisticasMensais (3+1 usos). CartaoNumero é
+      global (52 usos). Sem duplicação a resolver.
+  1c  Colisão Secao x SecaoDetalhe
+      — RESOLVIDO em 09/12/2026: SecaoDetalhe eliminado.
+      Secao universal (41 usos: 32 relatórios + 9 fichas),
+      estilo azul+700. PaginaDetalhe.tsx não exporta mais
+      SecaoDetalhe/SecaoProps.
 
 Longo prazo (fundação):
-  2   Hex hardcoded (19 ocorrências -> tokens)       Baixa
-  3   Fontes divergentes (tipo/cor/tamanho)          Alta
+  2   Hex hardcoded (19 ocorrências -> tokens)
+      — RESOLVIDO em 11/12/2026: 19 substituições em 6
+      arquivos. Hex remanescente: 0 no código (fora de
+      theme.ts, que é definição legítima da paleta).
+      Mapeamento: gray-0/1/3/4/5/7, orange-9, dark-9,
+      white (literal), cenps-7. PRETO (menuStyles.ts)
+      agora é var(--mantine-color-cenps-7) — nome mantido
+      por compatibilidade (semanticamente "cor inativa").
+  3   Fontes divergentes (tipo/cor/tamanho)
+      — NAO APLICAVEL em 14/12/2026: apos Fase 2, todas as
+      tabelas usam fz="sm" (14px); fontFamily centralizado
+      em theme.ts; fontSize:12 restante apenas em
+      JsonViewer (monospace tecnico, legitimo); fw outliers
+      verificados sao legitimos (fw={800} Layout logo,
+      fw={400} Breadcrumb separador, fontWeight: 600 em
+      Mantine Badge). Sem acao necessaria.
   4   Padrões de página (template)                   Alta
   5   Política de modais (centered/size/fullScreen)  Alta
 
 Backlog registrado:
-  E0.2  Mover .bak/.bkp de src/ para frontend/bkp/   (opcional)
-  D4    Frequência NC/NJ = red vs orange             (decisão pendente)
+  E0.2  Mover .bak/.bkp de src/ para frontend/bkp/
+        — RESOLVIDO em 14/12/2026: 1000 arquivos (~20MB)
+        movidos de frontend/src/ para frontend/bkp/,
+        preservando path relativo ao src/. Protocolo 3.2
+        e políticas 4.2/4.5 atualizados.
+  D4    Frequência NC/NJ = red vs orange
+        — RESOLVIDO em 14/12/2026 (ver 6.59): NJ vira red,
+        NC mantém orange, FALTA mantém orange.
   6.16  Colunas res/sup mortas em atendimentos       (sem ação)
-  6.28E </Group> órfão em Colaboradores.tsx L119     (revisão)
+  6.28E </Group> órfão em Colaboradores.tsx L119
+        — RESOLVIDO em 09/12/2026 (verificado: 4 abertos, 4
+        fechados, balanceado; corrigido em refactor anterior).
   E1    gerar_contexto_ia.sh apagava edições manuais
         — RESOLVIDO em 19/11/2026 (ver 6.47).
 
 Revisão tela-a-tela (particularidades, NÃO uniformizáveis):
   - "Atendimento Realizado?" em 3 telas
     (AtendPaciente / AtendResponsavel / AtendSupervisor) tem
-    regras distintas de propósito (ver 6.1). Adicionar Tooltip
-    com hover + link "mais..." em cada coluna, explicando a
-    regra específica daquela tela. NÃO uniformizar o texto
-    entre as 3: cada uma é diferente de propósito.
-  - Legendas em AtendimentosResponsavel e AtendimentosSupervisor:
-    só fazem sentido APÓS o tooltip acima (a legenda deve
-    espelhar o texto do tooltip, para consistência).
+    regras distintas de propósito (ver 6.1). RESOLVIDO em
+    07/12/2026 com tratamentos específicos por tela:
+
+    AtendimentosPaciente:
+      - Coluna "Atendimento Realizado?" já em rowSpan por
+        sessão (1× por sessão, independente do nº de pacientes).
+      - Legendas "Como ler os números desta tabela" (4 itens:
+        Sim / Não / Sem Freq. / Inconsistente) abaixo da
+        tabela, CONDICIONAL ao checkbox "Consolidar frequências"
+        — sem tooltip.
+      - Largura da coluna: 12% (era 10%) para caber o header
+        "Atendimento Realizado?" em 1-2 linhas sem quebrar
+        excessivamente; desconto de 2% retirado dos nomes
+        (Responsável/Supervisor via calc dinâmico: 43% ou 41%
+        conforme checkbox).
+      - Justificativa: quem opera entende; quem imprime
+        (relatório em papel) precisa da legenda — tooltip não
+        aparece em impressão.
+
+    AtendimentosResponsavel e AtendimentosSupervisor:
+      - SEM tooltip, SEM legenda — o merge (rowSpan) já
+        substitui a explicação.
+      - Linhas agrupadas por agendamentoId via helper
+        agruparPorAgendamento(): colunas de sessão (Data, Hora,
+        Tipo, Freq.Resp/Atend.Real) em rowSpan; colunas de
+        paciente (Prontuário, Nome, Freq.Pac) por linha.
+      - Badge "Atendimento Realizado?" aparece 1× por sessão
+        (mesmo se a sessão tiver N pacientes).
+      - Ordem das colunas padronizada (07/12/2026, ambas):
+          Data · Hora · Tipo de Sessão ·
+          [Freq. Resp. | Atendimento Realizado?] ·
+          Prontuário · Nome do Paciente · Freq. Pac.
+        A coluna dinâmica (Freq.Resp. vs Atend.Real.) é
+        controlada pelo checkbox "Consolidar frequências".
 
 ------------------------------------------------------------
 
@@ -803,6 +866,9 @@ caso a caso, replicando o comportamento do sistema atual.
 ------------------------------------------------------------
  6.16. Colunas residuais em atendimentos (res/sup)
 ------------------------------------------------------------
+
+FECHADO em 14/12/2026 — verificado, sem ação necessária.
+(bloco original abaixo, mantido para contexto histórico)
 
 As colunas:
 
@@ -1747,18 +1813,23 @@ K) Grupo 7 - ColaboradorDetalhe bugfix matricula
    matricula e senha), que <form> nao reproduziria bem. Nao
    refatorar apenas por consistencia.
 
-L) Pendencia registrada: revisao das telas de diagnostico
+L) Revisao das telas de diagnostico — PARCIALMENTE RESOLVIDO em 11/12/2026
 
-   Revisar fontes de dados, relevancia, relacoes, precisao e
-   colunas de dados de todas as 5 secoes do painel de
-   diagnostico do Legado. Motivo: existem informacoes que
-   parecem estranhas, desnecessarias, imprecisas ou
-   incorretas. A revisao e investigativa (dados), nao de UI,
-   e deve preceder qualquer ajuste de apresentacao nessas
-   secoes.
+   Parte 1 (apresentacao) — RESOLVIDA:
+     - INFOs reescritos (sintese + clareza)
+     - "A"/"F" -> Sim/Nao/—
+     - Siglas de frequencia -> descricao do banco
+     - Larguras padronizadas em 3 tabelas
+     - CSV condicional a Dev Mode
+     - Mensagem introdutoria atualizada
+     Ver bloco 6.57 para detalhes.
 
-   Registrada em 05/11/2026 sem prazo definido; nao bloqueia
-   o restante do desenvolvimento.
+   Parte 2 (auditoria de dados) — ADIADA INDEFINIDAMENTE:
+     Revisao de fontes, precisao e relacoes foi registrada em 05/11
+     como "informacoes que parecem estranhas". Em 11/12/2026, revisao
+     do estado atual: nada parece errado nos numeros nem na
+     apresentacao. NAO executar sem sinal concreto de problema
+     (numero errado, relatorio inconsistente, decisao prejudicada).
 
 
 6.29. Regra 1:1 por paciente na leitura (09/11/2026)
@@ -3441,7 +3512,7 @@ branch "else" do ternário de render do topo do modal.
 ============================================================
  7. ÁRVORE DO PROJETO
 ============================================================
-6.53. Padrões consolidados e revisões (02/12/2026)
+6.55. Padrões consolidados e revisões (02/12/2026)
 ------------------------------------------------------------
 
 A. TABELAS COM ROWSPAN
@@ -3524,6 +3595,324 @@ embutida HistoricoPacienteSecao (dentro de FormNovoAgendamento
 e ModalNovoAgendamento), não por esta página.
 
 Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
+
+------------------------------------------------------------
+
+6.56. Padronizações consolidadas — bloco de relatórios (02-08/12/2026)
+------------------------------------------------------------
+
+A. TELAS PADRONIZADAS NESTE PERÍODO
+
+  - Relatorios/SituacaoPacientes (08/12)
+  - Relatorios/Acolhimentos (08/12)
+  - Relatorios/PrimeirosAtendimentos (08/12)
+  - Relatorios/EstatisticasMensais (09/12) — crosstab Supervisor
+    complexa (rowSpan+colSpans) + consolidada SEM sorting
+  (as demais — AgendaDia, AgendaPeriodo, AtendPaciente, AtendResponsavel,
+  AtendSupervisor, Detalhamento — já constam em seções anteriores)
+
+B. REGRA DE FONTE UNIVERSAL
+
+Nenhuma tabela do sistema usa fontSize inline 11px ou 12px.
+Todas usam fz="sm" (14px) via TabelaPadrao ou className="tabela-padrao".
+Exceção: nenhuma. Se uma tabela parecer densa demais em 14px,
+a solução é remover colunas redundantes, não reduzir a fonte.
+
+C. TABELAS COM rowSpan, COLSPAN OU EMPILHAMENTO
+
+Tabelas com estrutura complexa (rowSpan, colSpan, empilhamento vertical)
+NÃO migram para TabelaPadrao. Ficam em <Table> do Mantine com:
+  - className="tabela-padrao"  (header forced left)
+  - striped + withTableBorder + withColumnBorders
+  - fz="sm"  (14px)
+  - Paper externo sem withBorder (evitar borda dupla)
+  - colunas empilhadas com <Text size="sm"> (NÃO size="xs")
+
+Tabelas atuais nesse regime:
+  - Agenda/AgendaDia (rowSpan)
+  - Relatorios/AgendaDia, AgendaPeriodo (rowSpan)
+  - Relatorios/AtendimentosPaciente (rowSpan na coluna Atend.Realizado)
+  - Relatorios/DetalhamentoAtendimentos (tabela principal)
+  - Relatorios/AtendimentosResponsavel, AtendimentosSupervisor (merge)
+  - Relatorios/Acolhimentos — Crosstab Status×Faixa (rowSpan+colSpan)
+  - Relatorios/Acolhimentos — Lista detalhada (empilhados)
+  - Relatorios/PrimeirosAtendimentos — Crosstab + Lista detalhada
+
+D. TABELA CONSOLIDADA — SEM PAGINAÇÃO (e sem sorting em EstatisticasMensais)
+
+A tabela consolidada (Acolhimentos, PrimeirosAtendimentos,
+DetalhamentoAtendimentos) NÃO usa paginação. Mostra tudo de uma vez.
+Se o número de linhas for grande (>500), o navegador lida com o
+scroll vertical — performance OK até ~1000 linhas. Se um dia travar,
+considerar paginação; até então, "tudo de uma vez".
+
+Exceção — EstatisticasMensais (09/12): a consolidada NÃO tem sorting.
+Motivo: reordenar Grupo/Métrica/Valor pode confundir (a ordem do
+backend é significativa — Período, Resumo, Faixa × Sexo, etc.).
+Acolhimentos e PrimeirosAtendimentos mantêm sorting nas consolidadas.
+
+E. BADGE DE SITUAÇÃO CLICÁVEL (SituacaoPacientes)
+
+Quando o paciente tem atendimento formal, o badge de Situação é
+clicável e navega para /cadastros/atendimentos/{atendimento_id}.
+O atendimento_id vem do backend (view vw_situacao_pacientes já
+tinha; endpoint passou a expor em 08/12/2026).
+
+Backend alterado:
+  /relatorio/situacao-pacientes — SELECT inclui atendimento_id
+  (já existia na view, só não estava sendo passado)
+
+Frontend: <Badge ... onClick={() => navigate(...)}> condicional a
+atendimento_id existir (se null, não clicável, sem cursor pointer).
+
+F. ORDENAÇÃO CRONOLÓGICA DE DIAS DA SEMANA
+
+Tabelas que exibem dias da semana (Por Dia da Semana) ordenam por
+número interno (Domingo=0, Segunda=1, ..., Sábado=6), NÃO por ordem
+alfabética. A exibição continua sendo o nome ("Domingo", "Segunda").
+Implementação: mapa DIA_NUM em cada tela (Acolhimentos).
+
+G. SITUAÇÕES COM item OBRIGATÓRIO MAS AUSENTE
+
+Em Acolhimentos e PrimeirosAtendimentos, quando o primeiro atendimento
+ocorreu fora do CENPS (online, AT, pandemia), as colunas de sessão
+(Responsável, Freq.Resp., Supervisores) exibem "*" laranja em vez do
+dado ausente. Legenda abaixo da tabela explica o significado.
+Não remover os asteriscos nem a legenda.
+
+H. LARGURAS DE COLUNA EM % (não px)
+
+Toda tabela migrada para TabelaPadrao ou com className="tabela-padrao"
+usa larguras em % puro, somando 100%. Nada de px, miw ou calc (exceto
+o caso específico de 3 colunas de nomes iguais via calc).
+Benefício: colunas escalam proporcionalmente ao alargar/estreitar a
+janela, sem "buracos" ou scroll horizontal inesperado.
+
+------------------------------------------------------------
+
+6.57. Bloco Legado — padronizacao de apresentacao (11/12/2026)
+------------------------------------------------------------
+
+Escopo: 5 secoes do Painel de Diagnostico do Legado
+(frontend/src/pages/Legado/secoes/*.tsx + Diagnostico.tsx).
+
+Motivacao: linguagem dos INFOs era defensiva e prolixa; siglas
+de frequencia (A/F, COMP/NC/NC-NJ/DESM) e termos do banco
+legado (PA) nao eram inteligiveis para quem nao conhece o
+sistema anterior.
+
+A. MENSAGEM INTRODUTORIA — reescrita
+
+   Diagnostico.tsx: mensagem do topo do painel substituida por
+   versao que reflete o proposito real do painel ("acesso aos
+   dados herdados") em vez de "auditoria dos dados herdados".
+   Texto completo no arquivo.
+
+B. "REGISTROU FREQUENCIA?" -> Sim/Nao/—
+
+   Antes: A (A processar) / F (Frequencia processada) como sigla.
+   Depois: 'Sim' para status F, 'Nao' para status A, '—' para null.
+   Aplicado em SecaoSemResponsavel e SecaoPAMantidoSemProntuario.
+
+C. FREQUENCIA — sigla -> descricao do banco
+
+   Antes: 'COMP', 'NC', 'NC/NJ', 'DESM' (sigla).
+   Depois: descricao de tipo_frequencia.descricao
+   (Compareceu / Nao compareceu / Nao compareceu-Nao justificou /
+   Desmarcou).
+
+   Backend alterado (main.py):
+   - _buscar_pacientes_batch: freq_sql passa a incluir
+     ", tf.sigla AS frequencia_sigla, tf.descricao AS frequencia_descricao"
+     (aditivo — outros consumidores continuam usando sigla)
+   - /diagnostico/sem-responsavel: dict usa frequencia_descricao
+   - /diagnostico/pa-excluido-sem-prontuario: SELECT + dict
+   - /diagnostico/pa-mantido-sem-prontuario: 2 SELECTs + dict
+
+D. LARGURAS — Freq. 140, Registrou 100
+
+   Aplicado em 3 tabelas (T1 SemResponsavel, T2 PAMantido,
+   T3 PAExcluido), com className="tabela-padrao" + tableLayout
+   fixed adicionados para que as larguras sejam respeitadas.
+   T4 e T5 (CadastroSemAtendimento, AgendamentoTemporario) nao
+   foram tocadas.
+
+E. "EXPORTAR CSV" — condicional a Dev Mode
+
+   Os 5 botoes "Exportar CSV" agora so aparecem quando a Visao
+   do Desenvolvedor esta ativada. Implementacao: {devMode && ...}
+   com useDevMode() em cada secao.
+
+F. INFOs — reescritos (sintese mantendo precisao)
+
+   5 textos reescritos, com:
+   - Remocao de numeros dinamicos (589, 6.648, 12.143, 9.772,
+     8.171, 2.617, 893, 462, 64, 53) — sao estado atual do banco,
+     nao fatos historicos estaveis.
+   - Manutencao de fatos historicos estaveis (eras 2007-2014 e
+     2015+, faixa de ID 75.000-100.000, snapshots datados).
+   - Substituicao de "PA" por "primeiro atendimento" nas
+     propostas 4 e 5 (a proposta 2 ainda tem "PA" — decisao de
+     padronizacao pendente).
+   - Linguagem mais direta e sem repeticao de avisos.
+
+G. PENDENCIA HERDADA DO 6.28-L
+
+   O item L do bloco 6.28 (revisao das telas de diagnostico) foi
+   atualizado: parte de apresentacao fechada aqui; auditoria de
+   dados adiada sem sinal concreto de problema.
+
+------------------------------------------------------------
+
+6.58. Backend monolítico — decisão (14/12/2026)
+------------------------------------------------------------
+
+O backend (main.py, ~10.500 linhas) permanece monolítico por decisão.
+
+Motivos:
+  - Metodologia de patches cirúrgicos (subst com count==1) é
+    confiável em 1 arquivo; split aumenta risco de âncora errada
+  - Contexto único para IA (cat main.py traz backend inteiro)
+  - grep -n resolve busca; mapa_codigo.txt + gerar_contexto_ia.sh
+    tornam o monolito navegável
+  - Sem suíte de testes de backend → refactor sem rede de segurança
+  - Fase atual: migração Firebird→PostgreSQL. Refactor arquitetural
+    desvia do princípio fundamental (fidelidade ao legado)
+
+Reavaliar quando:
+  - Migração completa + suíte de testes de backend + dor real
+    (não abstrata)
+  - 2º desenvolvedor entra no projeto
+
+Se valer a pena dividir: ordem segura (models.py → helpers.py →
+db.py → auth.py → routes/ por último). Cada passo com
+python -c "import ast" + comparação de count de rotas.
+
+------------------------------------------------------------
+
+6.59. Frequência — textos e cores (14/12/2026)
+------------------------------------------------------------
+
+A. categoria.ts — categoriaLabel (textos encurtados/padronizados)
+
+   Antes -> Depois:
+     OK     "Atendimento Realizado"    -> "Atend. Realizado"
+     NC     "Falta justificada"        -> "Falta Justificada"
+     NJ     "Falta não Justificada"    -> "Falta não Justif."
+     FALTA  "Falta em grupo"           -> "Falta em Grupo"
+
+   Motivo: caber melhor nas colunas (2 textos tinham 21 chars);
+   consistência de capitalização (NC/J estava inconsistente).
+
+B. categoria.ts — categoriaCor (NJ vira vermelho)
+
+   Antes: NC=orange, NJ=orange, FALTA=orange
+   Depois: NC=orange, NJ=red, FALTA=orange
+
+   Motivo: distinguir visualmente falta justificada (NC, laranja)
+   de falta não justificada (NJ, vermelho). FALTA (grupo) mantém
+   laranja — contexto coletivo, não decisão individual.
+
+C. AgendaDia.tsx — corBadgeStatus (status A: light -> filled)
+
+   Antes: status A -> { color: 'red', variant: 'light' }
+   Depois: status A -> { color: 'red', variant: 'filled' }
+
+   Motivo: "Sim" com NC/NJ e "Não" (pendente) estavam ambos em
+   red light (fundo rosa claro + texto escuro), indistinguíveis
+   visualmente. Com filled, "Não" fica fundo vermelho sólido +
+   texto branco — inconfundível.
+
+   Escopo: só AgendaDia.tsx (único consumidor de corBadgeStatus).
+   Escolha "sem exceção": não usar styles={{ label }} custom para
+   texto vermelho claro sobre fundo escuro; usar variant canônico
+   do Mantine (filled -> texto branco).
+
+D. Efeito colateral (categoriaLabel)
+
+   categoriaLabel é usado em:
+   - TabelaHistoricoPaciente + TabelaPAdia (badges -> muda cor + texto)
+   - DetalhamentoAtendimentos (coluna Ocorrência -> texto puro)
+   - ModalExcluirAgendamento (campo Situação -> texto puro)
+
+   Textos encurtados se aplicam aos 4 lugares; a cor só onde há
+   badge (2 componentes).
+
+E. Complemento ao 6.57F (fechamento da pendência de "PA")
+
+   6.57F deixou pendente "proposta 2 ainda tem 'PA'". Em 14/12/2026:
+   - D1: 3 ocorrências de "PA" no card de temporário -> "primeiro atendimento"
+   - D1b: "(data_inclusao)" removido do texto (parêntese técnico)
+   Bloco Legado agora 100% sem "PA" nas 5 legendas.
+
+------------------------------------------------------------
+
+6.60. Fase 2 residual — ultimas 3 tabelas + 2 ajustes finos (14/12/2026)
+------------------------------------------------------------
+
+A. SONDA — Fase 2 residual (14/12/2026)
+
+   Sonda de <Table> sem className="tabela-padrao" revelou 5 arquivos.
+   Destes, 2 eram do Legado e estavam OK (ver B), 3 precisavam migrar.
+
+B. 2 SECOES DO LEGADO — CONFERIDAS, OK
+
+   SecaoCadastroSemAtendimento.tsx e SecaoAgendamentoTemporario.tsx:
+   conferidas em 14/12/2026 — usam <Table> simples, sem rowSpan/
+   colSpan. NAO sao pendencia. A nota em 6.57D ("T4 e T5 nao foram
+   tocadas" na migracao de 11/12) era factual (so 3 das 5 receberam
+   className + fixed). Nao precisa de acao.
+
+C. 3 MIGRACOES
+
+   PacienteDetalhe.tsx -> TabelaPadrao
+     Tabela de familiares (3 colunas: Pront. HC, Nome, Parentesco).
+     Larguras: 15% / 45% / 40%. ALINHAR.numero / .nome / .texto.
+
+   FamiliaresEditor.tsx -> <Table className="tabela-padrao"> + fz="sm"
+   + tableLayout fixed
+     Nao migra para TabelaPadrao porque a tabela tem EDICAO INLINE
+     (inputs de texto aparecem no lugar dos valores quando editando).
+     TabelaPadrao exigiria render() condicional complexo + records[]
+     virtual. Larguras em %: 12 / 38 / 25 / 25.
+
+   FormReserva.tsx -> <Table className="tabela-padrao"> + withColumnBorders
+   + fz="sm" + tableLayout fixed
+     Nao migra para TabelaPadrao porque tem selecao MULTIPLA via
+     Set<number> (reservasParaExcluir) com checkbox "selecionar todas"
+     + indeterminate + envio agendamento_ids no DELETE. TabelaPadrao
+     suporta via selectedRecords mas o refactor de estado + API e
+     risco sem ganho. Larguras em %: 5 (checkbox) / 10 (Sala) / 10
+     (Horario) / 75 (Descricao).
+
+D. 2 AJUSTES FINOS
+
+   FamiliaresEditor — botoes no padrao:
+     - Salvar:  variant="light" color="green" size="sm"
+     - Cancelar: variant="light" color="gray" size="sm"
+     - + Adicionar Familiar: size="sm" variant="subtle"
+     - Editar/Excluir: size="sm" (ja estavam)
+     Motivo: Salvar/Cancelar eram size="xs" (30px) enquanto Editar/
+     Excluir ja eram size="sm" (36px). Diferenca de 6px + variant
+     filled/default causavam percepcao de "botao menor".
+
+   FormReserva — colunas estreitas + centralizacao:
+     - Sala 20% -> 10% + ta="center" no <Table.Td>
+     - Horario 15% -> 10% + ta="center" no <Table.Td>
+     - Descricao 60% -> 75% (compensa)
+     Motivo: Sala/Horario eram largos demais e valores nao estavam
+     centralizados. Descricao absorve o espaco liberado.
+
+E. IMPACTO DA MIGRACAO
+
+   Fase 2 — estado apos 14/12/2026:
+     - Tabelas com TabelaPadrao: 13 arquivos + as 3 novas (16 total)
+     - Tabelas com className="tabela-padrao" (rowSpan/colSpan/empilham/
+       inline-edit/checkbox multiplo): ~12 arquivos
+     - <Table> sem padrao: apenas as 2 secoes do Legado (OK, ver B)
+
+   Fase 2 considerada FECHADA apos 14/12/2026. A sonda de confirmacao
+   pode ser refeita a qualquer momento (comando em 6.60A).
 
 ------------------------------------------------------------
 
@@ -3617,6 +4006,12 @@ Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
 │   │   ├── gerar_contexto_ia.sh.bkp_20261117_153752
 │   │   ├── gerar_contexto_ia.sh.bkp_20261124_100018
 │   │   ├── gerar_contexto_ia.sh.bkp_20261124_144621
+│   │   ├── gerar_contexto_ia.sh.bkp_20261202_133439
+│   │   ├── gerar_contexto_ia.sh.bkp_20261202_163704
+│   │   ├── gerar_contexto_ia.sh.bkp_20261202_163854
+│   │   ├── gerar_contexto_ia.sh.bkp_20261207_164641
+│   │   ├── gerar_contexto_ia.sh.bkp_20261208_164125
+│   │   ├── gerar_contexto_ia.sh.bkp_20261208_164158
 │   │   ├── inventario_arquivos.txt
 │   │   ├── investigacao_192778.txt
 │   │   ├── investigacao_192782.txt
@@ -3749,6 +4144,8 @@ Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
 │   │   ├── main.py.bkp_20261124_120155
 │   │   ├── main.py.bkp_20261124_143050
 │   │   ├── main.py.bkp_20261124_144227
+│   │   ├── main.py.bkp_20261125_120854
+│   │   ├── main.py.bkp_20261208_160010
 │   │   ├── main.py.bkp_atendimentos_paciente_20260922_163901
 │   │   ├── migracao_etl.txt
 │   │   ├── orfaos_recentes_completo.txt
@@ -3792,7 +4189,11 @@ Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
 │   ├── temp
 │   │   ├── cenps_20261023_145540
 │   │   │   └── cenps
-│   │   ├── cenps_20261202_133455
+│   │   ├── cenps_20261202_163927
+│   │   │   └── cenps
+│   │   ├── cenps_20261207_164705
+│   │   │   └── cenps
+│   │   ├── cenps_20261211_152109
 │   │   │   └── cenps
 │   │   ├── legado_clips_20260921_20260922_145957.dump
 │   │   ├── legado_novo_20260921_20260922_145957.fdb
@@ -3877,6 +4278,16 @@ Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
 │   ├── cenps_20261126_173252.7z
 │   ├── cenps_20261127_153241.7z
 │   ├── cenps_20261130_165258.7z
+│   ├── cenps_20261202_133455.7z
+│   ├── cenps_20261202_164009.7z
+│   ├── cenps_20261207_164708.7z
+│   ├── cenps_20261208_164018.7z
+│   ├── cenps_20261208_164225.7z
+│   ├── cenps_20261209_153938.7z
+│   ├── cenps_20261209_164439.7z
+│   ├── cenps_20261211_152737.7z
+│   ├── cenps_20261214_142118.7z
+│   ├── cenps_20261214_151302.7z
 │   ├── gerar_contexto_ia.log
 │   ├── novo_db_cenps_20260925_130933.dump
 │   ├── novo_db_cenps_antes_view_20261006_142158.dump
@@ -3884,50 +4295,49 @@ Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
 │   ├── scripts 20_08_2026.7z
 │   ├── scripts 260916.tar.gz
 │   └── setup-frontend.sh
+├── datacenps
+│   ├── IA_CONTEXT_ATUAL.txt
+│   ├── last_updates
+│   ├── LEIA-ME.txt
+│   ├── LINKS_RAW.txt
+│   ├── log261202_1
+│   ├── log261202_2
+│   ├── mapa_codigo.txt
+│   └── sync-datacenps
 ├── DNA_BANCO_FIREBIRD
 ├── frontend
-│   ├── public
-│   │   ├── favicon.svg
-│   │   └── icons.svg
-│   ├── src
+│   ├── bkp
 │   │   ├── api
-│   │   │   ├── client.ts
 │   │   │   ├── client.ts.bkp_20261029_123328
 │   │   │   └── client.ts.bkp_20261029_123519
 │   │   ├── auth
-│   │   │   ├── AuthContext.tsx
-│   │   │   ├── AuthContext.tsx.bkp_20261022_121541
-│   │   │   └── ProtectedRoute.tsx
+│   │   │   └── AuthContext.tsx.bkp_20261022_121541
 │   │   ├── components
-│   │   │   ├── Breadcrumb.tsx
 │   │   │   ├── Breadcrumb.tsx.bkp_20261113_144821
 │   │   │   ├── Breadcrumb.tsx.bkp_20261113_150510
-│   │   │   ├── Campo.tsx
 │   │   │   ├── Campo.tsx.bkp_20261124_092450
 │   │   │   ├── Campo.tsx.bkp_20261124_093436
 │   │   │   ├── Campo.tsx.bkp_20261124_093744
-│   │   │   ├── DateInputBR.tsx
 │   │   │   ├── DateInputBR.tsx.bkp_20261110_165230
-│   │   │   ├── DevInfo.tsx
 │   │   │   ├── DevInfo.tsx.bkp_20261113_140637
 │   │   │   ├── ErrorDisplay.tsx.bkp_20261116_161154
-│   │   │   ├── FamiliaresEditor.tsx
 │   │   │   ├── FamiliaresEditor.tsx.bkp_20261106_151341
 │   │   │   ├── FamiliaresEditor.tsx.bkp_20261116_161927
 │   │   │   ├── FamiliaresEditor.tsx.bkp_20261116_164541
+│   │   │   ├── FamiliaresEditor.tsx.bkp_20261214_145006
+│   │   │   ├── FamiliaresEditor.tsx.bkp_20261214_145638
+│   │   │   ├── FamiliaresEditor.tsx.bkp_20261214_150502
+│   │   │   ├── FamiliaresEditor.tsx.bkp_20261214_150827
+│   │   │   ├── FamiliaresEditor.tsx.bkp_20261214_150925
 │   │   │   ├── FiltroForm.tsx.bkp_20261116_161154
-│   │   │   ├── FiltrosRelatorio.tsx
-│   │   │   ├── FormularioEnterTab.tsx
 │   │   │   ├── FormularioEnterTab.tsx.bkp_20261116_151018
-│   │   │   ├── GradeComData.tsx
 │   │   │   ├── GradeComData.tsx.bkp_20261021_140205
 │   │   │   ├── GradeComData.tsx.bkp_20261021_151423
-│   │   │   ├── GradeOcupacao.tsx
 │   │   │   ├── GradeOcupacao.tsx.bkp_20261019_135213
 │   │   │   ├── GradeOcupacao.tsx.bkp_20261019_152053
 │   │   │   ├── GradeOcupacao.tsx.bkp_20261019_152610
-│   │   │   ├── JsonViewer.tsx
-│   │   │   ├── Layout.tsx
+│   │   │   ├── GradeOcupacao.tsx.bkp_20261211_134307
+│   │   │   ├── JsonViewer.tsx.bkp_20261211_134307
 │   │   │   ├── Layout.tsx.bkp_20261009_133907
 │   │   │   ├── Layout.tsx.bkp_20261013_144417
 │   │   │   ├── Layout.tsx.bkp_20261016_101919
@@ -3945,28 +4355,23 @@ Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
 │   │   │   ├── Layout.tsx.bkp_20261118_092859
 │   │   │   ├── Layout.tsx.bkp_20261127_150744
 │   │   │   ├── LoadingSpinner.tsx.bkp_20261116_161154
-│   │   │   ├── MenuSuperior.tsx
 │   │   │   ├── MenuSuperior.tsx.bkp_20261127_150744
-│   │   │   ├── ModalAguardarRetorno.tsx
+│   │   │   ├── MenuSuperior.tsx.bkp_20261211_134307
 │   │   │   ├── ModalAguardarRetorno.tsx.bkp_20261111_104528
-│   │   │   ├── ModalDetalheCelula.tsx
 │   │   │   ├── ModalDetalheCelula.tsx.bkp_20261019_151806
 │   │   │   ├── ModalDetalheCelula.tsx.bkp_20261020_111639
-│   │   │   ├── ModalEditarAgendamento.tsx
 │   │   │   ├── ModalEditarAgendamento.tsx.bkp_20261020_104644
 │   │   │   ├── ModalEditarAgendamento.tsx.bkp_20261020_105501
 │   │   │   ├── ModalEditarAgendamento.tsx.bkp_20261020_111223
 │   │   │   ├── ModalEditarAgendamento.tsx.bkp_20261020_111429
 │   │   │   ├── ModalEditarAgendamento.tsx.bkp_20261021_132059
 │   │   │   ├── ModalEditarAgendamento.tsx.bkp_20261021_133331
-│   │   │   ├── ModalExcluirAgendamento.tsx
 │   │   │   ├── ModalExcluirAgendamento.tsx.bkp_20261020_104028
 │   │   │   ├── ModalExcluirAgendamento.tsx.bkp_20261020_104644
 │   │   │   ├── ModalExcluirAgendamento.tsx.bkp_20261020_131525
 │   │   │   ├── ModalExcluirAgendamento.tsx.bkp_20261106_151341
 │   │   │   ├── ModalExcluirAgendamento.tsx.bkp_20261116_161927
 │   │   │   ├── ModalExcluirAgendamento.tsx.bkp_20261127_134515
-│   │   │   ├── ModalFrequencia.tsx
 │   │   │   ├── ModalFrequencia.tsx.bkp_20261027_152846
 │   │   │   ├── ModalFrequencia.tsx.bkp_20261029_095110
 │   │   │   ├── ModalFrequencia.tsx.bkp_20261029_100605
@@ -3983,7 +4388,6 @@ Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
 │   │   │   ├── ModalFrequencia.tsx.bkp_20261111_153656
 │   │   │   ├── ModalFrequencia.tsx.bkp_20261116_161927
 │   │   │   ├── ModalFrequencia.tsx.bkp_20261116_173403
-│   │   │   ├── ModalGerenciarAtendimento.tsx
 │   │   │   ├── ModalGerenciarAtendimento.tsx.bkp_20261020_113359
 │   │   │   ├── ModalGerenciarAtendimento.tsx.bkp_20261020_114229
 │   │   │   ├── ModalGerenciarAtendimento.tsx.bkp_20261020_114752
@@ -4000,7 +4404,6 @@ Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
 │   │   │   ├── ModalGerenciarAtendimento.tsx.bkp_20261116_173403
 │   │   │   ├── ModalGerenciarAtendimento.tsx.bkp_20261116_173646
 │   │   │   ├── ModalGerenciarAtendimento.tsx.bkp_20261116_174013
-│   │   │   ├── ModalLimparFrequencia.tsx
 │   │   │   ├── ModalLimparFrequencia.tsx.bkp_20261029_123328
 │   │   │   ├── ModalLimparFrequencia.tsx.bkp_20261029_123519
 │   │   │   ├── ModalLimparFrequencia.tsx.bkp_20261029_123647
@@ -4009,12 +4412,12 @@ Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
 │   │   │   ├── ModalLimparFrequencia.tsx.bkp_20261111_153407
 │   │   │   ├── ModalLimparFrequencia.tsx.bkp_20261111_153656
 │   │   │   ├── ModalLimparFrequencia.tsx.bkp_20261116_161927
-│   │   │   ├── PaginaDetalhe.tsx
 │   │   │   ├── PaginaDetalhe.tsx.bkp_20261113_140637
 │   │   │   ├── PaginaDetalhe.tsx.bkp_20261113_144531
-│   │   │   ├── tabelaAlinhamento.ts
+│   │   │   ├── PaginaDetalhe.tsx.bkp_20261209_163921
+│   │   │   ├── PaginaDetalhe.tsx.bkp_20261209_164015
+│   │   │   ├── PaginaDetalhe.tsx.bkp_20261209_164212
 │   │   │   ├── tabelaAlinhamento.ts.bkp_20261123_164851
-│   │   │   ├── TabelaHistoricoPaciente.tsx
 │   │   │   ├── TabelaHistoricoPaciente.tsx.bkp_20261021_133615
 │   │   │   ├── TabelaHistoricoPaciente.tsx.bkp_20261021_135412
 │   │   │   ├── TabelaHistoricoPaciente.tsx.bkp_20261021_135652
@@ -4022,50 +4425,38 @@ Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
 │   │   │   ├── TabelaHistoricoPaciente.tsx.bkp_20261112_175318
 │   │   │   ├── TabelaHistoricoPaciente.tsx.bkp_20261125_172252
 │   │   │   ├── TabelaHistoricoPaciente.tsx.bkp_20261127_135925
-│   │   │   ├── TabelaPAdia.tsx
 │   │   │   ├── TabelaPAdia.tsx.bkp_20261112_175318
 │   │   │   ├── TabelaPAdia.tsx.bkp_20261125_172252
 │   │   │   ├── TabelaPAdia.tsx.bkp_20261127_135925
-│   │   │   ├── tabelaPadrao.css
-│   │   │   ├── TabelaPadrao.tsx
 │   │   │   ├── TabelaPadrao.tsx.bkp_20261123_164418
 │   │   │   ├── TabelaPadrao.tsx.bkp_20261123_164515
 │   │   │   ├── TabelaPadrao.tsx.bkp_20261126_103401
 │   │   │   ├── TabelaPadrao.tsx.bkp_20261126_104511
 │   │   │   └── TituloComData.tsx.bkp_20261022_102703
 │   │   ├── config
-│   │   │   ├── menuStyles.ts
-│   │   │   ├── menu.ts
+│   │   │   ├── menuStyles.ts.bkp_20261211_134307
 │   │   │   ├── menu.ts.bkp_20261127_143538
 │   │   │   └── menu.ts.bkp_20261127_143937
-│   │   ├── contexts
-│   │   │   └── DevModeContext.tsx
 │   │   ├── hooks
-│   │   │   ├── useApiQuery.ts
-│   │   │   ├── useApi.ts.bkp_20261116_161154
-│   │   │   └── useAutoHideHeader.ts
+│   │   │   └── useApi.ts.bkp_20261116_161154
 │   │   ├── pages
 │   │   │   ├── Agenda
 │   │   │   ├── Cadastros
 │   │   │   ├── Etiquetas
 │   │   │   ├── Legado
 │   │   │   ├── Relatorios
-│   │   │   ├── Login.tsx
 │   │   │   ├── Login.tsx.bkp_20261116_161927
 │   │   │   └── Login.tsx.bkp_20261127_151247
 │   │   ├── types
 │   │   │   └── api.ts.bkp_20261116_161154
 │   │   ├── utils
-│   │   │   ├── categoria.ts
 │   │   │   ├── categoria.ts.bkp_20261202_111551
 │   │   │   ├── categoria.ts.bkp_20261202_113826
-│   │   │   ├── coresDominio.ts
-│   │   │   ├── formatters.ts
+│   │   │   ├── categoria.ts.bkp_20261214_140738
 │   │   │   ├── formatters.ts.bkp_20261113_150510
 │   │   │   ├── formatters.ts.bkp_20261113_151123
 │   │   │   ├── formatters.ts.bkp_20261113_151828
 │   │   │   ├── formatters.ts.bkp_20261113_152251
-│   │   │   ├── inconsistencias.ts
 │   │   │   ├── inconsistencias.ts.bkp_20261014_144528
 │   │   │   ├── inconsistencias.ts.bkp_20261014_154605
 │   │   │   ├── inconsistencias.ts.bkp_20261016_132844
@@ -4075,9 +4466,7 @@ Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
 │   │   │   ├── inconsistencias.ts.bkp_20261112_173913
 │   │   │   ├── inconsistencias.ts.bkp_20261112_175254
 │   │   │   ├── inconsistencias.ts.bkp_20261116_173404
-│   │   │   ├── relatorios.tsx
 │   │   │   └── relatorios.tsx.bkp_20261104_155122
-│   │   ├── App.tsx
 │   │   ├── App.tsx.bkp_20261008_165410
 │   │   ├── App.tsx.bkp_20261008_165426
 │   │   ├── App.tsx.bkp_20261016_101919
@@ -4086,13 +4475,72 @@ Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
 │   │   ├── App.tsx.bkp_20261026_114423
 │   │   ├── App.tsx.bkp_20261116_111511
 │   │   ├── App.tsx.bkp_20261202_133137
-│   │   ├── main.tsx
+│   │   ├── App.tsx.bkp_20261211_134307
 │   │   ├── main.tsx.bkp_20261113_132449
 │   │   ├── main.tsx.bkp_20261119_163456
-│   │   ├── theme.ts
 │   │   ├── theme.ts.bkp_20261117_165256
 │   │   ├── theme.ts.bkp_20261117_170715
 │   │   └── theme.ts.bkp_20261127_142426
+│   ├── public
+│   │   ├── favicon.svg
+│   │   └── icons.svg
+│   ├── src
+│   │   ├── api
+│   │   │   └── client.ts
+│   │   ├── auth
+│   │   │   ├── AuthContext.tsx
+│   │   │   └── ProtectedRoute.tsx
+│   │   ├── components
+│   │   │   ├── Breadcrumb.tsx
+│   │   │   ├── Campo.tsx
+│   │   │   ├── DateInputBR.tsx
+│   │   │   ├── DevInfo.tsx
+│   │   │   ├── FamiliaresEditor.tsx
+│   │   │   ├── FiltrosRelatorio.tsx
+│   │   │   ├── FormularioEnterTab.tsx
+│   │   │   ├── GradeComData.tsx
+│   │   │   ├── GradeOcupacao.tsx
+│   │   │   ├── JsonViewer.tsx
+│   │   │   ├── Layout.tsx
+│   │   │   ├── MenuSuperior.tsx
+│   │   │   ├── ModalAguardarRetorno.tsx
+│   │   │   ├── ModalDetalheCelula.tsx
+│   │   │   ├── ModalEditarAgendamento.tsx
+│   │   │   ├── ModalExcluirAgendamento.tsx
+│   │   │   ├── ModalFrequencia.tsx
+│   │   │   ├── ModalGerenciarAtendimento.tsx
+│   │   │   ├── ModalLimparFrequencia.tsx
+│   │   │   ├── PaginaDetalhe.tsx
+│   │   │   ├── tabelaAlinhamento.ts
+│   │   │   ├── TabelaHistoricoPaciente.tsx
+│   │   │   ├── TabelaPAdia.tsx
+│   │   │   ├── tabelaPadrao.css
+│   │   │   └── TabelaPadrao.tsx
+│   │   ├── config
+│   │   │   ├── menuStyles.ts
+│   │   │   └── menu.ts
+│   │   ├── contexts
+│   │   │   └── DevModeContext.tsx
+│   │   ├── hooks
+│   │   │   ├── useApiQuery.ts
+│   │   │   └── useAutoHideHeader.ts
+│   │   ├── pages
+│   │   │   ├── Agenda
+│   │   │   ├── Cadastros
+│   │   │   ├── Etiquetas
+│   │   │   ├── Legado
+│   │   │   ├── Relatorios
+│   │   │   └── Login.tsx
+│   │   ├── types
+│   │   ├── utils
+│   │   │   ├── categoria.ts
+│   │   │   ├── coresDominio.ts
+│   │   │   ├── formatters.ts
+│   │   │   ├── inconsistencias.ts
+│   │   │   └── relatorios.tsx
+│   │   ├── App.tsx
+│   │   ├── main.tsx
+│   │   └── theme.ts
 │   ├── frontend.zip
 │   ├── index.html
 │   ├── package.json
@@ -4146,7 +4594,17 @@ Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
 ├── Diagrama (legado_novo).png
 ├── docker-compose.yml
 ├── gerar_contexto_ia.sh
-├── gerar_contexto_ia.sh.bkp_20261202_133439
+├── gerar_contexto_ia.sh.bkp_20261209_153801
+├── gerar_contexto_ia.sh.bkp_20261209_154904
+├── gerar_contexto_ia.sh.bkp_20261209_164401
+├── gerar_contexto_ia.sh.bkp_20261211_134648
+├── gerar_contexto_ia.sh.bkp_20261211_152047
+├── gerar_contexto_ia.sh.bkp_20261211_152704
+├── gerar_contexto_ia.sh.bkp_20261214_133150
+├── gerar_contexto_ia.sh.bkp_20261214_141958
+├── gerar_contexto_ia.sh.bkp_20261214_151048
+├── gerar_contexto_ia.sh.bkp_20261214_152044
+├── gerar_contexto_ia.sh.bkp_20261214_152352
 ├── gerar_mapa_codigo.sh
 ├── IA_CONTEXT_ATUAL.txt
 ├── iniciar_dev.log
@@ -4156,7 +4614,7 @@ Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
 ├── legado_novo.fdb
 ├── LEIA-ME.txt
 ├── main.py
-├── main.py.bkp_20261125_120854
+├── main.py.bkp_20261211_143511
 ├── mapa_codigo.txt
 ├── migrar_legado_final.py
 ├── schema.sql
@@ -4167,7 +4625,7 @@ Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
 ├── start_frontend.sh
 └── UPDATES.txt
 
-50 directories, 589 files
+69 directories, 639 files
 
 ============================================================
  8. ENDPOINTS DO BACKEND
@@ -4233,16 +4691,16 @@ Backups: .REMOVED_YYYYMMDD_HHMMSS no mesmo diretório.
   8003:@app.get("/relatorio/atendimentos-responsavel", tags=["Relatórios"])
   8282:@app.get("/relatorio/atendimentos-por-supervisor", tags=["Relatórios"])
   8579:@app.get("/relatorio/situacao-pacientes", tags=["Relatórios"])
-  8667:@app.get("/relatorio/detalhamento-atendimentos", tags=["Relatórios"])
-  9035:@app.get("/etiquetas/cartao-retorno", tags=["Etiquetas"])
-  9103:@app.get("/etiquetas/prontuario", tags=["Etiquetas"])
-  9169:@app.get("/diagnostico/resumo", tags=["Legado"])
-  9269:@app.get("/diagnostico/sem-responsavel", tags=["Legado"])
-  9473:@app.get("/diagnostico/pa-excluido-sem-prontuario", tags=["Legado"])
-  9610:@app.get("/diagnostico/pa-mantido-sem-prontuario", tags=["Legado"])
-  9847:@app.get("/diagnostico/cadastro-sem-atendimento", tags=["Legado"])
-  9998:@app.get("/diagnostico/agendamento-temporario", tags=["Legado"])
-  10175:@app.get("/legado/busca-geral", tags=["Legado"])
+  8669:@app.get("/relatorio/detalhamento-atendimentos", tags=["Relatórios"])
+  9037:@app.get("/etiquetas/cartao-retorno", tags=["Etiquetas"])
+  9105:@app.get("/etiquetas/prontuario", tags=["Etiquetas"])
+  9171:@app.get("/diagnostico/resumo", tags=["Legado"])
+  9271:@app.get("/diagnostico/sem-responsavel", tags=["Legado"])
+  9475:@app.get("/diagnostico/pa-excluido-sem-prontuario", tags=["Legado"])
+  9613:@app.get("/diagnostico/pa-mantido-sem-prontuario", tags=["Legado"])
+  9852:@app.get("/diagnostico/cadastro-sem-atendimento", tags=["Legado"])
+  10003:@app.get("/diagnostico/agendamento-temporario", tags=["Legado"])
+  10180:@app.get("/legado/busca-geral", tags=["Legado"])
 
 ============================================================
  9. ESTADO DO BANCO DE DADOS
@@ -4279,15 +4737,15 @@ VIEWS:
 CONTAGENS (tabelas principais):
            tabela           | count  
 ----------------------------+--------
- agendamentos               | 161644
- agendaprimeiroatendimento  |  16700
- agenda_responsaveis        | 120897
- atendimento_agenda         | 115419
- atendimentos               |   5827
+ agendamentos               | 161649
+ agendaprimeiroatendimento  |  16704
+ agenda_responsaveis        | 120902
+ atendimento_agenda         | 115422
+ atendimentos               |   5829
  colaboradores              |   1598
- familiares                 |    850
- pacientes                  |  12429
- vw_agendamento_responsavel | 120962
+ familiares                 |    851
+ pacientes                  |  12431
+ vw_agendamento_responsavel | 120967
 (9 rows)
 
 
@@ -4301,7 +4759,7 @@ CONTAGENS (tabelas principais):
 ------------------------------------------------------------
 ═══════════════════════════════════════════════════════════
  MAPA DE CÓDIGO — CENPS
- Gerado em: 2026-12-02 13:35:29
+ Gerado em: 2026-12-14 15:23:52
 ═══════════════════════════════════════════════════════════
 
 ## ÁRVORE
@@ -4446,7 +4904,7 @@ Endpoints e funções:
 
 ---
 
-### main.py — 10465 linhas
+### main.py — 10470 linhas
 
 Propósito:
 # ============================================================
@@ -4640,26 +5098,26 @@ Endpoints e funções:
 8283:def relatorio_atendimentos_por_supervisor(
 8579:@app.get("/relatorio/situacao-pacientes", tags=["Relatórios"])
 8580:def relatorio_situacao_pacientes(
-8667:@app.get("/relatorio/detalhamento-atendimentos", tags=["Relatórios"])
-8668:def relatorio_detalhamento_atendimentos(
-9035:@app.get("/etiquetas/cartao-retorno", tags=["Etiquetas"])
-9036:def etiqueta_cartao_retorno(
-9103:@app.get("/etiquetas/prontuario", tags=["Etiquetas"])
-9104:def etiqueta_prontuario(
-9169:@app.get("/diagnostico/resumo", tags=["Legado"])
-9170:def diagnostico_resumo(current_user: dict = Depends(get_current_user)):
-9269:@app.get("/diagnostico/sem-responsavel", tags=["Legado"])
-9270:def diagnostico_sem_responsavel(
-9473:@app.get("/diagnostico/pa-excluido-sem-prontuario", tags=["Legado"])
-9474:def diagnostico_pa_excluido_sem_prontuario(
-9610:@app.get("/diagnostico/pa-mantido-sem-prontuario", tags=["Legado"])
-9611:def diagnostico_pa_mantido_sem_prontuario(
-9847:@app.get("/diagnostico/cadastro-sem-atendimento", tags=["Legado"])
-9848:def diagnostico_cadastro_sem_atendimento(
-9998:@app.get("/diagnostico/agendamento-temporario", tags=["Legado"])
-9999:def diagnostico_agendamento_temporario(
-10175:@app.get("/legado/busca-geral", tags=["Legado"])
-10176:def busca_geral_legado(
+8669:@app.get("/relatorio/detalhamento-atendimentos", tags=["Relatórios"])
+8670:def relatorio_detalhamento_atendimentos(
+9037:@app.get("/etiquetas/cartao-retorno", tags=["Etiquetas"])
+9038:def etiqueta_cartao_retorno(
+9105:@app.get("/etiquetas/prontuario", tags=["Etiquetas"])
+9106:def etiqueta_prontuario(
+9171:@app.get("/diagnostico/resumo", tags=["Legado"])
+9172:def diagnostico_resumo(current_user: dict = Depends(get_current_user)):
+9271:@app.get("/diagnostico/sem-responsavel", tags=["Legado"])
+9272:def diagnostico_sem_responsavel(
+9475:@app.get("/diagnostico/pa-excluido-sem-prontuario", tags=["Legado"])
+9476:def diagnostico_pa_excluido_sem_prontuario(
+9613:@app.get("/diagnostico/pa-mantido-sem-prontuario", tags=["Legado"])
+9614:def diagnostico_pa_mantido_sem_prontuario(
+9852:@app.get("/diagnostico/cadastro-sem-atendimento", tags=["Legado"])
+9853:def diagnostico_cadastro_sem_atendimento(
+10003:@app.get("/diagnostico/agendamento-temporario", tags=["Legado"])
+10004:def diagnostico_agendamento_temporario(
+10180:@app.get("/legado/busca-geral", tags=["Legado"])
+10181:def busca_geral_legado(
 
 ---
 
@@ -5123,7 +5581,7 @@ Exports e tipos:
 
 ---
 
-### frontend/src/components/PaginaDetalhe.tsx — 65 linhas
+### frontend/src/components/PaginaDetalhe.tsx — 51 linhas
 
 Propósito:
 
@@ -5134,8 +5592,6 @@ import { Breadcrumb, type BreadcrumbItem } from './Breadcrumb';
 Exports e tipos:
 6:type Props = {
 16:export function PaginaDetalhe({ titulo, subtitulo, breadcrumb, children, voltarPara }: Props) {
-51:type SecaoProps = {
-56:export function SecaoDetalhe({ titulo, children }: SecaoProps) {
 
 ---
 
@@ -5232,7 +5688,7 @@ Imports (não-Mantine):
 Exports e tipos:
 1:export const AZUL = 'var(--mantine-color-cenps-8)';
 2:export const FUNDO_HOVER = 'var(--mantine-color-cenps-0)';
-3:export const PRETO = '#1e293b';
+3:export const PRETO = 'var(--mantine-color-cenps-7)';
 4:export const FONTE_MENU = 16;
 
 ---
@@ -5559,7 +6015,7 @@ Exports e tipos:
 
 ---
 
-### frontend/src/pages/Cadastros/AtendimentoDetalhe.tsx — 245 linhas
+### frontend/src/pages/Cadastros/AtendimentoDetalhe.tsx — 246 linhas
 
 Propósito:
 
@@ -5567,7 +6023,8 @@ Imports (não-Mantine):
 import { useParams, useNavigate } from 'react-router-dom';
 import {
 import { useApiQuery } from '../../hooks/useApiQuery';
-import { PaginaDetalhe, SecaoDetalhe } from '../../components/PaginaDetalhe';
+import { PaginaDetalhe } from '../../components/PaginaDetalhe';
+import { Secao } from '../../utils/relatorios';
 import { JsonViewer } from '../../components/JsonViewer';
 import { DevInfo } from '../../components/DevInfo';
 import { Campo } from '../../components/Campo';
@@ -5576,10 +6033,10 @@ import { api } from '../../api/client';
 import { corStatusAtendimento } from '../../utils/coresDominio';
 
 Exports e tipos:
-16:type Status = {
-22:type RespostaStatus = {
-27:type Atendimento = {
-40:export function AtendimentoDetalhe() {
+17:type Status = {
+23:type RespostaStatus = {
+28:type Atendimento = {
+41:export function AtendimentoDetalhe() {
 
 ---
 
@@ -5608,7 +6065,7 @@ Exports e tipos:
 
 ---
 
-### frontend/src/pages/Cadastros/ColaboradorDetalhe.tsx — 632 linhas
+### frontend/src/pages/Cadastros/ColaboradorDetalhe.tsx — 633 linhas
 
 Propósito:
 
@@ -5617,7 +6074,8 @@ import { useParams, useNavigate } from 'react-router-dom';
 import type { DataTableSortStatus } from 'mantine-datatable';
 import {
 import { useApiQuery } from '../../hooks/useApiQuery';
-import { PaginaDetalhe, SecaoDetalhe } from '../../components/PaginaDetalhe';
+import { PaginaDetalhe } from '../../components/PaginaDetalhe';
+import { Secao } from '../../utils/relatorios';
 import { JsonViewer } from '../../components/JsonViewer';
 import { DevInfo } from '../../components/DevInfo';
 import { Campo, CampoBooleano } from '../../components/Campo';
@@ -5627,10 +6085,10 @@ import { ouTraco } from '../../utils/formatters';
 import { api } from '../../api/client';
 
 Exports e tipos:
-19:type Colaborador = {
-30:type ColaboradorBusca = {
-38:type RespostaBusca = {
-45:export function ColaboradorDetalhe() {
+20:type Colaborador = {
+31:type ColaboradorBusca = {
+39:type RespostaBusca = {
+46:export function ColaboradorDetalhe() {
 
 ---
 
@@ -5704,7 +6162,7 @@ Exports e tipos:
 
 ---
 
-### frontend/src/pages/Cadastros/PacienteDetalhe.tsx — 275 linhas
+### frontend/src/pages/Cadastros/PacienteDetalhe.tsx — 288 linhas
 
 Propósito:
 
@@ -5712,18 +6170,21 @@ Imports (não-Mantine):
 import { useParams, useNavigate } from 'react-router-dom';
 import {
 import { useApiQuery } from '../../hooks/useApiQuery';
-import { PaginaDetalhe, SecaoDetalhe } from '../../components/PaginaDetalhe';
+import { PaginaDetalhe } from '../../components/PaginaDetalhe';
+import { Secao } from '../../utils/relatorios';
 import { JsonViewer } from '../../components/JsonViewer';
 import { DevInfo } from '../../components/DevInfo';
 import { Campo } from '../../components/Campo';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
 import { formatarData, calcularIdade, ouTraco } from '../../utils/formatters';
 import { api } from '../../api/client';
 
 Exports e tipos:
-15:type Paciente = {
-39:type Familiar = {
-46:type RespostaFamiliares = {
-52:export function PacienteDetalhe() {
+18:type Paciente = {
+42:type Familiar = {
+49:type RespostaFamiliares = {
+55:export function PacienteDetalhe() {
 
 ---
 
@@ -5852,7 +6313,7 @@ Exports e tipos:
 
 ---
 
-### frontend/src/pages/Legado/Diagnostico.tsx — 272 linhas
+### frontend/src/pages/Legado/Diagnostico.tsx — 232 linhas
 
 Propósito:
 
@@ -5871,11 +6332,11 @@ Exports e tipos:
 22:type CampoResumo = keyof ResumoResponse;
 24:type SecaoConfig = {
 31:const SECOES: SecaoConfig[] = [
-136:export function Diagnostico() {
+92:export function Diagnostico() {
 
 ---
 
-### frontend/src/pages/Legado/secoes/SecaoAgendamentoTemporario.tsx — 166 linhas
+### frontend/src/pages/Legado/secoes/SecaoAgendamentoTemporario.tsx — 170 linhas
 
 Propósito:
 
@@ -5885,15 +6346,16 @@ import { useApiQuery } from '../../../hooks/useApiQuery';
 import { DevInfo } from '../../../components/DevInfo';
 import { apiUrl } from '../../../api/client';
 import { formatarData, ouTraco } from '../../../utils/formatters';
+import { useDevMode } from '../../../contexts/DevModeContext';
 
 Exports e tipos:
-11:type Item = {
-20:type Resposta = {
-28:export function SecaoAgendamentoTemporario() {
+12:type Item = {
+21:type Resposta = {
+29:export function SecaoAgendamentoTemporario() {
 
 ---
 
-### frontend/src/pages/Legado/secoes/SecaoCadastroSemAtendimento.tsx — 231 linhas
+### frontend/src/pages/Legado/secoes/SecaoCadastroSemAtendimento.tsx — 235 linhas
 
 Propósito:
 
@@ -5903,15 +6365,16 @@ import { useApiQuery } from '../../../hooks/useApiQuery';
 import { DevInfo } from '../../../components/DevInfo';
 import { apiUrl } from '../../../api/client';
 import { formatarData, ouTraco } from '../../../utils/formatters';
+import { useDevMode } from '../../../contexts/DevModeContext';
 
 Exports e tipos:
-11:type Item = {
-24:type Resposta = {
-32:export function SecaoCadastroSemAtendimento() {
+12:type Item = {
+25:type Resposta = {
+33:export function SecaoCadastroSemAtendimento() {
 
 ---
 
-### frontend/src/pages/Legado/secoes/SecaoPAExcluidoSemProntuario.tsx — 163 linhas
+### frontend/src/pages/Legado/secoes/SecaoPAExcluidoSemProntuario.tsx — 167 linhas
 
 Propósito:
 
@@ -5921,15 +6384,16 @@ import { useApiQuery } from '../../../hooks/useApiQuery';
 import { DevInfo } from '../../../components/DevInfo';
 import { apiUrl } from '../../../api/client';
 import { ouTraco } from '../../../utils/formatters';
+import { useDevMode } from '../../../contexts/DevModeContext';
 
 Exports e tipos:
-11:type Item = {
-19:type Resposta = {
-27:export function SecaoPAExcluidoSemProntuario() {
+12:type Item = {
+20:type Resposta = {
+28:export function SecaoPAExcluidoSemProntuario() {
 
 ---
 
-### frontend/src/pages/Legado/secoes/SecaoPAMantidoSemProntuario.tsx — 248 linhas
+### frontend/src/pages/Legado/secoes/SecaoPAMantidoSemProntuario.tsx — 252 linhas
 
 Propósito:
 
@@ -5939,32 +6403,34 @@ import { useApiQuery } from '../../../hooks/useApiQuery';
 import { DevInfo } from '../../../components/DevInfo';
 import { apiUrl } from '../../../api/client';
 import { formatarData, ouTraco } from '../../../utils/formatters';
+import { useDevMode } from '../../../contexts/DevModeContext';
 
 Exports e tipos:
-11:type Paciente = {
-17:type Item = {
-31:type Resposta = {
-40:export function SecaoPAMantidoSemProntuario() {
-
----
-
-### frontend/src/pages/Legado/secoes/SecaoSemResponsavel.tsx — 252 linhas
-
-Propósito:
-
-Imports (não-Mantine):
-import {
-import { useApiQuery } from '../../../hooks/useApiQuery';
-import { DevInfo } from '../../../components/DevInfo';
-import { apiUrl } from '../../../api/client';
-import { formatarData, ouTraco } from '../../../utils/formatters';
-
-Exports e tipos:
-11:type Paciente = {
+12:type Paciente = {
 18:type Item = {
 32:type Resposta = {
-40:const ANOS = Array.from({ length: 20 }, (_, i) => 2007 + i);
-42:export function SecaoSemResponsavel() {
+41:export function SecaoPAMantidoSemProntuario() {
+
+---
+
+### frontend/src/pages/Legado/secoes/SecaoSemResponsavel.tsx — 256 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../../hooks/useApiQuery';
+import { DevInfo } from '../../../components/DevInfo';
+import { apiUrl } from '../../../api/client';
+import { formatarData, ouTraco } from '../../../utils/formatters';
+import { useDevMode } from '../../../contexts/DevModeContext';
+
+Exports e tipos:
+12:type Paciente = {
+19:type Item = {
+33:type Resposta = {
+41:const ANOS = Array.from({ length: 20 }, (_, i) => 2007 + i);
+43:export function SecaoSemResponsavel() {
 
 ---
 
@@ -5982,33 +6448,36 @@ Exports e tipos:
 
 ---
 
-### frontend/src/pages/Relatorios/Acolhimentos.tsx — 807 linhas
+### frontend/src/pages/Relatorios/Acolhimentos.tsx — 1069 linhas
 
 Propósito:
 
 Imports (não-Mantine):
+import type { DataTableSortStatus } from 'mantine-datatable';
 import {
 import { useApiQuery } from '../../hooks/useApiQuery';
 import { JsonViewer } from '../../components/JsonViewer';
 import { DevInfo } from '../../components/DevInfo';
 import { Breadcrumb } from '../../components/Breadcrumb';
 import { DateInputBR } from '../../components/DateInputBR';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
 import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
 import { formatarNumeroBR, formatarPctBR, valorOuVazio, CartaoNumero, Secao } from '../../utils/relatorios';
 
 Exports e tipos:
-17:type StatusPorFaixaRow = {
-27:type DetalheSexoIdade = {
-34:type SupervisorInfo = {
-52:type AcolhidoResponsavel = {
-61:type AcolhidoSupervisor = {
-69:type PorDiaSemana = { dia: string; agendados: number; realizados: number };
-70:type PorHorario = { periodo: string; agendados: number; realizados: number };
-72:type PrimeiroAtendimento = {
-87:type Resposta = {
-116:const SIGLAS = ['AND', 'ALT', 'CAN', 'ENF', 'ENO'];
-118:const SIGLA_DESCRICAO: Record<string, string> = {
-126:const FAIXA_COR_BG: Record<string, string> = {
+20:type StatusPorFaixaRow = {
+30:type DetalheSexoIdade = {
+37:type SupervisorInfo = {
+55:type AcolhidoResponsavel = {
+64:type AcolhidoSupervisor = {
+72:type PorDiaSemana = { dia: string; agendados: number; realizados: number };
+73:type PorHorario = { periodo: string; agendados: number; realizados: number };
+75:type PrimeiroAtendimento = {
+90:type Resposta = {
+119:const SIGLAS = ['AND', 'ALT', 'CAN', 'ENF', 'ENO'];
+121:const SIGLA_DESCRICAO: Record<string, string> = {
+129:const FAIXA_COR_BG: Record<string, string> = {
 
 ---
 
@@ -6068,7 +6537,7 @@ Exports e tipos:
 
 ---
 
-### frontend/src/pages/Relatorios/AtendimentosPaciente.tsx — 548 linhas
+### frontend/src/pages/Relatorios/AtendimentosPaciente.tsx — 559 linhas
 
 Propósito:
 
@@ -6094,7 +6563,7 @@ Exports e tipos:
 
 ---
 
-### frontend/src/pages/Relatorios/AtendimentosResponsavel.tsx — 477 linhas
+### frontend/src/pages/Relatorios/AtendimentosResponsavel.tsx — 502 linhas
 
 Propósito:
 
@@ -6116,11 +6585,12 @@ Exports e tipos:
 39:type RespostaResponsaveis = { total: number; dados: Colaborador[] };
 45:function hojeISO(): string {
 52:function primeiroDiaMesISO(): string {
-62:export function RelatorioAtendimentosResponsavel() {
+63:function agruparPorAgendamento(
+78:export function RelatorioAtendimentosResponsavel() {
 
 ---
 
-### frontend/src/pages/Relatorios/AtendimentosSupervisor.tsx — 541 linhas
+### frontend/src/pages/Relatorios/AtendimentosSupervisor.tsx — 566 linhas
 
 Propósito:
 
@@ -6142,11 +6612,12 @@ Exports e tipos:
 36:type RespostaColaboradores = { total: number; dados: Colaborador[] };
 38:function hojeISO(): string {
 45:function primeiroDiaMesISO(): string {
-51:export function RelatorioAtendimentosSupervisor() {
+56:function agruparPorAgendamento(
+67:export function RelatorioAtendimentosSupervisor() {
 
 ---
 
-### frontend/src/pages/Relatorios/DetalhamentoAtendimentos.tsx — 797 linhas
+### frontend/src/pages/Relatorios/DetalhamentoAtendimentos.tsx — 841 linhas
 
 Propósito:
 
@@ -6161,24 +6632,25 @@ import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
 import { formatarNumeroBR, valorOuVazio, valorOuVazioHC, CartaoNumero, Secao } from '../../utils/relatorios';
 import { TabelaPadrao } from '../../components/TabelaPadrao';
 import { ALINHAR } from '../../components/tabelaAlinhamento';
+import type { DataTableSortStatus } from 'mantine-datatable';
 import {
 import { categoriaLabel } from '../../utils/categoria';
 
 Exports e tipos:
-25:function calcEfetividade(realizados: number, agendados: number): string {
-32:type Paciente = {
-46:type Responsavel = { nome: string; funcao: string | null; frequencia: string | null };
-47:type Supervisor = { nome: string; funcao: string | null };
-49:type Atendimento = {
-63:type Resposta = {
-87:type SupervisorItem = {
-94:type ParResponsavelSupervisor = {
-105:function CartoesAgrupamento({ dados }: { dados: Record<string, number> }) {
-124:export function RelatorioDetalhamentoAtendimentos() {
+26:function calcEfetividade(realizados: number, agendados: number): string {
+33:type Paciente = {
+47:type Responsavel = { nome: string; funcao: string | null; frequencia: string | null };
+48:type Supervisor = { nome: string; funcao: string | null };
+50:type Atendimento = {
+64:type Resposta = {
+88:type SupervisorItem = {
+95:type ParResponsavelSupervisor = {
+106:function CartoesAgrupamento({ dados }: { dados: Record<string, number> }) {
+125:export function RelatorioDetalhamentoAtendimentos() {
 
 ---
 
-### frontend/src/pages/Relatorios/EstatisticasMensais.tsx — 895 linhas
+### frontend/src/pages/Relatorios/EstatisticasMensais.tsx — 903 linhas
 
 Propósito:
 
@@ -6189,53 +6661,60 @@ import { JsonViewer } from '../../components/JsonViewer';
 import { DevInfo } from '../../components/DevInfo';
 import { Breadcrumb } from '../../components/Breadcrumb';
 import { DateInputBR } from '../../components/DateInputBR';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
 import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
 import { formatarNumeroBR, formatarPctBR, CartaoNumero, Secao } from '../../utils/relatorios';
 
 Exports e tipos:
-14:type Resposta = {
-75:type SupervisorStats = {
-106:function CartaoComMedia({
-141:function CartaoSemFreqInconsist({
-174:export function RelatorioEstatisticasMensais() {
+16:type Resposta = {
+77:type SupervisorStats = {
+108:function CartaoComMedia({
+143:function CartaoSemFreqInconsist({
+176:export function RelatorioEstatisticasMensais() {
 
 ---
 
-### frontend/src/pages/Relatorios/PrimeirosAtendimentos.tsx — 743 linhas
+### frontend/src/pages/Relatorios/PrimeirosAtendimentos.tsx — 820 linhas
 
 Propósito:
 
 Imports (não-Mantine):
+import type { DataTableSortStatus } from 'mantine-datatable';
 import {
 import { useApiQuery } from '../../hooks/useApiQuery';
 import { JsonViewer } from '../../components/JsonViewer';
 import { DevInfo } from '../../components/DevInfo';
 import { Breadcrumb } from '../../components/Breadcrumb';
 import { DateInputBR } from '../../components/DateInputBR';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
 import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
 import { formatarNumeroBR, formatarPctBR, valorOuVazio, CartaoNumero, Secao } from '../../utils/relatorios';
 
 Exports e tipos:
-19:type StatusPorFaixaRow = {
-29:type DetalheSexoIdade = {
-36:type SupervisorInfo = {
-54:type AcolhidoResponsavel = {
-63:type AcolhidoSupervisor = {
-71:type PorDiaSemana = { dia: string; agendados: number; realizados: number };
-72:type PorHorario = { periodo: string; agendados: number; realizados: number };
-74:type PrimeiroAtendimento = {
-89:type Resposta = {
-118:const SIGLAS = ['AND', 'ALT', 'CAN', 'ENF', 'ENO'];
-120:const SIGLA_DESCRICAO: Record<string, string> = {
-128:const FAIXA_COR_BG: Record<string, string> = {
+22:type StatusPorFaixaRow = {
+32:type DetalheSexoIdade = {
+39:type SupervisorInfo = {
+57:type AcolhidoResponsavel = {
+66:type AcolhidoSupervisor = {
+74:type PorDiaSemana = { dia: string; agendados: number; realizados: number };
+75:type PorHorario = { periodo: string; agendados: number; realizados: number };
+77:type PrimeiroAtendimento = {
+92:type Resposta = {
+121:const SIGLAS = ['AND', 'ALT', 'CAN', 'ENF', 'ENO'];
+123:const SIGLA_DESCRICAO: Record<string, string> = {
+131:const FAIXA_COR_BG: Record<string, string> = {
 
 ---
 
-### frontend/src/pages/Relatorios/SituacaoPacientes.tsx — 387 linhas
+### frontend/src/pages/Relatorios/SituacaoPacientes.tsx — 440 linhas
 
 Propósito:
 
 Imports (não-Mantine):
+import { useNavigate } from 'react-router-dom';
+import type { DataTableSortStatus } from 'mantine-datatable';
 import {
 import { useApiQuery } from '../../hooks/useApiQuery';
 import { api } from '../../api/client';
@@ -6243,17 +6722,20 @@ import { JsonViewer } from '../../components/JsonViewer';
 import { DevInfo } from '../../components/DevInfo';
 import { Breadcrumb } from '../../components/Breadcrumb';
 import { DateInputBR } from '../../components/DateInputBR';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
 import { formatarData, ouTraco } from '../../utils/formatters';
 import { corStatusAtendimento } from '../../utils/coresDominio';
 
 Exports e tipos:
-17:type Paciente = {
-25:type RespostaSituacao = {
-30:type StatusContagem = {
-37:type RespostaStatus = {
-42:type StatusSimples = {
-48:type RespostaStatusSimples = {
-55:export function RelatorioSituacaoPacientes() {
+21:type Paciente = {
+30:type RespostaSituacao = {
+35:type StatusContagem = {
+42:type RespostaStatus = {
+47:type StatusSimples = {
+53:type RespostaStatusSimples = {
+60:type PacienteComSituacao = Paciente & { situacao: string };
+62:export function RelatorioSituacaoPacientes() {
 
 ---
 
@@ -6598,7 +7080,7 @@ def _buscar_pacientes_batch(
     if not agendamento_ids:
         return {}
 
-    freq_sql = ", tf.sigla AS frequencia_sigla" if incluir_frequencia else ""
+    freq_sql = ", tf.sigla AS frequencia_sigla, tf.descricao AS frequencia_descricao" if incluir_frequencia else ""
     freq_join_aa = (
         "LEFT JOIN tipo_frequencia tf ON tf.id = aa.tipo_frequencia_id"
         if incluir_frequencia else ""
@@ -14971,6 +15453,7 @@ def relatorio_situacao_pacientes(
         query = """
             SELECT 
                 paciente_id,
+                atendimento_id,
                 nome,
                 prontuario,
                 data_inicio_atendimento,
@@ -15019,6 +15502,7 @@ def relatorio_situacao_pacientes(
                 agrupado[situacao_key] = []
             agrupado[situacao_key].append({
                 "paciente_id": row["paciente_id"],
+                "atendimento_id": row["atendimento_id"],
                 "nome": row["nome"],
                 "prontuario": row["prontuario"],
                 "data_inicio_atendimento": row["data_inicio_atendimento"].isoformat() if row["data_inicio_atendimento"] else None,
@@ -15802,7 +16286,7 @@ def diagnostico_sem_responsavel(
                     "prontuario": p.get("prontuario"),
                     "prontuario_hc": p.get("prontuario_hc"),
                     "nome": p.get("nome").strip() if p.get("nome") else "",
-                    "frequencia": p.get("frequencia_sigla"),
+                    "frequencia": p.get("frequencia_descricao"),
                 }
                 for p in pacientes_raw
             ]
@@ -15883,6 +16367,7 @@ def diagnostico_pa_excluido_sem_prontuario(
                     pa.nome_paciente,
                     pa.prontuario_hc,
                     tf.sigla AS frequencia_sigla,
+                    tf.descricao AS frequencia_descricao,
                     pa.paciente_temp_id
                 FROM agendaprimeiroatendimento pa
                 LEFT JOIN tipo_frequencia tf ON tf.id = pa.frequencia_id
@@ -15954,7 +16439,7 @@ def diagnostico_pa_excluido_sem_prontuario(
                 "agendamento_id": r["agendamento_id"],
                 "nome_paciente": r["nome_paciente"],
                 "prontuario_hc": r["prontuario_hc"],
-                "frequencia": r["frequencia_sigla"],
+                "frequencia": r["frequencia_descricao"],
                 "posicao_grupo": r["paciente_temp_id"],
             })
 
@@ -16048,6 +16533,7 @@ def diagnostico_pa_mantido_sem_prontuario(
                     pa.nome_paciente,
                     pa.prontuario_hc,
                     tf.sigla AS frequencia_sigla,
+                    tf.descricao AS frequencia_descricao,
                     c_sup.nome AS supervisor_nome,
                     (
                         SELECT STRING_AGG(DISTINCT c_resp.nome, ' \u00b7 ' ORDER BY c_resp.nome)
@@ -16148,7 +16634,8 @@ def diagnostico_pa_mantido_sem_prontuario(
                     pa.agendamento_id,
                     pa.nome_paciente,
                     pa.prontuario_hc,
-                    tf.sigla AS frequencia_sigla
+                    tf.sigla AS frequencia_sigla,
+                    tf.descricao AS frequencia_descricao
                 FROM agendaprimeiroatendimento pa
                 LEFT JOIN tipo_frequencia tf ON tf.id = pa.frequencia_id
                 WHERE pa.agendamento_id = ANY(%s)
@@ -16159,7 +16646,7 @@ def diagnostico_pa_mantido_sem_prontuario(
                 pacientes_por_ag.setdefault(p["agendamento_id"], []).append({
                     "nome_paciente": p["nome_paciente"],
                     "prontuario_hc": p["prontuario_hc"],
-                    "frequencia": p["frequencia_sigla"],
+                    "frequencia": p["frequencia_descricao"],
                 })
 
         # Responsaveis (batch)
@@ -18813,7 +19300,7 @@ exit 0
 -- PostgreSQL database dump
 --
 
-\restrict 9Sx7KhynWrJTbgqRVrT3WRVivc706i2BIz8j5wrLavzXRxM1POi1LqEaJ42S0WX
+\restrict N1GB0JHT7fg2g5A2GzYWfplyGpGpSMPJtBB0PFSjIxHPQlae6lqUBViScaO948f
 
 -- Dumped from database version 16.14 (Debian 16.14-1.pgdg13+1)
 -- Dumped by pg_dump version 16.14 (Debian 16.14-1.pgdg13+1)
@@ -19893,7 +20380,7 @@ ALTER TABLE ONLY public.pacientes
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 9Sx7KhynWrJTbgqRVrT3WRVivc706i2BIz8j5wrLavzXRxM1POi1LqEaJ42S0WX
+\unrestrict N1GB0JHT7fg2g5A2GzYWfplyGpGpSMPJtBB0PFSjIxHPQlae6lqUBViScaO948f
 
 
 ------------------------------------------------------------
@@ -20916,7 +21403,7 @@ function EmConstrucao({ titulo }: { titulo: string }) {
   return (
     <div style={{ padding: 24 }}>
       <h2>{titulo}</h2>
-      <p style={{ color: '#666' }}>🚧 Em construção — será implementado nas próximas etapas.</p>
+      <p style={{ color: 'var(--mantine-color-gray-7)' }}>🚧 Em construção — será implementado nas próximas etapas.</p>
     </div>
   );
 }
@@ -21151,6 +21638,7 @@ export function Layout() {
  CAMINHO: /home/maltos/projetos/cenps/frontend/src/pages/Relatorios/Acolhimentos.tsx
 ------------------------------------------------------------
 import { useState, useMemo } from 'react';
+import type { DataTableSortStatus } from 'mantine-datatable';
 import {
   Paper, Group, Button, Stack, Alert, Loader, Text,
   NumberInput, SimpleGrid, SegmentedControl,
@@ -21161,6 +21649,8 @@ import { JsonViewer } from '../../components/JsonViewer';
 import { DevInfo } from '../../components/DevInfo';
 import { Breadcrumb } from '../../components/Breadcrumb';
 import { DateInputBR } from '../../components/DateInputBR';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
 import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
 import { formatarNumeroBR, formatarPctBR, valorOuVazio, CartaoNumero, Secao } from '../../utils/relatorios';
 
@@ -21300,6 +21790,40 @@ const STATUS_CARDS = [
   'Não Acolhido',
 ];
 
+// ---------- Helper de ordenação ----------
+
+// Mapa de dias da semana para ordenação cronológica.
+// Domingo = 0 (padrão JS Date.getDay()), Sábado = 6.
+// Usado APENAS para ordenar internamente — a exibição é sempre o nome.
+const DIA_NUM: Record<string, number> = {
+  'Domingo': 0,
+  'Segunda': 1, 'Segunda-feira': 1,
+  'Terça': 2, 'Terça-feira': 2,
+  'Quarta': 3, 'Quarta-feira': 3,
+  'Quinta': 4, 'Quinta-feira': 4,
+  'Sexta': 5, 'Sexta-feira': 5,
+  'Sábado': 6,
+};
+
+function ordenarPor<T>(dados: T[], sortStatus: DataTableSortStatus<T>): T[] {
+  const copia = [...dados];
+  const { columnAccessor, direction } = sortStatus;
+  copia.sort((a, b) => {
+    const av = (a as Record<string, unknown>)[columnAccessor as string];
+    const bv = (b as Record<string, unknown>)[columnAccessor as string];
+    if (av == null && bv == null) return 0;
+    if (av == null) return 1;
+    if (bv == null) return -1;
+    if (typeof av === 'string' && typeof bv === 'string') {
+      return direction === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+    }
+    const an = typeof av === 'number' ? av : Number(av);
+    const bn = typeof bv === 'number' ? bv : Number(bv);
+    return direction === 'asc' ? an - bn : bn - an;
+  });
+  return copia;
+}
+
 // ---------- Tela ----------
 
 export function RelatorioAcolhimentos() {
@@ -21312,6 +21836,32 @@ export function RelatorioAcolhimentos() {
 
   const [consulta, setConsulta] = useState<Record<string, unknown> | null>(null);
   const [tabelaCompleta, setTabelaCompleta] = useState(false);
+
+  // Sort states (Fase 1)
+  const [sortFaixaSexo, setSortFaixaSexo] = useState<DataTableSortStatus<DetalheSexoIdade>>({
+    columnAccessor: 'faixa', direction: 'asc',
+  });
+  const [sortSup, setSortSup] = useState<DataTableSortStatus<SupervisorInfo>>({
+    columnAccessor: 'supervisor_nome', direction: 'asc',
+  });
+  const [sortSupFaixa, setSortSupFaixa] = useState<DataTableSortStatus<SupervisorInfo>>({
+    columnAccessor: 'supervisor_nome', direction: 'asc',
+  });
+  const [sortSupSexo, setSortSupSexo] = useState<DataTableSortStatus<SupervisorInfo>>({
+    columnAccessor: 'supervisor_nome', direction: 'asc',
+  });
+  const [sortAcSup, setSortAcSup] = useState<DataTableSortStatus<AcolhidoSupervisor>>({
+    columnAccessor: 'supervisor_nome', direction: 'asc',
+  });
+  const [sortAcResp, setSortAcResp] = useState<DataTableSortStatus<AcolhidoResponsavel>>({
+    columnAccessor: 'responsavel_nome', direction: 'asc',
+  });
+  const [sortDia, setSortDia] = useState<DataTableSortStatus<PorDiaSemana>>({
+    columnAccessor: 'dia', direction: 'asc',
+  });
+  const [sortHorario, setSortHorario] = useState<DataTableSortStatus<PorHorario>>({
+    columnAccessor: 'periodo', direction: 'asc',
+  });
 
   const { dados, carregando, erro, refetch } = useApiQuery<Resposta>(
     consulta ? '/relatorio/primeiros-atendimentos' : null,
@@ -21447,6 +21997,27 @@ export function RelatorioAcolhimentos() {
     return linhasConsolidada.filter((l) => GRUPOS_RESUMIDOS.includes(l.grupo));
   }, [linhasConsolidada, tabelaCompleta]);
 
+  // Dados ordenados (Fase 1)
+  const dadosOrdenadosFaixaSexo = useMemo(() => ordenarPor(dados?.detalhamento_sexo_idade ?? [], sortFaixaSexo), [dados, sortFaixaSexo]);
+  const dadosOrdenadosSup = useMemo(() => ordenarPor(dados?.por_supervisor ?? [], sortSup), [dados, sortSup]);
+  const dadosOrdenadosSupFaixa = useMemo(() => ordenarPor(dados?.por_supervisor ?? [], sortSupFaixa), [dados, sortSupFaixa]);
+  const dadosOrdenadosSupSexo = useMemo(() => ordenarPor(dados?.por_supervisor ?? [], sortSupSexo), [dados, sortSupSexo]);
+  const dadosOrdenadosAcSup = useMemo(() => ordenarPor(dados?.acolhidos_por_supervisor ?? [], sortAcSup), [dados, sortAcSup]);
+  const dadosOrdenadosAcResp = useMemo(() => ordenarPor(dados?.acolhidos_por_responsavel ?? [], sortAcResp), [dados, sortAcResp]);
+  const dadosOrdenadosDia = useMemo(() => {
+    const lista = dados?.por_dia_semana ?? [];
+    if (sortDia.columnAccessor === 'dia') {
+      return [...lista].sort((a, b) => {
+        const an = DIA_NUM[a.dia] ?? 99;
+        const bn = DIA_NUM[b.dia] ?? 99;
+        return sortDia.direction === 'asc' ? an - bn : bn - an;
+      });
+    }
+    return ordenarPor(lista, sortDia);
+  }, [dados, sortDia]);
+  const dadosOrdenadosHorario = useMemo(() => ordenarPor(dados?.por_horario ?? [], sortHorario), [dados, sortHorario]);
+
+
   return (
     <Stack gap="md">
       {dados ? (
@@ -21574,34 +22145,53 @@ export function RelatorioAcolhimentos() {
           </Secao>
 
           <Secao titulo="Detalhamento de Faixa Etária e Sexo">
-            <Table striped withTableBorder withColumnBorders style={{ fontSize: 12 }}>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Faixa Etária</Table.Th>
-                  <Table.Th ta="right" w={120}>Feminino</Table.Th>
-                  <Table.Th ta="right" w={120}>Masculino</Table.Th>
-                  <Table.Th ta="right" w={120}>Total</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {dados.detalhamento_sexo_idade.map((d, i) => {
-                  const isTotal = d.faixa === 'Total';
-                  return (
-                    <Table.Tr key={i} style={isTotal ? { backgroundColor: 'var(--mantine-color-gray-1)' } : undefined}>
-                      <Table.Td fw={isTotal ? 700 : 600}>{d.faixa}</Table.Td>
-                      <Table.Td ta="right" fw={isTotal ? 700 : 400}>{formatarNumeroBR(d.Feminino)}</Table.Td>
-                      <Table.Td ta="right" fw={isTotal ? 700 : 400}>{formatarNumeroBR(d.Masculino)}</Table.Td>
-                      <Table.Td ta="right" fw={700}>{formatarNumeroBR(d.total)}</Table.Td>
-                    </Table.Tr>
-                  );
-                })}
-              </Table.Tbody>
-            </Table>
+            <TabelaPadrao
+              records={dadosOrdenadosFaixaSexo}
+              columns={[
+                {
+                  accessor: 'faixa',
+                  title: 'Faixa Etária',
+                  width: '40%',
+                  ...ALINHAR.texto,
+                  sortable: true,
+                  render: (d) => <Text size="sm" fw={d.faixa === 'Total' ? 700 : 600}>{d.faixa}</Text>,
+                },
+                {
+                  accessor: 'Feminino',
+                  title: 'Feminino',
+                  width: '20%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (d) => formatarNumeroBR(d.Feminino),
+                },
+                {
+                  accessor: 'Masculino',
+                  title: 'Masculino',
+                  width: '20%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (d) => formatarNumeroBR(d.Masculino),
+                },
+                {
+                  accessor: 'total',
+                  title: 'Total',
+                  width: '20%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (d) => <Text size="sm" fw={700}>{formatarNumeroBR(d.total)}</Text>,
+                },
+              ]}
+              rowStyle={(d) => d.faixa === 'Total' ? { backgroundColor: 'var(--mantine-color-gray-1)' } : undefined}
+              sortStatus={sortFaixaSexo}
+              onSortStatusChange={setSortFaixaSexo}
+              noRecordsText="Nenhum registro."
+              minHeight={80}
+            />
           </Secao>
 
           <Secao titulo="Detalhamento de Status de Atendimento">
-            <Paper withBorder style={{ overflowX: 'auto' }} p={0}>
-              <Table withTableBorder withColumnBorders style={{ fontSize: 11 }}>
+            <Paper style={{ overflowX: 'auto' }} p={0}>
+              <Table className="tabela-padrao" striped withTableBorder withColumnBorders fz="sm">
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th rowSpan={2} style={{ verticalAlign: 'bottom' }}>Acolhimentos</Table.Th>
@@ -21660,215 +22250,360 @@ export function RelatorioAcolhimentos() {
           </Secao>
 
           <Secao titulo="Acolhimentos por Supervisor(a)">
-            {dados.por_supervisor.length === 0 ? (
-              <Text c="dimmed" ta="center">Nenhum supervisor no período.</Text>
-            ) : (
-              <Table striped withTableBorder withColumnBorders style={{ fontSize: 12 }}>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th miw={200}>Supervisor(a)</Table.Th>
-                    <Table.Th miw={140}>Função</Table.Th>
-                    <Table.Th ta="center" w={140}>Acolh. Agendados</Table.Th>
-                    <Table.Th ta="center" w={140}>Acolh. Realizados</Table.Th>
-                    <Table.Th ta="center" w={130}>Taxa de Conversão</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {dados.por_supervisor.map((s) => (
-                    <Table.Tr key={s.supervisor_id}>
-                      <Table.Td fw={600}>{s.supervisor_nome}</Table.Td>
-                      <Table.Td>{valorOuVazio(s.supervisor_funcao)}</Table.Td>
-                      <Table.Td ta="center">{formatarNumeroBR(s.acolhimentos_agendados)}</Table.Td>
-                      <Table.Td ta="center">{formatarNumeroBR(s.acolhimentos_realizados)}</Table.Td>
-                      <Table.Td ta="center">{formatarPctBR(s.taxa_conversao)}</Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            )}
+            <TabelaPadrao
+              records={dadosOrdenadosSup}
+              columns={[
+                {
+                  accessor: 'supervisor_nome',
+                  title: 'Supervisor(a)',
+                  width: '28%',
+                  ...ALINHAR.nome,
+                  sortable: true,
+                  render: (s) => <Text size="sm" fw={600}>{s.supervisor_nome}</Text>,
+                },
+                {
+                  accessor: 'supervisor_funcao',
+                  title: 'Função',
+                  width: '20%',
+                  ...ALINHAR.funcao,
+                  sortable: true,
+                  render: (s) => valorOuVazio(s.supervisor_funcao),
+                },
+                {
+                  accessor: 'acolhimentos_agendados',
+                  title: 'Acolh. Agendados',
+                  width: '17%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (s) => formatarNumeroBR(s.acolhimentos_agendados),
+                },
+                {
+                  accessor: 'acolhimentos_realizados',
+                  title: 'Acolh. Realizados',
+                  width: '17%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (s) => formatarNumeroBR(s.acolhimentos_realizados),
+                },
+                {
+                  accessor: 'taxa_conversao',
+                  title: 'Taxa de Conversão',
+                  width: '18%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (s) => formatarPctBR(s.taxa_conversao),
+                },
+              ]}
+              sortStatus={sortSup}
+              onSortStatusChange={setSortSup}
+              noRecordsText="Nenhum supervisor no período."
+              minHeight={80}
+            />
             <Text size="xs" c="dimmed" mt="sm">
               Taxa de Conversão = Realizados ÷ Agendados × 100. Mostra supervisores com atendimentos no período.
             </Text>
           </Secao>
 
           <Secao titulo="Acolhimentos por Supervisor(a) e Faixa Etária">
-            {dados.por_supervisor.length === 0 ? (
-              <Text c="dimmed" ta="center">Nenhum supervisor no período.</Text>
-            ) : (
-              <Table striped withTableBorder withColumnBorders style={{ fontSize: 12 }}>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th miw={200}>Supervisor(a)</Table.Th>
-                    <Table.Th ta="center" w={130}>Pac. Acolhidos</Table.Th>
-                    <Table.Th ta="center" w={100}>% Infantil</Table.Th>
-                    <Table.Th ta="center" w={110}>% Adolescente</Table.Th>
-                    <Table.Th ta="center" w={100}>% Adulto</Table.Th>
-                    <Table.Th ta="center" w={100}>% Idoso</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {dados.por_supervisor.map((s) => (
-                    <Table.Tr key={s.supervisor_id}>
-                      <Table.Td fw={600}>{s.supervisor_nome}</Table.Td>
-                      <Table.Td ta="center" fw={600}>{formatarNumeroBR(s.pacientes_acolhidos)}</Table.Td>
-                      <Table.Td ta="center">{formatarPctBR(s.pct_infantil)}</Table.Td>
-                      <Table.Td ta="center">{formatarPctBR(s.pct_adolescente)}</Table.Td>
-                      <Table.Td ta="center">{formatarPctBR(s.pct_adulto)}</Table.Td>
-                      <Table.Td ta="center">{formatarPctBR(s.pct_idoso)}</Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            )}
+            <TabelaPadrao
+              records={dadosOrdenadosSupFaixa}
+              columns={[
+                {
+                  accessor: 'supervisor_nome',
+                  title: 'Supervisor(a)',
+                  width: '32%',
+                  ...ALINHAR.nome,
+                  sortable: true,
+                  render: (s) => <Text size="sm" fw={600}>{s.supervisor_nome}</Text>,
+                },
+                {
+                  accessor: 'pacientes_acolhidos',
+                  title: 'Pac. Acolhidos',
+                  width: '14%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (s) => formatarNumeroBR(s.pacientes_acolhidos),
+                },
+                {
+                  accessor: 'pct_infantil',
+                  title: '% Infantil',
+                  width: '13%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (s) => formatarPctBR(s.pct_infantil),
+                },
+                {
+                  accessor: 'pct_adolescente',
+                  title: '% Adolescente',
+                  width: '15%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (s) => formatarPctBR(s.pct_adolescente),
+                },
+                {
+                  accessor: 'pct_adulto',
+                  title: '% Adulto',
+                  width: '13%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (s) => formatarPctBR(s.pct_adulto),
+                },
+                {
+                  accessor: 'pct_idoso',
+                  title: '% Idoso',
+                  width: '13%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (s) => formatarPctBR(s.pct_idoso),
+                },
+              ]}
+              sortStatus={sortSupFaixa}
+              onSortStatusChange={setSortSupFaixa}
+              noRecordsText="Nenhum supervisor no período."
+              minHeight={80}
+            />
             <Text size="xs" c="dimmed" mt="sm">
               Percentuais calculados sobre pacientes que compareceram ao primeiro atendimento. Mostra supervisores com atendimentos no período.
             </Text>
           </Secao>
 
           <Secao titulo="Acolhimentos por Supervisor(a) e Sexo">
-            {dados.por_supervisor.length === 0 ? (
-              <Text c="dimmed" ta="center">Nenhum supervisor no período.</Text>
-            ) : (
-              <Table striped withTableBorder withColumnBorders style={{ fontSize: 12 }}>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th miw={200}>Supervisor(a)</Table.Th>
-                    <Table.Th ta="center" w={130}>Pac. Acolhidos</Table.Th>
-                    <Table.Th ta="center" w={120}>% Feminino</Table.Th>
-                    <Table.Th ta="center" w={120}>% Masculino</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {dados.por_supervisor.map((s) => (
-                    <Table.Tr key={s.supervisor_id}>
-                      <Table.Td fw={600}>{s.supervisor_nome}</Table.Td>
-                      <Table.Td ta="center" fw={600}>{formatarNumeroBR(s.pacientes_acolhidos)}</Table.Td>
-                      <Table.Td ta="center">{formatarPctBR(s.pct_feminino)}</Table.Td>
-                      <Table.Td ta="center">{formatarPctBR(s.pct_masculino)}</Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            )}
+            <TabelaPadrao
+              records={dadosOrdenadosSupSexo}
+              columns={[
+                {
+                  accessor: 'supervisor_nome',
+                  title: 'Supervisor(a)',
+                  width: '40%',
+                  ...ALINHAR.nome,
+                  sortable: true,
+                  render: (s) => <Text size="sm" fw={600}>{s.supervisor_nome}</Text>,
+                },
+                {
+                  accessor: 'pacientes_acolhidos',
+                  title: 'Pac. Acolhidos',
+                  width: '20%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (s) => formatarNumeroBR(s.pacientes_acolhidos),
+                },
+                {
+                  accessor: 'pct_feminino',
+                  title: '% Feminino',
+                  width: '20%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (s) => formatarPctBR(s.pct_feminino),
+                },
+                {
+                  accessor: 'pct_masculino',
+                  title: '% Masculino',
+                  width: '20%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (s) => formatarPctBR(s.pct_masculino),
+                },
+              ]}
+              sortStatus={sortSupSexo}
+              onSortStatusChange={setSortSupSexo}
+              noRecordsText="Nenhum supervisor no período."
+              minHeight={80}
+            />
             <Text size="xs" c="dimmed" mt="sm">
               Percentuais calculados sobre pacientes que compareceram ao primeiro atendimento. Mostra supervisores com atendimentos no período.
             </Text>
           </Secao>
 
           <Secao titulo="Acolhidos por Supervisor(a)">
-            {dados.acolhidos_por_supervisor.length === 0 ? (
-              <Text c="dimmed" ta="center">Nenhum supervisor no período.</Text>
-            ) : (
-              <Table striped withTableBorder withColumnBorders style={{ fontSize: 12 }}>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th miw={200}>Supervisor(a)</Table.Th>
-                    <Table.Th ta="center" w={130}>Pac. Atendidos</Table.Th>
-                    <Table.Th ta="center" w={130}>Pac. Acolhidos</Table.Th>
-                    <Table.Th ta="center" w={120}>% Acolhidos</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {dados.acolhidos_por_supervisor.map((s) => (
-                    <Table.Tr key={s.supervisor_id}>
-                      <Table.Td fw={600}>{s.supervisor_nome}</Table.Td>
-                      <Table.Td ta="center">{formatarNumeroBR(s.pacientes_atendidos)}</Table.Td>
-                      <Table.Td ta="center">{formatarNumeroBR(s.pacientes_acolhidos)}</Table.Td>
-                      <Table.Td ta="center">{formatarPctBR(s.pct_acolhidos)}</Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            )}
+            <TabelaPadrao
+              records={dadosOrdenadosAcSup}
+              columns={[
+                {
+                  accessor: 'supervisor_nome',
+                  title: 'Supervisor(a)',
+                  width: '40%',
+                  ...ALINHAR.nome,
+                  sortable: true,
+                  render: (s) => <Text size="sm" fw={600}>{s.supervisor_nome}</Text>,
+                },
+                {
+                  accessor: 'pacientes_atendidos',
+                  title: 'Pac. Atendidos',
+                  width: '20%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (s) => formatarNumeroBR(s.pacientes_atendidos),
+                },
+                {
+                  accessor: 'pacientes_acolhidos',
+                  title: 'Pac. Acolhidos',
+                  width: '20%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (s) => formatarNumeroBR(s.pacientes_acolhidos),
+                },
+                {
+                  accessor: 'pct_acolhidos',
+                  title: '% Acolhidos',
+                  width: '20%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (s) => formatarPctBR(s.pct_acolhidos),
+                },
+              ]}
+              sortStatus={sortAcSup}
+              onSortStatusChange={setSortAcSup}
+              noRecordsText="Nenhum supervisor no período."
+              minHeight={80}
+            />
           </Secao>
 
           <Secao titulo="Acolhidos por Responsável">
-            {dados.acolhidos_por_responsavel.length === 0 ? (
-              <Text c="dimmed" ta="center">Nenhum responsável no período.</Text>
-            ) : (
-              <Table striped withTableBorder withColumnBorders style={{ fontSize: 12 }}>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th miw={200}>Responsável</Table.Th>
-                    <Table.Th miw={140}>Função</Table.Th>
-                    <Table.Th ta="center" w={130}>Pac. Atendidos</Table.Th>
-                    <Table.Th ta="center" w={130}>Pac. Acolhidos</Table.Th>
-                    <Table.Th ta="center" w={120}>% Acolhidos</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {dados.acolhidos_por_responsavel.map((r) => (
-                    <Table.Tr key={r.responsavel_id}>
-                      <Table.Td fw={600}>{r.responsavel_nome}</Table.Td>
-                      <Table.Td>{valorOuVazio(r.responsavel_funcao)}</Table.Td>
-                      <Table.Td ta="center">{formatarNumeroBR(r.pacientes_atendidos)}</Table.Td>
-                      <Table.Td ta="center">{formatarNumeroBR(r.pacientes_acolhidos)}</Table.Td>
-                      <Table.Td ta="center">{formatarPctBR(r.pct_acolhidos)}</Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            )}
+            <TabelaPadrao
+              records={dadosOrdenadosAcResp}
+              columns={[
+                {
+                  accessor: 'responsavel_nome',
+                  title: 'Responsável',
+                  width: '30%',
+                  ...ALINHAR.nome,
+                  sortable: true,
+                  render: (r) => <Text size="sm" fw={600}>{r.responsavel_nome}</Text>,
+                },
+                {
+                  accessor: 'responsavel_funcao',
+                  title: 'Função',
+                  width: '20%',
+                  ...ALINHAR.funcao,
+                  sortable: true,
+                  render: (r) => valorOuVazio(r.responsavel_funcao),
+                },
+                {
+                  accessor: 'pacientes_atendidos',
+                  title: 'Pac. Atendidos',
+                  width: '17%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (r) => formatarNumeroBR(r.pacientes_atendidos),
+                },
+                {
+                  accessor: 'pacientes_acolhidos',
+                  title: 'Pac. Acolhidos',
+                  width: '17%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (r) => formatarNumeroBR(r.pacientes_acolhidos),
+                },
+                {
+                  accessor: 'pct_acolhidos',
+                  title: '% Acolhidos',
+                  width: '16%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (r) => formatarPctBR(r.pct_acolhidos),
+                },
+              ]}
+              sortStatus={sortAcResp}
+              onSortStatusChange={setSortAcResp}
+              noRecordsText="Nenhum responsável no período."
+              minHeight={80}
+            />
           </Secao>
 
           <Secao titulo="Por Dia da Semana">
-            <Table striped withTableBorder withColumnBorders style={{ fontSize: 12 }}>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th miw={140}>Dia</Table.Th>
-                  <Table.Th ta="center" w={140}>Agendados</Table.Th>
-                  <Table.Th ta="center" w={140}>Realizados</Table.Th>
-                  <Table.Th ta="center" w={140}>Taxa de Conversão</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {dados.por_dia_semana.map((d) => {
-                  const taxa = d.agendados > 0 ? (d.realizados / d.agendados) * 100 : null;
-                  return (
-                    <Table.Tr key={d.dia}>
-                      <Table.Td fw={600}>{d.dia}</Table.Td>
-                      <Table.Td ta="center">{formatarNumeroBR(d.agendados)}</Table.Td>
-                      <Table.Td ta="center">{formatarNumeroBR(d.realizados)}</Table.Td>
-                      <Table.Td ta="center">{formatarPctBR(taxa)}</Table.Td>
-                    </Table.Tr>
-                  );
-                })}
-              </Table.Tbody>
-            </Table>
+            <TabelaPadrao
+              records={dadosOrdenadosDia}
+              columns={[
+                {
+                  accessor: 'dia',
+                  title: 'Dia',
+                  width: '25%',
+                  ...ALINHAR.texto,
+                  sortable: true,
+                  render: (d) => <Text size="sm" fw={600}>{d.dia}</Text>,
+                },
+                {
+                  accessor: 'agendados',
+                  title: 'Agendados',
+                  width: '25%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (d) => formatarNumeroBR(d.agendados),
+                },
+                {
+                  accessor: 'realizados',
+                  title: 'Realizados',
+                  width: '25%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (d) => formatarNumeroBR(d.realizados),
+                },
+                {
+                  accessor: 'taxa',
+                  title: 'Taxa de Conversão',
+                  width: '25%',
+                  ...ALINHAR.numero,
+                  sortable: false,
+                  render: (d) => formatarPctBR(d.agendados > 0 ? (d.realizados / d.agendados) * 100 : null),
+                },
+              ]}
+              sortStatus={sortDia}
+              onSortStatusChange={setSortDia}
+              noRecordsText="Nenhum dia no período."
+              minHeight={80}
+            />
           </Secao>
 
           <Secao titulo="Por Horário">
-            <Table striped withTableBorder withColumnBorders style={{ fontSize: 12 }}>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th miw={200}>Período</Table.Th>
-                  <Table.Th ta="center" w={140}>Agendados</Table.Th>
-                  <Table.Th ta="center" w={140}>Realizados</Table.Th>
-                  <Table.Th ta="center" w={140}>Taxa de Conversão</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {dados.por_horario.map((h) => {
-                  const taxa = h.agendados > 0 ? (h.realizados / h.agendados) * 100 : null;
-                  return (
-                    <Table.Tr key={h.periodo}>
-                      <Table.Td fw={600}>{h.periodo}</Table.Td>
-                      <Table.Td ta="center">{formatarNumeroBR(h.agendados)}</Table.Td>
-                      <Table.Td ta="center">{formatarNumeroBR(h.realizados)}</Table.Td>
-                      <Table.Td ta="center">{formatarPctBR(taxa)}</Table.Td>
-                    </Table.Tr>
-                  );
-                })}
-              </Table.Tbody>
-            </Table>
+            <TabelaPadrao
+              records={dadosOrdenadosHorario}
+              columns={[
+                {
+                  accessor: 'periodo',
+                  title: 'Período',
+                  width: '25%',
+                  ...ALINHAR.texto,
+                  sortable: true,
+                  render: (h) => <Text size="sm" fw={600}>{h.periodo}</Text>,
+                },
+                {
+                  accessor: 'agendados',
+                  title: 'Agendados',
+                  width: '25%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (h) => formatarNumeroBR(h.agendados),
+                },
+                {
+                  accessor: 'realizados',
+                  title: 'Realizados',
+                  width: '25%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (h) => formatarNumeroBR(h.realizados),
+                },
+                {
+                  accessor: 'taxa',
+                  title: 'Taxa de Conversão',
+                  width: '25%',
+                  ...ALINHAR.numero,
+                  sortable: false,
+                  render: (h) => formatarPctBR(h.agendados > 0 ? (h.realizados / h.agendados) * 100 : null),
+                },
+              ]}
+              sortStatus={sortHorario}
+              onSortStatusChange={setSortHorario}
+              noRecordsText="Nenhum horário no período."
+              minHeight={80}
+            />
           </Secao>
 
           <Secao titulo={`Lista detalhada (${dados.total})`}>
             {dados.primeiros_atendimentos.length === 0 ? (
               <Text c="dimmed" ta="center">Nenhum primeiro atendimento no período.</Text>
             ) : (
-              <Paper withBorder style={{ overflowX: 'auto' }} p={0}>
-                <Table striped highlightOnHover withTableBorder withColumnBorders style={{ fontSize: 11 }}>
+              <Paper style={{ overflowX: 'auto' }} p={0}>
+                <Table className="tabela-padrao" striped highlightOnHover withTableBorder withColumnBorders fz="sm">
                   <Table.Thead>
                     <Table.Tr>
                       <Table.Th w={90}>Data</Table.Th>
@@ -21903,17 +22638,17 @@ export function RelatorioAcolhimentos() {
                         <Table.Td>{valorOuVazio(p.status_atendimento)}</Table.Td>
                         <Table.Td>
                           {p.responsaveis.length === 0 ? null : (
-                            p.responsaveis.map((r, j) => <Text key={j} size="xs">{r.nome}</Text>)
+                            p.responsaveis.map((r, j) => <Text key={j} size="sm">{r.nome}</Text>)
                           )}
                         </Table.Td>
                         <Table.Td ta="center">
                           {p.responsaveis.length === 0 ? null : (
-                            p.responsaveis.map((r, j) => <Text key={j} size="xs">{valorOuVazio(r.frequencia)}</Text>)
+                            p.responsaveis.map((r, j) => <Text key={j} size="sm">{valorOuVazio(r.frequencia)}</Text>)
                           )}
                         </Table.Td>
                         <Table.Td>
                           {p.supervisores.length === 0 ? null : (
-                            p.supervisores.map((s, j) => <Text key={j} size="xs">{s}</Text>)
+                            p.supervisores.map((s, j) => <Text key={j} size="sm">{s}</Text>)
                           )}
                         </Table.Td>
                       </Table.Tr>
@@ -21924,29 +22659,43 @@ export function RelatorioAcolhimentos() {
             )}
           </Secao>
 
-          <Paper withBorder style={{ overflowX: 'auto' }}>
-            <Group p="sm" justify="space-between">
+          <Paper p="sm">
+            <Group justify="space-between" mb="sm">
               <Text fw={700} size="sm" tt="uppercase" c="cenps.8">Tabela Consolidada</Text>
               <Checkbox label="Tabela Completa" checked={tabelaCompleta} onChange={(e) => setTabelaCompleta(e.currentTarget.checked)} />
             </Group>
-            <Table striped withTableBorder withColumnBorders style={{ fontSize: 12 }}>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th w={220}>Grupo</Table.Th>
-                  <Table.Th>Métrica</Table.Th>
-                  <Table.Th w={140} ta="right">Valor</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {linhasConsolidadaVisiveis.map((l, i) => (
-                  <Table.Tr key={i}>
-                    <Table.Td>{l.grupo}</Table.Td>
-                    <Table.Td>{l.metrica}</Table.Td>
-                    <Table.Td ta="right" fw={600}>{typeof l.valor === 'number' ? formatarNumeroBR(l.valor) : l.valor}</Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
+            <TabelaPadrao
+              records={linhasConsolidadaVisiveis}
+              columns={[
+                {
+                  accessor: 'grupo',
+                  title: 'Grupo',
+                  width: '20%',
+                  ...ALINHAR.texto,
+                  render: (l) => l.grupo,
+                },
+                {
+                  accessor: 'metrica',
+                  title: 'Métrica',
+                  width: '60%',
+                  ...ALINHAR.texto,
+                  render: (l) => l.metrica,
+                },
+                {
+                  accessor: 'valor',
+                  title: 'Valor',
+                  width: '20%',
+                  textAlign: 'right',
+                  render: (l) => (
+                    <Text size="sm" fw={600}>
+                      {typeof l.valor === 'number' ? formatarNumeroBR(l.valor) : l.valor}
+                    </Text>
+                  ),
+                },
+              ]}
+              noRecordsText="Sem dados no período."
+              minHeight={80}
+            />
           </Paper>
 
           <DevInfo endpoints={['/relatorio/primeiros-atendimentos']}>
@@ -23422,12 +24171,12 @@ export function RelatorioAtendimentosPaciente() {
                     <Table.Th w="5%">Hora</Table.Th>
                     <Table.Th w="10%">Freq. Pac.</Table.Th>
                     {consolidar && (
-                      <Table.Th w="10%">Atendimento Realizado?</Table.Th>
+                      <Table.Th w="12%">Atendimento Realizado?</Table.Th>
                     )}
                     <Table.Th w="10%">Tipo de Sessão</Table.Th>
-                    <Table.Th w="calc((100% - 41%) / 2)">Responsável</Table.Th>
+                    <Table.Th w={`calc((100% - ${consolidar ? 43 : 41}%) / 2)`}>Responsável</Table.Th>
                     {!consolidar && <Table.Th w="10%">Freq. Resp.</Table.Th>}
-                    <Table.Th w="calc((100% - 41%) / 2)">Supervisor</Table.Th>
+                    <Table.Th w={`calc((100% - ${consolidar ? 43 : 41}%) / 2)`}>Supervisor</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
@@ -23503,20 +24252,31 @@ export function RelatorioAtendimentosPaciente() {
             </Paper>
           )}
 
-          <Paper withBorder p="sm" bg="gray.0">
-            <Text size="xs" fw={700} tt="uppercase" c="cenps.8" mb={6}>
-              Como ler os números desta tabela
-            </Text>
-            <Stack gap={4}>
-              <Text size="xs">
-                Nos atendimentos em grupo, é possível que a sessão tenha
-                ocorrido mesmo que o registro da frequência de um determinado
-                paciente indique que ele não compareceu. O atendimento é
-                considerado realizado sempre que possuir pelo menos um paciente
-                e um responsável que compareceram.
+          {consolidar && (
+            <Paper withBorder p="sm" bg="gray.0">
+              <Text size="xs" fw={700} tt="uppercase" c="cenps.8" mb={6}>
+                Como ler os números desta tabela
               </Text>
-            </Stack>
-          </Paper>
+              <Stack gap={4}>
+                <Text size="xs">
+                  <b>Sim</b> = a sessão foi realizada, mas em atendimentos em grupo, o paciente
+                  específico da linha visualizada pode não ter comparecido. Por isso é necessário
+                  observar a coluna <b>"Freq. Pac"</b>, é nela que está informada a frequência do
+                  paciente.
+                </Text>
+                <Text size="xs">
+                  <b>Não</b> = paciente faltou ou sessão desmarcada.
+                </Text>
+                <Text size="xs">
+                  <b>Sem Freq.</b> = frequência ainda não processada.
+                </Text>
+                <Text size="xs">
+                  <b>Inconsistente</b> = por erro de registro ou de gravação das informações do
+                  banco de dados, o registro de frequência é impreciso.
+                </Text>
+              </Stack>
+            </Paper>
+          )}
 
           <DevInfo endpoints={['/relatorio/atendimentos-paciente']}>
             <JsonViewer
@@ -23590,6 +24350,22 @@ function primeiroDiaMesISO(): string {
   const d = new Date();
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   return `${d.getFullYear()}-${mm}-01`;
+}
+
+
+// ─────────────────────────────────────────────────────────────
+//  Helper: agrupa linhas por agendamentoId (preserva ordem)
+//  Usado para mesclar células de sessão (rowSpan).
+// ─────────────────────────────────────────────────────────────
+function agruparPorAgendamento(
+  linhas: LinhaInconsistencia[],
+): Array<{ agendamentoId: number; items: LinhaInconsistencia[] }> {
+  const map = new Map<number, LinhaInconsistencia[]>();
+  for (const l of linhas) {
+    if (!map.has(l.agendamentoId)) map.set(l.agendamentoId, []);
+    map.get(l.agendamentoId)!.push(l);
+  }
+  return Array.from(map.entries()).map(([id, items]) => ({ agendamentoId: id, items }));
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -23934,69 +24710,78 @@ export function RelatorioAtendimentosResponsavel() {
                     <Table.Tr>
                       <Table.Th w="7%">Data</Table.Th>
                       <Table.Th w="4%">Hora</Table.Th>
+                      <Table.Th w="8%">Tipo de Sessão</Table.Th>
                       {!consolidar && (
                         <Table.Th w="10%">Freq. Resp.</Table.Th>
+                      )}
+                      {consolidar && (
+                        <Table.Th w="10%">Atendimento Realizado?</Table.Th>
                       )}
                       <Table.Th w="6%">Prontuário</Table.Th>
                       <Table.Th w="calc((100% - 45%))">Nome do Paciente</Table.Th>
                       <Table.Th w="10%">Freq. Pac.</Table.Th>
-                      {consolidar && (
-                        <Table.Th w="10%">Atendimento Realizado?</Table.Th>
-                      )}
-                      <Table.Th w="8%">Tipo de Sessão</Table.Th>
                     </Table.Tr>
                   </Table.Thead>
                   <Table.Tbody>
-                    {linhas.map((l, i) => {
+                    {agruparPorAgendamento(linhas).map(({ agendamentoId, items }) => {
+                      const totalPac = items.length;
+                      const cat = items[0].categoria;
                       const corFundo =
                         consolidar
                           ? undefined
-                          : l.categoria === 'INCONS'
+                          : cat === 'INCONS'
                             ? COR_LINHA_INCONSISTENTE
-                            : l.categoria === 'NOFREQ'
+                            : cat === 'NOFREQ'
                               ? COR_LINHA_PENDENTE
                               : undefined;
 
-                      return (
+                      return items.map((l, i) => (
                         <Table.Tr
-                          key={`${l.agendamentoId}-${i}`}
+                          key={`${agendamentoId}-${i}`}
                           style={{ backgroundColor: corFundo }}
                         >
-                          <Table.Td>{formatarData(l.data)}</Table.Td>
-                          <Table.Td ta="center">
-                            {l.hora ? String(l.hora).slice(0, 5) : '—'}
-                          </Table.Td>
-                          {!consolidar && (
-                            <Table.Td ta="center">{l.statusAgendamento !== 'A' ? ouTraco(l.freqResp) : null}</Table.Td>
+                          {i === 0 && (
+                            <Table.Td rowSpan={totalPac}>{formatarData(l.data)}</Table.Td>
                           )}
-                          <Table.Td ta="center">{ouTraco(l.prontuario)}</Table.Td>
-                          <Table.Td>{l.nomePaciente}</Table.Td>
-                          <Table.Td ta="center">{l.statusAgendamento !== 'A' ? ouTraco(l.freqPac) : null}</Table.Td>
-                          {consolidar && (
-                            <Table.Td ta="center">
-                              {l.categoria === 'OK' && (
+                          {i === 0 && (
+                            <Table.Td rowSpan={totalPac} ta="center">
+                              {l.hora ? String(l.hora).slice(0, 5) : '—'}
+                            </Table.Td>
+                          )}
+                          {i === 0 && (
+                            <Table.Td rowSpan={totalPac} ta="center">{ouTraco(l.tipoSessao)}</Table.Td>
+                          )}
+                          {i === 0 && !consolidar && (
+                            <Table.Td rowSpan={totalPac} ta="center">
+                              {l.statusAgendamento !== 'A' ? ouTraco(l.freqResp) : null}
+                            </Table.Td>
+                          )}
+                          {i === 0 && consolidar && (
+                            <Table.Td rowSpan={totalPac} ta="center">
+                              {cat === 'OK' && (
                                 <Badge color="green" variant="light" size="lg">Sim</Badge>
                               )}
-                              {l.categoria === 'NOFREQ' && (
+                              {cat === 'NOFREQ' && (
                                 <Badge color="yellow" variant="light" size="lg">Sem Freq.</Badge>
                               )}
-                              {l.categoria === 'INCONS' && (
+                              {cat === 'INCONS' && (
                                 <Badge color="red" variant="light" size="lg">Inconsistente</Badge>
                               )}
-                              {(l.categoria === 'DESM' ||
-                                l.categoria === 'NC' ||
-                                l.categoria === 'NJ' ||
-                                l.categoria === 'FALTA') && (
+                              {(cat === 'DESM' || cat === 'NC' || cat === 'NJ' || cat === 'FALTA') && (
                                 <Badge color="red" variant="light" size="lg">Não</Badge>
                               )}
-                              {!l.categoria && (
+                              {!cat && (
                                 <Badge color="gray" variant="light" size="lg">—</Badge>
                               )}
                             </Table.Td>
                           )}
-                          <Table.Td ta="center">{ouTraco(l.tipoSessao)}</Table.Td>
+
+                          <Table.Td ta="center">{ouTraco(l.prontuario)}</Table.Td>
+                          <Table.Td>{l.nomePaciente}</Table.Td>
+                          <Table.Td ta="center">{l.statusAgendamento !== 'A' ? ouTraco(l.freqPac) : null}</Table.Td>
+
                         </Table.Tr>
-                      );
+                      ));
                     })}
                   </Table.Tbody>
                 </Table>
@@ -24065,6 +24850,22 @@ function primeiroDiaMesISO(): string {
   const d = new Date();
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   return `${d.getFullYear()}-${mm}-01`;
+}
+
+
+// ─────────────────────────────────────────────────────────────
+//  Helper: agrupa linhas por agendamentoId (preserva ordem)
+//  Usado para mesclar células de sessão (rowSpan).
+// ─────────────────────────────────────────────────────────────
+function agruparPorAgendamento(
+  linhas: LinhaInconsistencia[],
+): Array<{ agendamentoId: number; items: LinhaInconsistencia[] }> {
+  const map = new Map<number, LinhaInconsistencia[]>();
+  for (const l of linhas) {
+    if (!map.has(l.agendamentoId)) map.set(l.agendamentoId, []);
+    map.get(l.agendamentoId)!.push(l);
+  }
+  return Array.from(map.entries()).map(([id, items]) => ({ agendamentoId: id, items }));
 }
 
 export function RelatorioAtendimentosSupervisor() {
@@ -24479,69 +25280,78 @@ export function RelatorioAtendimentosSupervisor() {
                       <Table.Tr>
                         <Table.Th w="7%">Data</Table.Th>
                         <Table.Th w="4%">Hora</Table.Th>
+                        <Table.Th w="8%">Tipo de Sessão</Table.Th>
                         {!consolidar && (
                           <Table.Th w="10%">Freq. Resp.</Table.Th>
+                        )}
+                        {consolidar && (
+                          <Table.Th w="10%">Atendimento Realizado?</Table.Th>
                         )}
                         <Table.Th w="6%">Prontuário</Table.Th>
                         <Table.Th w="calc((100% - 45%))">Nome do Paciente</Table.Th>
                         <Table.Th w="10%">Freq. Pac.</Table.Th>
-                        {consolidar && (
-                          <Table.Th w="10%">Atendimento Realizado?</Table.Th>
-                        )}
-                        <Table.Th w="8%">Tipo de Sessão</Table.Th>
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
-                      {linhas.map((l, i) => {
+                      {agruparPorAgendamento(linhas).map(({ agendamentoId, items }) => {
+                        const totalPac = items.length;
+                        const cat = items[0].categoria;
                         const corFundo =
                           consolidar
                             ? undefined
-                            : l.categoria === 'INCONS'
+                            : cat === 'INCONS'
                               ? COR_LINHA_INCONSISTENTE
-                              : l.categoria === 'NOFREQ'
+                              : cat === 'NOFREQ'
                                 ? COR_LINHA_PENDENTE
                                 : undefined;
 
-                        return (
+                        return items.map((l, i) => (
                           <Table.Tr
-                            key={`${l.agendamentoId}-${i}`}
+                            key={`${agendamentoId}-${i}`}
                             style={{ backgroundColor: corFundo }}
                           >
-                            <Table.Td>{formatarData(l.data)}</Table.Td>
-                            <Table.Td ta="center">
-                              {l.hora ? String(l.hora).slice(0, 5) : '—'}
-                            </Table.Td>
-                            {!consolidar && (
-                              <Table.Td ta="center">{l.statusAgendamento !== 'A' ? ouTraco(l.freqResp) : null}</Table.Td>
+                            {i === 0 && (
+                              <Table.Td rowSpan={totalPac}>{formatarData(l.data)}</Table.Td>
                             )}
-                            <Table.Td ta="center">{ouTraco(l.prontuario)}</Table.Td>
-                            <Table.Td>{l.nomePaciente}</Table.Td>
-                            <Table.Td ta="center">{l.statusAgendamento !== 'A' ? ouTraco(l.freqPac) : null}</Table.Td>
-                            {consolidar && (
-                              <Table.Td ta="center">
-                                {l.categoria === 'OK' && (
+                            {i === 0 && (
+                              <Table.Td rowSpan={totalPac} ta="center">
+                                {l.hora ? String(l.hora).slice(0, 5) : '—'}
+                              </Table.Td>
+                            )}
+                            {i === 0 && (
+                              <Table.Td rowSpan={totalPac} ta="center">{ouTraco(l.tipoSessao)}</Table.Td>
+                            )}
+                            {i === 0 && !consolidar && (
+                              <Table.Td rowSpan={totalPac} ta="center">
+                                {l.statusAgendamento !== 'A' ? ouTraco(l.freqResp) : null}
+                              </Table.Td>
+                            )}
+                            {i === 0 && consolidar && (
+                              <Table.Td rowSpan={totalPac} ta="center">
+                                {cat === 'OK' && (
                                   <Badge color="green" variant="light" size="lg">Sim</Badge>
                                 )}
-                                {l.categoria === 'NOFREQ' && (
+                                {cat === 'NOFREQ' && (
                                   <Badge color="yellow" variant="light" size="lg">Sem Freq.</Badge>
                                 )}
-                                {l.categoria === 'INCONS' && (
+                                {cat === 'INCONS' && (
                                   <Badge color="red" variant="light" size="lg">Inconsistente</Badge>
                                 )}
-                                {(l.categoria === 'DESM' ||
-                                  l.categoria === 'NC' ||
-                                  l.categoria === 'NJ' ||
-                                  l.categoria === 'FALTA') && (
+                                {(cat === 'DESM' || cat === 'NC' || cat === 'NJ' || cat === 'FALTA') && (
                                   <Badge color="red" variant="light" size="lg">Não</Badge>
                                 )}
-                                {!l.categoria && (
+                                {!cat && (
                                   <Badge color="gray" variant="light" size="lg">—</Badge>
                                 )}
                               </Table.Td>
                             )}
-                            <Table.Td ta="center">{ouTraco(l.tipoSessao)}</Table.Td>
+
+                            <Table.Td ta="center">{ouTraco(l.prontuario)}</Table.Td>
+                            <Table.Td>{l.nomePaciente}</Table.Td>
+                            <Table.Td ta="center">{l.statusAgendamento !== 'A' ? ouTraco(l.freqPac) : null}</Table.Td>
+
                           </Table.Tr>
-                        );
+                        ));
                       })}
                     </Table.Tbody>
                   </Table>
@@ -24578,6 +25388,7 @@ import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
 import { formatarNumeroBR, valorOuVazio, valorOuVazioHC, CartaoNumero, Secao } from '../../utils/relatorios';
 import { TabelaPadrao } from '../../components/TabelaPadrao';
 import { ALINHAR } from '../../components/tabelaAlinhamento';
+import type { DataTableSortStatus } from 'mantine-datatable';
 import {
   COR_LINHA_INCONSISTENTE,
   COR_LINHA_PENDENTE,
@@ -24688,7 +25499,9 @@ function CartoesAgrupamento({ dados }: { dados: Record<string, number> }) {
 
 export function RelatorioDetalhamentoAtendimentos() {
   const [modo, setModo] = useState<'mes_ano' | 'intervalo_datas'>('mes_ano');
-  const hoje = new Date();
+
+  const [sortSupervisores, setSortSupervisores] = useState<DataTableSortStatus<any>>({ columnAccessor: 'nome', direction: 'asc' });
+  const [sortResponsaveis, setSortResponsaveis] = useState<DataTableSortStatus<any>>({ columnAccessor: 'responsavel_nome', direction: 'asc' });  const hoje = new Date();
   const [ano, setAno] = useState<number | ''>(hoje.getFullYear());
   const [mes, setMes] = useState<number | ''>(hoje.getMonth() + 1);
   const [dataInicio, setDataInicio] = useState<string>('');
@@ -25286,13 +26099,33 @@ export function RelatorioDetalhamentoAtendimentos() {
           {/* ---- Tabela de Supervisores (sem total) ---- */}
           <Secao titulo="Supervisores">
             <TabelaPadrao
-              records={auxiliares.supervisores}
+              records={(() => {
+                const ca = sortSupervisores.columnAccessor;
+                const d = sortSupervisores.direction;
+                return [...auxiliares.supervisores].sort((a: any, b: any) => {
+                  let va: string | number;
+                  let vb: string | number;
+                  switch (ca) {
+                    case 'nome': va = a.nome; vb = b.nome; break;
+                    case 'funcao': va = a.funcao ?? ''; vb = b.funcao ?? ''; break;
+                    case 'agendados': va = a.agendados.size; vb = b.agendados.size; break;
+                    case 'realizados': va = a.realizados.size; vb = b.realizados.size; break;
+                    case 'efetividade': va = a.agendados.size === 0 ? -1 : a.realizados.size / a.agendados.size; vb = b.agendados.size === 0 ? -1 : b.realizados.size / b.agendados.size; break;
+                    default: return 0;
+                  }
+                  if (va === vb) return 0;
+                  const cmp = va < vb ? -1 : 1;
+                  return d === 'asc' ? cmp : -cmp;
+                });
+              })()}
+              sortStatus={sortSupervisores}
+              onSortStatusChange={setSortSupervisores}
               columns={[
-                { accessor: 'nome', title: 'Supervisor', width: 280, ...ALINHAR.nome, render: (s) => s.nome },
-                { accessor: 'funcao', title: 'Função', width: 200, ...ALINHAR.funcao, render: (s) => valorOuVazio(s.funcao) },
-                { accessor: 'agendados', title: 'Atendimentos Agendados', width: 160, ...ALINHAR.numero, render: (s) => <Text>{s.agendados.size}</Text> },
-                { accessor: 'realizados', title: 'Atendimentos Realizados', width: 160, ...ALINHAR.numero, render: (s) => <Text>{s.realizados.size}</Text> },
-                { accessor: 'efetividade', title: 'Efetividade (%)', width: 130, ...ALINHAR.sigla, render: (s) => calcEfetividade(s.realizados.size, s.agendados.size) },
+                { accessor: 'nome', title: 'Supervisor', width: 280, ...ALINHAR.nome, sortable: true, render: (s) => s.nome },
+                { accessor: 'funcao', title: 'Função', width: 200, ...ALINHAR.funcao, sortable: true, render: (s) => valorOuVazio(s.funcao) },
+                { accessor: 'agendados', title: 'Atendimentos Agendados', width: 160, ...ALINHAR.numero, sortable: true, render: (s) => <Text>{s.agendados.size}</Text> },
+                { accessor: 'realizados', title: 'Atendimentos Realizados', width: 160, ...ALINHAR.numero, sortable: true, render: (s) => <Text>{s.realizados.size}</Text> },
+                { accessor: 'efetividade', title: 'Efetividade (%)', width: 130, ...ALINHAR.sigla, sortable: true, render: (s) => calcEfetividade(s.realizados.size, s.agendados.size) },
               ]}
               noRecordsText="Nenhum supervisor no período."
               minHeight={80}
@@ -25302,14 +26135,35 @@ export function RelatorioDetalhamentoAtendimentos() {
           {/* ---- Tabela de Responsáveis ---- */}
           <Secao titulo="Responsáveis">
             <TabelaPadrao
-              records={auxiliares.pares}
+              records={(() => {
+                const ca = sortResponsaveis.columnAccessor;
+                const d = sortResponsaveis.direction;
+                return [...auxiliares.pares].sort((a: any, b: any) => {
+                  let va: string | number;
+                  let vb: string | number;
+                  switch (ca) {
+                    case 'responsavel_nome': va = a.responsavel_nome; vb = b.responsavel_nome; break;
+                    case 'supervisor_nome': va = a.supervisor_nome; vb = b.supervisor_nome; break;
+                    case 'responsavel_funcao': va = a.responsavel_funcao ?? ''; vb = b.responsavel_funcao ?? ''; break;
+                    case 'agendados': va = a.agendados.size; vb = b.agendados.size; break;
+                    case 'realizados': va = a.realizados.size; vb = b.realizados.size; break;
+                    case 'efetividade': va = a.agendados.size === 0 ? -1 : a.realizados.size / a.agendados.size; vb = b.agendados.size === 0 ? -1 : b.realizados.size / b.agendados.size; break;
+                    default: return 0;
+                  }
+                  if (va === vb) return 0;
+                  const cmp = va < vb ? -1 : 1;
+                  return d === 'asc' ? cmp : -cmp;
+                });
+              })()}
+              sortStatus={sortResponsaveis}
+              onSortStatusChange={setSortResponsaveis}
               columns={[
-                { accessor: 'responsavel_nome', title: 'Responsável', width: 240, ...ALINHAR.nome, render: (item) => item.responsavel_nome },
-                { accessor: 'supervisor_nome', title: 'Supervisor', width: 240, ...ALINHAR.nome, render: (item) => item.supervisor_nome },
-                { accessor: 'responsavel_funcao', title: 'Função', width: 180, ...ALINHAR.funcao, render: (item) => valorOuVazio(item.responsavel_funcao) },
-                { accessor: 'agendados', title: 'Atendimentos Agendados', width: 160, ...ALINHAR.numero, render: (item) => <Text>{item.agendados.size}</Text> },
-                { accessor: 'realizados', title: 'Atendimentos Realizados', width: 160, ...ALINHAR.numero, render: (item) => <Text>{item.realizados.size}</Text> },
-                { accessor: 'efetividade', title: 'Efetividade (%)', width: 130, ...ALINHAR.sigla, render: (item) => calcEfetividade(item.realizados.size, item.agendados.size) },
+                { accessor: 'responsavel_nome', title: 'Responsável', width: 240, ...ALINHAR.nome, sortable: true, render: (item) => item.responsavel_nome },
+                { accessor: 'supervisor_nome', title: 'Supervisor', width: 240, ...ALINHAR.nome, sortable: true, render: (item) => item.supervisor_nome },
+                { accessor: 'responsavel_funcao', title: 'Função', width: 180, ...ALINHAR.funcao, sortable: true, render: (item) => valorOuVazio(item.responsavel_funcao) },
+                { accessor: 'agendados', title: 'Atendimentos Agendados', width: 160, ...ALINHAR.numero, sortable: true, render: (item) => <Text>{item.agendados.size}</Text> },
+                { accessor: 'realizados', title: 'Atendimentos Realizados', width: 160, ...ALINHAR.numero, sortable: true, render: (item) => <Text>{item.realizados.size}</Text> },
+                { accessor: 'efetividade', title: 'Efetividade (%)', width: 130, ...ALINHAR.sigla, sortable: true, render: (item) => calcEfetividade(item.realizados.size, item.agendados.size) },
               ]}
               noRecordsText="Nenhum responsável no período."
               minHeight={80}
@@ -25375,6 +26229,8 @@ import { JsonViewer } from '../../components/JsonViewer';
 import { DevInfo } from '../../components/DevInfo';
 import { Breadcrumb } from '../../components/Breadcrumb';
 import { DateInputBR } from '../../components/DateInputBR';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
 import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
 import { formatarNumeroBR, formatarPctBR, CartaoNumero, Secao } from '../../utils/relatorios';
 
@@ -26134,13 +26990,14 @@ export function RelatorioEstatisticasMensais() {
             {!dados.por_supervisor || dados.por_supervisor.length === 0 ? (
               <Text c="dimmed" ta="center">Nenhum supervisor atuou no período.</Text>
             ) : (
-              <Paper withBorder style={{ overflowX: 'auto' }} p={0}>
+              <Paper style={{ overflowX: 'auto' }} p={0}>
                 <Table
+                  className="tabela-padrao"
                   striped
                   highlightOnHover
                   withTableBorder
                   withColumnBorders
-                  style={{ fontSize: 12 }}
+                  fz="sm"
                 >
                   <Table.Thead>
                     <Table.Tr>
@@ -26167,9 +27024,9 @@ export function RelatorioEstatisticasMensais() {
                   <Table.Tbody>
                     {dados.por_supervisor.map((s) => (
                       <Table.Tr key={s.supervisor_id}>
-                        <Table.Td fw={600}>{s.supervisor_nome}</Table.Td>
+                        <Table.Td>{s.supervisor_nome}</Table.Td>
                         <Table.Td>{s.supervisor_funcao ?? '—'}</Table.Td>
-                        <Table.Td ta="center" fw={600}>{formatarNumeroBR(s.pacientes_atendidos)}</Table.Td>
+                        <Table.Td ta="center">{formatarNumeroBR(s.pacientes_atendidos)}</Table.Td>
                         <Table.Td ta="center">{formatarPctBR(s.pct_sexo_feminino)}</Table.Td>
                         <Table.Td ta="center">{formatarPctBR(s.pct_sexo_masculino)}</Table.Td>
                         <Table.Td ta="center">{formatarPctBR(s.pct_faixa_infantil)}</Table.Td>
@@ -26221,35 +27078,40 @@ export function RelatorioEstatisticasMensais() {
           </Secao>
 
           {/* ---- Tabela consolidada para cópia em planilha ---- */}
-          <Paper withBorder style={{ overflowX: 'auto' }}>
-            <Group p="sm">
+          <Paper p="sm">
+            <Group mb="sm">
               <Text fw={700} size="sm" tt="uppercase" c="cenps.8">
                 Tabela Consolidada
               </Text>
             </Group>
-            <Table
-              striped
-              withTableBorder
-              withColumnBorders
-              style={{ fontSize: 12 }}
-            >
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th w={200}>Grupo</Table.Th>
-                  <Table.Th>Métrica</Table.Th>
-                  <Table.Th w={140} ta="right">Valor</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {linhasTabela.map((l, i) => (
-                  <Table.Tr key={i}>
-                    <Table.Td>{l.grupo}</Table.Td>
-                    <Table.Td>{l.metrica}</Table.Td>
-                    <Table.Td ta="right" fw={600}>{formatarNumeroBR(l.valor)}</Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
+            <TabelaPadrao
+              records={linhasTabela}
+              columns={[
+                {
+                  accessor: 'grupo',
+                  title: 'Grupo',
+                  width: '20%',
+                  ...ALINHAR.texto,
+                  render: (l) => l.grupo,
+                },
+                {
+                  accessor: 'metrica',
+                  title: 'Métrica',
+                  width: '60%',
+                  ...ALINHAR.texto,
+                  render: (l) => l.metrica,
+                },
+                {
+                  accessor: 'valor',
+                  title: 'Valor',
+                  width: '20%',
+                  textAlign: 'right',
+                  render: (l) => <Text size="sm">{formatarNumeroBR(l.valor)}</Text>,
+                },
+              ]}
+              noRecordsText="Sem dados no período."
+              minHeight={80}
+            />
           </Paper>
 
           <DevInfo endpoints={['/relatorio/estatisticas-mensais']}>
@@ -26266,6 +27128,7 @@ export function RelatorioEstatisticasMensais() {
  CAMINHO: /home/maltos/projetos/cenps/frontend/src/pages/Relatorios/PrimeirosAtendimentos.tsx
 ------------------------------------------------------------
 import { useState, useMemo } from 'react';
+import type { DataTableSortStatus } from 'mantine-datatable';
 import {
   Paper, Group, Button, Stack, Alert, Loader, Text,
   NumberInput, SimpleGrid, SegmentedControl,
@@ -26276,6 +27139,8 @@ import { JsonViewer } from '../../components/JsonViewer';
 import { DevInfo } from '../../components/DevInfo';
 import { Breadcrumb } from '../../components/Breadcrumb';
 import { DateInputBR } from '../../components/DateInputBR';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
 import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
 import { formatarNumeroBR, formatarPctBR, valorOuVazio, CartaoNumero, Secao } from '../../utils/relatorios';
 
@@ -26419,6 +27284,27 @@ const STATUS_CARDS = [
 
 // ---------- Auxiliares de UI ----------
 
+// ---------- Helper de ordenação ----------
+
+function ordenarPor<T>(dados: T[], sortStatus: DataTableSortStatus<T>): T[] {
+  const copia = [...dados];
+  const { columnAccessor, direction } = sortStatus;
+  copia.sort((a, b) => {
+    const av = (a as Record<string, unknown>)[columnAccessor as string];
+    const bv = (b as Record<string, unknown>)[columnAccessor as string];
+    if (av == null && bv == null) return 0;
+    if (av == null) return 1;
+    if (bv == null) return -1;
+    if (typeof av === 'string' && typeof bv === 'string') {
+      return direction === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+    }
+    const an = typeof av === 'number' ? av : Number(av);
+    const bn = typeof bv === 'number' ? bv : Number(bv);
+    return direction === 'asc' ? an - bn : bn - an;
+  });
+  return copia;
+}
+
 // ---------- Tela ----------
 
 export function RelatorioPrimeirosAtendimentos() {
@@ -26432,6 +27318,14 @@ export function RelatorioPrimeirosAtendimentos() {
   const [consulta, setConsulta] = useState<Record<string, unknown> | null>(null);
   const [tabelaCompleta, setTabelaCompleta] = useState(false);
   const [mostrarMais, setMostrarMais] = useState(false);
+
+  // Sort states
+  const [sortFaixaSexo, setSortFaixaSexo] = useState<DataTableSortStatus<DetalheSexoIdade>>({
+    columnAccessor: 'faixa', direction: 'asc',
+  });
+  const [sortConsolidada, setSortConsolidada] = useState<DataTableSortStatus<{ grupo: string; metrica: string; valor: number | string }>>({
+    columnAccessor: 'grupo', direction: 'asc',
+  });
 
   const { dados, carregando, erro, refetch } = useApiQuery<Resposta>(
     consulta ? '/relatorio/primeiros-atendimentos' : null,
@@ -26579,6 +27473,16 @@ export function RelatorioPrimeirosAtendimentos() {
     if (tabelaCompleta) return linhasConsolidada;
     return linhasConsolidada.filter((l) => GRUPOS_RESUMIDOS.includes(l.grupo));
   }, [linhasConsolidada, tabelaCompleta]);
+
+  // Dados ordenados
+  const dadosOrdenadosFaixaSexo = useMemo(
+    () => ordenarPor(dados?.detalhamento_sexo_idade ?? [], sortFaixaSexo),
+    [dados, sortFaixaSexo]
+  );
+  const consolidadaOrdenada = useMemo(
+    () => ordenarPor(linhasConsolidadaVisiveis, sortConsolidada),
+    [linhasConsolidadaVisiveis, sortConsolidada]
+  );
 
   return (
     <Stack gap="md">
@@ -26776,38 +27680,54 @@ export function RelatorioPrimeirosAtendimentos() {
 
           {/* ---------- Detalhamento de Faixa Etária e Sexo ---------- */}
           <Secao titulo="Detalhamento de Faixa Etária e Sexo">
-            <Table striped withTableBorder withColumnBorders style={{ fontSize: 12 }}>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Faixa Etária</Table.Th>
-                  <Table.Th ta="right" w={120}>Feminino</Table.Th>
-                  <Table.Th ta="right" w={120}>Masculino</Table.Th>
-                  <Table.Th ta="right" w={120}>Total</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {dados.detalhamento_sexo_idade.map((d, i) => {
-                  const isTotal = d.faixa === 'Total';
-                  return (
-                    <Table.Tr
-                      key={i}
-                      style={isTotal ? { backgroundColor: 'var(--mantine-color-gray-1)' } : undefined}
-                    >
-                      <Table.Td fw={isTotal ? 700 : 600}>{d.faixa}</Table.Td>
-                      <Table.Td ta="right" fw={isTotal ? 700 : 400}>{formatarNumeroBR(d.Feminino)}</Table.Td>
-                      <Table.Td ta="right" fw={isTotal ? 700 : 400}>{formatarNumeroBR(d.Masculino)}</Table.Td>
-                      <Table.Td ta="right" fw={700}>{formatarNumeroBR(d.total)}</Table.Td>
-                    </Table.Tr>
-                  );
-                })}
-              </Table.Tbody>
-            </Table>
+            <TabelaPadrao
+              records={dadosOrdenadosFaixaSexo}
+              columns={[
+                {
+                  accessor: 'faixa',
+                  title: 'Faixa Etária',
+                  width: '40%',
+                  ...ALINHAR.texto,
+                  sortable: true,
+                  render: (d) => <Text size="sm" fw={d.faixa === 'Total' ? 700 : 600}>{d.faixa}</Text>,
+                },
+                {
+                  accessor: 'Feminino',
+                  title: 'Feminino',
+                  width: '20%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (d) => formatarNumeroBR(d.Feminino),
+                },
+                {
+                  accessor: 'Masculino',
+                  title: 'Masculino',
+                  width: '20%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (d) => formatarNumeroBR(d.Masculino),
+                },
+                {
+                  accessor: 'total',
+                  title: 'Total',
+                  width: '20%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (d) => <Text size="sm" fw={700}>{formatarNumeroBR(d.total)}</Text>,
+                },
+              ]}
+              rowStyle={(d) => d.faixa === 'Total' ? { backgroundColor: 'var(--mantine-color-gray-1)' } : undefined}
+              sortStatus={sortFaixaSexo}
+              onSortStatusChange={setSortFaixaSexo}
+              noRecordsText="Nenhum registro."
+              minHeight={80}
+            />
           </Secao>
 
           {/* ---------- Detalhamento de Status de Atendimento ---------- */}
           <Secao titulo="Detalhamento de Status de Atendimento">
-            <Paper withBorder style={{ overflowX: 'auto' }} p={0}>
-              <Table withTableBorder withColumnBorders style={{ fontSize: 11 }}>
+            <Paper style={{ overflowX: 'auto' }} p={0}>
+              <Table className="tabela-padrao" striped withTableBorder withColumnBorders fz="sm">
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th rowSpan={2} style={{ verticalAlign: 'bottom' }}>Acolhimentos</Table.Th>
@@ -26891,8 +27811,8 @@ export function RelatorioPrimeirosAtendimentos() {
             {dados.primeiros_atendimentos.length === 0 ? (
               <Text c="dimmed" ta="center">Nenhum primeiro atendimento no período.</Text>
             ) : (
-              <Paper withBorder style={{ overflowX: 'auto' }} p={0}>
-                <Table striped highlightOnHover withTableBorder withColumnBorders style={{ fontSize: 11 }}>
+              <Paper style={{ overflowX: 'auto' }} p={0}>
+                <Table className="tabela-padrao" striped highlightOnHover withTableBorder withColumnBorders fz="sm">
                   <Table.Thead>
                     <Table.Tr>
                       <Table.Th w={90}>Data</Table.Th>
@@ -26934,7 +27854,7 @@ export function RelatorioPrimeirosAtendimentos() {
                             <Text size="sm" fw={700} c="orange.8">*</Text>
                           ) : p.responsaveis.length === 0 ? null : (
                             p.responsaveis.map((r, j) => (
-                              <Text key={j} size="xs">{r.nome}</Text>
+                              <Text key={j} size="sm">{r.nome}</Text>
                             ))
                           )}
                         </Table.Td>
@@ -26943,7 +27863,7 @@ export function RelatorioPrimeirosAtendimentos() {
                             <Text size="sm" fw={700} c="orange.8">*</Text>
                           ) : p.responsaveis.length === 0 ? null : (
                             p.responsaveis.map((r, j) => (
-                              <Text key={j} size="xs">{valorOuVazio(r.frequencia)}</Text>
+                              <Text key={j} size="sm">{valorOuVazio(r.frequencia)}</Text>
                             ))
                           )}
                         </Table.Td>
@@ -26952,7 +27872,7 @@ export function RelatorioPrimeirosAtendimentos() {
                             <Text size="sm" fw={700} c="orange.8">*</Text>
                           ) : p.supervisores.length === 0 ? null : (
                             p.supervisores.map((s, j) => (
-                              <Text key={j} size="xs">{s}</Text>
+                              <Text key={j} size="sm">{s}</Text>
                             ))
                           )}
                         </Table.Td>
@@ -26969,8 +27889,8 @@ export function RelatorioPrimeirosAtendimentos() {
           </Secao>
 
           {/* ---------- Tabela Consolidada ---------- */}
-          <Paper withBorder style={{ overflowX: 'auto' }}>
-            <Group p="sm" justify="space-between">
+          <Paper p="sm">
+            <Group justify="space-between" mb="sm">
               <Text fw={700} size="sm" tt="uppercase" c="cenps.8">
                 Tabela Consolidada
               </Text>
@@ -26980,24 +27900,43 @@ export function RelatorioPrimeirosAtendimentos() {
                 onChange={(e) => setTabelaCompleta(e.currentTarget.checked)}
               />
             </Group>
-            <Table striped withTableBorder withColumnBorders style={{ fontSize: 12 }}>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th w={220}>Grupo</Table.Th>
-                  <Table.Th>Métrica</Table.Th>
-                  <Table.Th w={140} ta="right">Valor</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {linhasConsolidadaVisiveis.map((l, i) => (
-                  <Table.Tr key={i}>
-                    <Table.Td>{l.grupo}</Table.Td>
-                    <Table.Td>{l.metrica}</Table.Td>
-                    <Table.Td ta="right" fw={600}>{typeof l.valor === 'number' ? formatarNumeroBR(l.valor) : l.valor}</Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
+            <TabelaPadrao
+              records={consolidadaOrdenada}
+              columns={[
+                {
+                  accessor: 'grupo',
+                  title: 'Grupo',
+                  width: '20%',
+                  ...ALINHAR.texto,
+                  sortable: true,
+                  render: (l) => l.grupo,
+                },
+                {
+                  accessor: 'metrica',
+                  title: 'Métrica',
+                  width: '60%',
+                  ...ALINHAR.texto,
+                  sortable: true,
+                  render: (l) => l.metrica,
+                },
+                {
+                  accessor: 'valor',
+                  title: 'Valor',
+                  width: '20%',
+                  textAlign: 'right',
+                  sortable: true,
+                  render: (l) => (
+                    <Text size="sm" fw={600}>
+                      {typeof l.valor === 'number' ? formatarNumeroBR(l.valor) : l.valor}
+                    </Text>
+                  ),
+                },
+              ]}
+              sortStatus={sortConsolidada}
+              onSortStatusChange={setSortConsolidada}
+              noRecordsText="Sem dados no período."
+              minHeight={80}
+            />
           </Paper>
 
           <DevInfo endpoints={['/relatorio/primeiros-atendimentos']}>
@@ -27014,9 +27953,11 @@ export function RelatorioPrimeirosAtendimentos() {
  CAMINHO: /home/maltos/projetos/cenps/frontend/src/pages/Relatorios/SituacaoPacientes.tsx
 ------------------------------------------------------------
 import { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import type { DataTableSortStatus } from 'mantine-datatable';
 import {
   Paper, Group, Button, Stack, Alert, Loader, Text,
-  Table, Card, Badge, SimpleGrid, Select,
+  Card, Badge, SimpleGrid, Select,
 } from '@mantine/core';
 import { useApiQuery } from '../../hooks/useApiQuery';
 import { api } from '../../api/client';
@@ -27024,6 +27965,8 @@ import { JsonViewer } from '../../components/JsonViewer';
 import { DevInfo } from '../../components/DevInfo';
 import { Breadcrumb } from '../../components/Breadcrumb';
 import { DateInputBR } from '../../components/DateInputBR';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
 import { formatarData, ouTraco } from '../../utils/formatters';
 
 import { corStatusAtendimento } from '../../utils/coresDominio';
@@ -27031,6 +27974,7 @@ import { corStatusAtendimento } from '../../utils/coresDominio';
 
 type Paciente = {
   paciente_id: number;
+  atendimento_id: number | null;
   nome: string;
   prontuario: number | null;
   data_inicio_atendimento: string | null;
@@ -27067,12 +28011,20 @@ type RespostaStatusSimples = {
 
 // ---------- Helpers ----------
 
+type PacienteComSituacao = Paciente & { situacao: string };
+
 export function RelatorioSituacaoPacientes() {
+  const navigate = useNavigate();
   const [dataInicio, setDataInicio] = useState<string>('');
   const [dataFim, setDataFim] = useState<string>('');
   const [situacao, setSituacao] = useState<string | null>(null);
   const [statusLista, setStatusLista] = useState<StatusSimples[]>([]);
   const [erroListas, setErroListas] = useState<string | null>(null);
+
+  const [sortStatus, setSortStatus] = useState<DataTableSortStatus<PacienteComSituacao>>({
+    columnAccessor: 'prontuario',
+    direction: 'asc',
+  });
 
   // Carrega a lista fixa de status uma vez (para o dropdown de filtro)
   useEffect(() => {
@@ -27167,24 +28119,37 @@ export function RelatorioSituacaoPacientes() {
     refetchStatus();
   }
 
-  // Achata os pacientes e adiciona a situação como campo
+  // Achata os pacientes e adiciona a situação como campo.
+  // A ordenação é feita por `pacientesOrdenados` abaixo (client-side).
   const pacientesAchatados = useMemo(() => {
     if (!dadosSituacao) return [];
-    const lista: Array<Paciente & { situacao: string }> = [];
+    const lista: PacienteComSituacao[] = [];
     for (const [situacao, pacientes] of Object.entries(dadosSituacao.por_situacao)) {
       for (const p of pacientes) {
         lista.push({ ...p, situacao });
       }
     }
-    // Ordenação: apenas por prontuário (crescente).
-    // Prontuário é único, então não precisamos de segundo critério.
-    lista.sort((a, b) => {
-      const pa = a.prontuario ?? 0;
-      const pb = b.prontuario ?? 0;
-      return pa - pb;
-    });
     return lista;
   }, [dadosSituacao]);
+
+  const pacientesOrdenados = useMemo(() => {
+    const copia = [...pacientesAchatados];
+    const { columnAccessor, direction } = sortStatus;
+    copia.sort((a, b) => {
+      const av = (a as Record<string, unknown>)[columnAccessor as string];
+      const bv = (b as Record<string, unknown>)[columnAccessor as string];
+      if (av == null && bv == null) return 0;
+      if (av == null) return 1;
+      if (bv == null) return -1;
+      if (typeof av === 'string' && typeof bv === 'string') {
+        return direction === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+      }
+      const an = typeof av === 'number' ? av : Number(av);
+      const bn = typeof bv === 'number' ? bv : Number(bv);
+      return direction === 'asc' ? an - bn : bn - an;
+    });
+    return copia;
+  }, [pacientesAchatados, sortStatus]);
 
   function montarIntervalo(): string {
     if (!consulta) return '';
@@ -27339,48 +28304,75 @@ export function RelatorioSituacaoPacientes() {
               </Text>
             </Paper>
           ) : (
-            <Paper withBorder style={{ overflowX: 'auto' }}>
-              <Table
-                striped
-                highlightOnHover
-                withTableBorder
-                withColumnBorders
-                style={{ fontSize: 12 }}
-              >
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th w={100} ta="center">Prontuário</Table.Th>
-                    <Table.Th miw={220}>Nome</Table.Th>
-                    <Table.Th w={140}>Início do atendimento</Table.Th>
-                    <Table.Th w={140}>Última sessão</Table.Th>
-                    <Table.Th w={170}>Situação</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {pacientesAchatados.map((p) => {
+            <TabelaPadrao
+              records={pacientesOrdenados}
+              columns={[
+                {
+                  accessor: 'prontuario',
+                  title: 'Prontuário',
+                  width: '10%',
+                  ...ALINHAR.numero,
+                  sortable: true,
+                  render: (p) => ouTraco(p.prontuario),
+                },
+                {
+                  accessor: 'nome',
+                  title: 'Nome',
+                  width: '60%',
+                  ...ALINHAR.nome,
+                  sortable: true,
+                  render: (p) => (
+                    <Text size="sm" c="cenps.8" fw={600}>{p.nome}</Text>
+                  ),
+                },
+                {
+                  accessor: 'data_inicio_atendimento',
+                  title: 'Início do atendimento',
+                  width: '10%',
+                  ...ALINHAR.data,
+                  sortable: true,
+                  render: (p) => formatarData(p.data_inicio_atendimento),
+                },
+                {
+                  accessor: 'data_ultima_sessao',
+                  title: 'Última sessão',
+                  width: '10%',
+                  ...ALINHAR.data,
+                  sortable: true,
+                  render: (p) => formatarData(p.data_ultima_sessao),
+                },
+                {
+                  accessor: 'situacao',
+                  title: 'Situação',
+                  width: '10%',
+                  ...ALINHAR.badge,
+                  sortable: true,
+                  render: (p) => {
                     const status = dadosStatus.dados.find(
                       (s) => s.descricao === p.situacao
                     );
                     const cor = status ? corStatusAtendimento(status.sigla) : 'gray';
                     return (
-                      <Table.Tr key={p.paciente_id}>
-                        <Table.Td ta="center" fw={600}>
-                          {ouTraco(p.prontuario)}
-                        </Table.Td>
-                        <Table.Td>{p.nome}</Table.Td>
-                        <Table.Td>{formatarData(p.data_inicio_atendimento)}</Table.Td>
-                        <Table.Td>{formatarData(p.data_ultima_sessao)}</Table.Td>
-                        <Table.Td>
-                          <Badge color={cor} variant="light">
-                            {p.situacao}
-                          </Badge>
-                        </Table.Td>
-                      </Table.Tr>
+                      <Badge
+                        color={cor}
+                        variant="light"
+                        size="lg"
+                        style={p.atendimento_id ? { cursor: 'pointer' } : undefined}
+                        onClick={p.atendimento_id
+                          ? () => navigate(`/cadastros/atendimentos/${p.atendimento_id}`)
+                          : undefined}
+                      >
+                        {p.situacao}
+                      </Badge>
                     );
-                  })}
-                </Table.Tbody>
-              </Table>
-            </Paper>
+                  },
+                },
+              ]}
+              sortStatus={sortStatus}
+              onSortStatusChange={setSortStatus}
+              noRecordsText="Nenhum paciente encontrado com esses filtros."
+              minHeight={80}
+            />
           )}
 
           <DevInfo
