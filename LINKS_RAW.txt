@@ -1,4 +1,4 @@
-# Links RAW - datacenps (2026-12-02 16:43)
+# Links RAW - datacenps (2026-12-14 15:30)
 https://raw.githubusercontent.com/dev27038101/datacenps/main/IA_CONTEXT_ATUAL.txt
 https://raw.githubusercontent.com/dev27038101/datacenps/main/last_updates
 https://raw.githubusercontent.com/dev27038101/datacenps/main/LEIA-ME.txt
