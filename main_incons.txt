@@ -1,0 +1,12 @@
+2866:            item["categoria"] = r["categoria"] or 'INCONS'
+4969:            item["categoria"] = r["categoria"] or 'INCONS'
+6502:        -- faltas_desmarcacoes, sem_frequencia, inconsistentes, etc.).
+6828:            (SELECT COUNT(*) FROM classificacao WHERE categoria = 'INCONS') AS inconsistentes,
+6960:                "inconsistentes": 0,
+7012:            "inconsistentes": resultado["inconsistentes"],
+7974:            atendimento["categoria"] = categoria_por_ag.get(ag_id, "INCONS")
+8179:                    MAX(COALESCE(vc.categoria, 'INCONS')) AS categoria,
+8469:                    MAX(COALESCE(vc.categoria, 'INCONS')) AS categoria,
+8928:            cat = row["categoria"] or 'INCONS'
+9011:                "categoria": row["categoria"] or 'INCONS',
+9035:                "inconsistentes": categorias_count.get("INCONS", 0),
