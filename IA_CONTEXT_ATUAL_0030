@@ -1,0 +1,445 @@
+ECEU'
+                    ) AS algum_resp_comp
+                FROM agendamentos_responsavel ag
+                LEFT JOIN vw_agendamento_responsavel v
+                    ON v.agendamento_id = ag.agendamento_id
+                GROUP BY ag.agendamento_id
+            ),
+            dados AS (
+                -- Fonte 1: pacientes convertidos (via atendimento_agenda)
+                SELECT
+                    a.id AS agendamento_id,
+                    a.data,
+                    h.hora_inicio,
+                    s.numero AS sala,
+                    a.status AS status_agendamento,
+                    a.tipo_sessao,
+                    a.supervisor_id,
+                    c_sup.nome AS supervisor_nome,
+                    a.supervisor_2_id,
+                    c_sup2.nome AS supervisor_2_nome,
+                    p.id AS paciente_id,
+                    p.prontuario AS prontuario,
+                    p.nome AS paciente_nome,
+                    tf_pac.descricao AS frequencia_paciente,
+                    v.frequencia_descricao AS frequencia_responsavel,
+                    COALESCE(f.algum_resp_comp, false) AS algum_responsavel_compareceu,
+                    false AS is_primeiro_atendimento
+                FROM agendamentos a
+                INNER JOIN horarios h ON a.horario_id = h.id
+                INNER JOIN salas s ON s.id = a.sala_id
+                INNER JOIN agendamentos_responsavel ar ON a.id = ar.agendamento_id
+                LEFT JOIN flags_ag f ON f.agendamento_id = a.id
+                INNER JOIN atendimento_agenda aa ON a.id = aa.agendamento_id
+                INNER JOIN atendimentos at_grupo ON aa.atendimento_id = at_grupo.id
+                INNER JOIN pacientes p ON at_grupo.paciente_id = p.id
+                LEFT JOIN tipo_frequencia tf_pac ON aa.tipo_frequencia_id = tf_pac.id
+                LEFT JOIN vw_agendamento_responsavel v ON v.agendamento_id = a.id AND v.responsavel_id = %s
+                LEFT JOIN colaboradores c_sup ON a.supervisor_id = c_sup.id
+                LEFT JOIN colaboradores c_sup2 ON a.supervisor_2_id = c_sup2.id
+                WHERE (a.status IS NULL OR a.status != 'C')
+
+                UNION ALL
+
+                -- Fonte 2: acolhimentos NÃO-convertidos (virou_paciente = false)
+                SELECT
+                    a.id AS agendamento_id,
+                    a.data,
+                    h.hora_inicio,
+                    s.numero AS sala,
+                    a.status AS status_agendamento,
+                    a.tipo_sessao,
+                    a.supervisor_id,
+                    c_sup.nome AS supervisor_nome,
+                    a.supervisor_2_id,
+                    c_sup2.nome AS supervisor_2_nome,
+                    NULL::bigint AS paciente_id,
+                    NULL::integer AS prontuario,
+                    pa.nome_paciente AS paciente_nome,
+                    tf_primeiro.descricao AS frequencia_paciente,
+                    v.frequencia_descricao AS frequencia_responsavel,
+                    COALESCE(f.algum_resp_comp, false) AS algum_responsavel_compareceu,
+                    true AS is_primeiro_atendimento
+                FROM agendamentos a
+                INNER JOIN horarios h ON a.horario_id = h.id
+                INNER JOIN salas s ON s.id = a.sala_id
+                INNER JOIN agendamentos_responsavel ar ON a.id = ar.agendamento_id
+                LEFT JOIN flags_ag f ON f.agendamento_id = a.id
+                INNER JOIN agendaprimeiroatendimento pa ON a.id = pa.agendamento_id
+                LEFT JOIN tipo_frequencia tf_primeiro ON pa.frequencia_id = tf_primeiro.id
+                LEFT JOIN vw_agendamento_responsavel v ON v.agendamento_id = a.id AND v.responsavel_id = %s
+                LEFT JOIN colaboradores c_sup ON a.supervisor_id = c_sup.id
+                LEFT JOIN colaboradores c_sup2 ON a.supervisor_2_id = c_sup2.id
+                WHERE (a.status IS NULL OR a.status != 'C')
+                  AND pa.virou_paciente = false
+            ),
+            agendamentos_agrupados AS (
+                SELECT 
+                    d.agendamento_id,
+                    d.data,
+                    d.hora_inicio,
+                    d.sala,
+                    d.status_agendamento,
+                    d.tipo_sessao,
+                    d.supervisor_id,
+                    d.supervisor_nome,
+                    d.supervisor_2_id,
+                    d.supervisor_2_nome,
+                    d.frequencia_responsavel,
+                    bool_or(d.algum_responsavel_compareceu) AS algum_responsavel_compareceu,
+                    MAX(COALESCE(vc.categoria, 'INCONS')) AS categoria,
+                    json_agg(
+                        json_build_object(
+                            'paciente_id', d.paciente_id,
+                            'prontuario', d.prontuario,
+                            'paciente_nome', d.paciente_nome,
+                            'frequencia', d.frequencia_paciente,
+                            'is_primeiro_atendimento', d.is_primeiro_atendimento
+                        )
+                        ORDER BY COALESCE(d.prontuario, 0), d.paciente_nome
+                    ) AS pacientes
+                FROM dados d
+                LEFT JOIN vw_agendamento_categoria vc ON vc.agendamento_id = d.agendamento_id
+                GROUP BY d.agendamento_id, d.data, d.hora_inicio, d.sala, d.status_agendamento, d.tipo_sessao,
+                         d.supervisor_id, d.supervisor_nome, d.supervisor_2_id, d.supervisor_2_nome,
+                         d.frequencia_responsavel
+            )
+            -- Agrupa por supervisor e data
+            SELECT 
+                supervisor_id,
+                supervisor_nome,
+                data,
+                json_agg(
+                    json_build_object(
+                        'agendamento_id', agendamento_id,
+                        'hora', to_char(hora_inicio, 'HH24:MI'),
+                        'sala', sala,
+                        'status_agendamento', status_agendamento,
+                        'categoria', categoria,
+                        'tipo_sessao', tipo_sessao,
+                        'frequencia_responsavel', frequencia_responsavel,
+                        'algum_responsavel_compareceu', algum_responsavel_compareceu,
+                        'supervisor_2', supervisor_2_nome,
+                        'pacientes', pacientes
+                    )
+                    ORDER BY hora_inicio, COALESCE((pacientes->0->>'prontuario')::int, 0), (pacientes->0->>'paciente_nome')
+                ) AS agendamentos
+            FROM agendamentos_agrupados
+            GROUP BY supervisor_id, supervisor_nome, data
+            ORDER BY supervisor_nome, data
+        """
+        cur.execute(query, tuple(params + [colaborador_id, colaborador_id]))
+        rows = cur.fetchall()
+
+        if not rows:
+            return {
+                "responsavel": {
+                    "id": responsavel["id"],
+                    "nome": responsavel["nome"],
+                    "ativo": responsavel["ativo"]
+                },
+                "total_atendimentos": 0,
+                "supervisores": []
+            }
+
+        # 4. Montar estrutura final (com proteção contra listas vazias)
+        supervisores_dict = {}
+        for row in rows:
+            sup_id = row["supervisor_id"] or 0
+            sup_nome = row["supervisor_nome"] or "Sem supervisor"
+
+            if sup_id not in supervisores_dict:
+                supervisores_dict[sup_id] = {
+                    "supervisor_id": sup_id if sup_id != 0 else None,
+                    "supervisor_nome": sup_nome,
+                    "datas": []
+                }
+
+            # Protege contra agendamentos vazios
+            agendamentos = row["agendamentos"] if row["agendamentos"] is not None else []
+            supervisores_dict[sup_id]["datas"].append({
+                "data": row["data"].isoformat(),
+                "agendamentos": agendamentos
+            })
+
+        # Ordenar supervisores por nome e datas
+        supervisores_lista = sorted(
+            [v for v in supervisores_dict.values()],
+            key=lambda x: x["supervisor_nome"]
+        )
+        for sup in supervisores_lista:
+            sup["datas"].sort(key=lambda x: x["data"])
+
+        cur.close()
+        conn.close()
+
+        agendamentos_ids = set()
+        supervisores_ids = set()
+        pacientes_ids = set()
+
+        for sup in supervisores_lista:
+
+            if sup["supervisor_id"] is not None:
+                supervisores_ids.add(sup["supervisor_id"])
+
+            for d in sup["datas"]:
+                for ag in d["agendamentos"]:
+
+                    agendamentos_ids.add(ag["agendamento_id"])
+
+                    for p in ag["pacientes"]:
+                        if p.get("paciente_id") is not None:
+                            pacientes_ids.add(p["paciente_id"])
+
+        return {
+            "responsavel": {
+                "id": responsavel["id"],
+                "nome": responsavel["nome"],
+                "ativo": responsavel["ativo"]
+            },
+            "total_agendamentos": len(agendamentos_ids),
+            "total_supervisores": len(supervisores_ids),
+            "total_pacientes": len(pacientes_ids),
+            "supervisores": supervisores_lista
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+# ============================================================
+# RELATÓRIO: ATENDIMENTOS POR SUPERVISOR (CORRIGIDO)
+# Agrupado por responsável, data e agendamento.
+# Inclui pacientes com e sem prontuário.
+# Filtros opcionais: responsável, tipo_sessao, datas, ativo.
+# ============================================================
+
+# REGRA DE FREQUENCIA NULL (27/10/2026):
+# Frequencia null = "—" no frontend. Nunca fabricar valor.
+# Mesma regra de /relatorio/atendimentos-responsavel. Ver bloco 6.17.
+@app.get("/relatorio/atendimentos-por-supervisor", tags=["Relatórios"])
+def relatorio_atendimentos_por_supervisor(
+    current_user: dict = Depends(get_current_user),
+    supervisor_id: int = Query(..., description="ID do supervisor"),
+    responsavel_id: Optional[int] = Query(None, description="ID do responsável (opcional)"),
+    tipo_sessao: Optional[str] = Query(None, description="Tipos de sessão separados por vírgula (ex: Individual,Grupo)"),
+    data_inicio: Optional[date] = Query(None, description="Data inicial (AAAA-MM-DD)"),
+    data_fim: Optional[date] = Query(None, description="Data final (AAAA-MM-DD)"),
+    responsavel_ativo: Optional[bool] = Query(None, description="Filtrar responsáveis ativos (true/inativos false)")
+):
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # 1. Verifica se o supervisor existe
+        cur.execute("""
+            SELECT id, nome, ativo
+            FROM colaboradores
+            WHERE id = %s AND supervisor = true
+        """, (supervisor_id,))
+        supervisor = cur.fetchone()
+        if not supervisor:
+            raise HTTPException(status_code=404, detail="Supervisor não encontrado ou não é supervisor")
+
+        # 2. Construir cláusulas WHERE dinâmicas
+        # Parâmetros: supervisor_id aparece duas vezes (supervisor_id e supervisor_2_id)
+        params = [supervisor_id, supervisor_id]
+
+        conditions = [
+            "(a.supervisor_id = %s OR a.supervisor_2_id = %s)",
+            "(a.status IS NULL OR a.status != 'C')",
+            "EXISTS (SELECT 1 FROM atendimento_agenda aa WHERE aa.agendamento_id = a.id UNION SELECT 1 FROM agendaprimeiroatendimento pa WHERE pa.agendamento_id = a.id)"
+        ]
+
+        # Filtro de responsável (se informado)
+        if responsavel_id is not None:
+            conditions.append("EXISTS (SELECT 1 FROM vw_agendamento_responsavel v_resp WHERE v_resp.agendamento_id = a.id AND v_resp.responsavel_id = %s)")
+            params.append(responsavel_id)
+
+        # Filtro de tipo_sessao
+        if tipo_sessao:
+            tipos = [t.strip() for t in tipo_sessao.split(',') if t.strip()]
+            if tipos:
+                placeholders = ','.join(['%s'] * len(tipos))
+                conditions.append(f"a.tipo_sessao IN ({placeholders})")
+                params.extend(tipos)
+
+        # Filtro de data
+        # Se nenhuma data for informada, default = mês atual (1º dia → hoje)
+        if data_inicio is None and data_fim is None:
+            hoje = date.today()
+            data_inicio = date(hoje.year, hoje.month, 1)
+            data_fim = hoje
+
+        if data_inicio and data_fim:
+            conditions.append("a.data BETWEEN %s AND %s")
+            params.extend([data_inicio, data_fim])
+        elif data_inicio:
+            conditions.append("a.data >= %s")
+            params.append(data_inicio)
+        elif data_fim:
+            conditions.append("a.data <= %s")
+            params.append(data_fim)
+
+        where_clause = " AND ".join(conditions)
+
+        # 3. Consulta com agrupamento no PostgreSQL
+        query = f"""
+            WITH agendamentos_filtrados AS (
+                SELECT a.id FROM agendamentos a WHERE {where_clause}
+            ),
+            flags_ag AS (
+                SELECT
+                    af.id AS agendamento_id,
+                    BOOL_OR(
+                        UPPER(v.frequencia_sigla) = 'COMP'
+                        OR UPPER(v.frequencia_descricao) = 'COMPARECEU'
+                    ) AS algum_resp_comp
+                FROM agendamentos_filtrados af
+                LEFT JOIN vw_agendamento_responsavel v
+                    ON v.agendamento_id = af.id
+                GROUP BY af.id
+            ),
+            dados AS (
+                -- Fonte 1: pacientes convertidos (via atendimento_agenda)
+                SELECT
+                    a.id AS agendamento_id,
+                    a.data,
+                    h.hora_inicio,
+                    s.numero AS sala,
+                    a.status AS status_agendamento,
+                    a.tipo_sessao,
+                    v.responsavel_id,
+                    c_resp.nome AS responsavel_nome,
+                    c_resp.ativo AS responsavel_ativo,
+                    p.id AS paciente_id,
+                    p.prontuario AS prontuario,
+                    p.nome AS paciente_nome,
+                    tf_pac.descricao AS frequencia_paciente,
+                    COALESCE(v.frequencia_descricao, '') AS frequencia_responsavel,
+                    COALESCE(f.algum_resp_comp, false) AS algum_responsavel_compareceu,
+                    false AS is_primeiro_atendimento
+                FROM agendamentos a
+                INNER JOIN agendamentos_filtrados af ON af.id = a.id
+                INNER JOIN horarios h ON a.horario_id = h.id
+                INNER JOIN salas s ON s.id = a.sala_id
+                LEFT JOIN flags_ag f ON f.agendamento_id = a.id
+                LEFT JOIN vw_agendamento_responsavel v ON v.agendamento_id = a.id
+                LEFT JOIN colaboradores c_resp ON c_resp.id = v.responsavel_id
+                INNER JOIN atendimento_agenda aa ON a.id = aa.agendamento_id
+                INNER JOIN atendimentos at_grupo ON aa.atendimento_id = at_grupo.id
+                INNER JOIN pacientes p ON at_grupo.paciente_id = p.id
+                LEFT JOIN tipo_frequencia tf_pac ON aa.tipo_frequencia_id = tf_pac.id
+
+                UNION ALL
+
+                -- Fonte 2: acolhimentos NÃO-convertidos (virou_paciente = false)
+                SELECT
+                    a.id AS agendamento_id,
+                    a.data,
+                    h.hora_inicio,
+                    s.numero AS sala,
+                    a.status AS status_agendamento,
+                    a.tipo_sessao,
+                    v.responsavel_id,
+                    c_resp.nome AS responsavel_nome,
+                    c_resp.ativo AS responsavel_ativo,
+                    NULL::bigint AS paciente_id,
+                    NULL::integer AS prontuario,
+                    pa.nome_paciente AS paciente_nome,
+                    tf_primeiro.descricao AS frequencia_paciente,
+                    COALESCE(v.frequencia_descricao, '') AS frequencia_responsavel,
+                    COALESCE(f.algum_resp_comp, false) AS algum_responsavel_compareceu,
+                    true AS is_primeiro_atendimento
+                FROM agendamentos a
+                INNER JOIN agendamentos_filtrados af ON af.id = a.id
+                INNER JOIN horarios h ON a.horario_id = h.id
+                INNER JOIN salas s ON s.id = a.sala_id
+                LEFT JOIN flags_ag f ON f.agendamento_id = a.id
+                LEFT JOIN vw_agendamento_responsavel v ON v.agendamento_id = a.id
+                LEFT JOIN colaboradores c_resp ON c_resp.id = v.responsavel_id
+                INNER JOIN agendaprimeiroatendimento pa ON a.id = pa.agendamento_id
+                LEFT JOIN tipo_frequencia tf_primeiro ON pa.frequencia_id = tf_primeiro.id
+                WHERE pa.virou_paciente = false
+            ),
+            agendamentos_agrupados AS (
+                SELECT 
+                    d.agendamento_id,
+                    d.data,
+                    d.hora_inicio,
+                    d.sala,
+                    d.status_agendamento,
+                    d.tipo_sessao,
+                    d.responsavel_id,
+                    d.responsavel_nome,
+                    d.responsavel_ativo,
+                    d.frequencia_responsavel,
+                    bool_or(d.algum_responsavel_compareceu) AS algum_responsavel_compareceu,
+                    MAX(COALESCE(vc.categoria, 'INCONS')) AS categoria,
+                    json_agg(
+                        json_build_object(
+                            'paciente_id', paciente_id,
+                            'prontuario', prontuario,
+                            'paciente_nome', paciente_nome,
+                            'frequencia', frequencia_paciente,
+                            'is_primeiro_atendimento', is_primeiro_atendimento
+                        )
+                        ORDER BY COALESCE(prontuario, 0), paciente_nome
+                    ) AS pacientes
+                FROM dados d
+                LEFT JOIN vw_agendamento_categoria vc ON vc.agendamento_id = d.agendamento_id
+                GROUP BY d.agendamento_id, d.data, d.hora_inicio, d.sala, d.status_agendamento, d.tipo_sessao, d.responsavel_id, d.responsavel_nome, 
+                         d.responsavel_ativo, d.frequencia_responsavel
+            ),
+            agrupado_por_responsavel_data AS (
+                SELECT 
+                    responsavel_id,
+                    responsavel_nome,
+                    responsavel_ativo,
+                    data,
+                    json_agg(
+                        json_build_object(
+                            'agendamento_id', agendamento_id,
+                            'hora', to_char(hora_inicio, 'HH24:MI'),
+                            'sala', sala,
+                            'status_agendamento', status_agendamento,
+                            'categoria', categoria,
+                            'tipo_sessao', tipo_sessao,
+                            'frequencia_responsavel', frequencia_responsavel,
+                            'algum_responsavel_compareceu', algum_responsavel_compareceu,
+                            'pacientes', pacientes
+                        )
+                        ORDER BY hora_inicio, COALESCE((pacientes->0->>'prontuario')::int, 0), (pacientes->0->>'paciente_nome')
+                    ) AS agendamentos
+                FROM agendamentos_agrupados
+                GROUP BY responsavel_id, responsavel_nome, responsavel_ativo, data
+            )
+            SELECT 
+                responsavel_id,
+                responsavel_nome,
+                responsavel_ativo,
+                data,
+                agendamentos
+            FROM agrupado_por_responsavel_data
+            ORDER BY responsavel_nome, data
+        """
+        # WHERE é interpolado 2x (Fonte 1 + Fonte 2) → params duplicados
+        cur.execute(query, params)
+        rows = cur.fetchall()
+
+        # 4. Montar estrutura final
+        if not rows:
+            return {
+                "supervisor": {
+                    "id": supervisor["id"],
+                    "nome": supervisor["nome"],
+                    "ativo": supervisor["ativo"]
+                },
+                "total_atendimentos": 0,
+                "responsaveis": []
+            }
+
+        responsaveis_dict = {}
+        f

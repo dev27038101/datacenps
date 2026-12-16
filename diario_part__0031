@@ -1,0 +1,230 @@
+umps haviam sido gerados com ferramentas da série PostgreSQL 16, mas o ambiente Windows 7 considerado só permitia utilizar a série PostgreSQL 13.
+A dificuldade não era simplesmente instalar um servidor de banco de dados. O problema estava na compatibilidade entre a ferramenta de restauração e o formato dos dumps existentes.
+O pg_restore da versão 13 não podia restaurar diretamente os dumps produzidos pelo pg_dump da versão 16. Para prosseguir por esse caminho, seria necessário reexportar os dados a partir do Firebird ou obter outra forma de produzir dumps compatíveis. Isso colocaria em risco a preservação do estado atual de novo_db_cenps_20260921, que já continha o trabalho realizado nas etapas anteriores do projeto.
+A tentativa de Windows 7 foi, portanto, abandonada por uma razão técnica relacionada à compatibilidade do banco, e não por um problema do código do CENPS.
+4. Decisão pela máquina virtual Debian 12
+A alternativa escolhida foi instalar o Debian 12 em uma máquina virtual.
+A escolha se apoiou em quatro fatores:
+Continuidade do ambiente Linux. O projeto já havia sido desenvolvido em Lubuntu, e a passagem para Debian preservava uma base de trabalho familiar, com ferramentas e procedimentos semelhantes.
+Compatibilidade com PostgreSQL 16. O repositório padrão do Debian 12 disponibilizava a série PostgreSQL 15, mas o projeto precisava de PostgreSQL 16 para restaurar os dumps. O repositório oficial PGDG permitia instalar a versão requerida.
+Previsibilidade. A máquina virtual evitava contornar a limitação de versão encontrada no Windows 7.
+Isolamento. O ambiente podia ser salvo, clonado e movido como uma unidade, sem modificar diretamente o sistema hospedeiro.
+A escolha também permitiu testar uma arquitetura diferente da original: PostgreSQL instalado diretamente no Debian, sem a necessidade de executar Docker para manter o banco disponível.
+5. Recuperação do ambiente Debian: limpeza e atualização do APT
+A primeira dificuldade concreta durante a instalação ocorreu no gerenciador de pacotes.
+Uma tentativa de instalação apresentou erros 404 Not Found ao buscar os pacotes node-flatted e node-regexpp. O diagnóstico registrado atribuiu o problema ao cache das listas de pacotes, que estava corrompido ou desatualizado.
+Para limpar o cache e refazer a obtenção dos índices, foi executado:
+sudo apt clean
+sudo rm -rf /var/lib/apt/lists/*
+sudo apt update
+O procedimento realizou três operações distintas:
+    • apt clean: removeu os arquivos de pacotes baixados mantidos no cache local.
+    • rm -rf /var/lib/apt/lists/*: removeu as listas locais dos repositórios.
+    • apt update: baixou novamente os índices dos repositórios configurados.
+A execução seguinte do apt update foi concluída sem os erros anteriores, com 42,4 MB de metadados baixados.
+A correção foi importante porque evitou atribuir prematuramente a falha a uma incompatibilidade do projeto. O problema estava no estado local dos índices do APT e foi resolvido pela limpeza e atualização das listas.
+6. Instalação das ferramentas básicas
+A preparação do ambiente exigia ferramentas para criar o ambiente virtual Python, extrair o backup compactado e instalar os repositórios e pacotes necessários.
+Foi executado:
+sudo apt install -y python3-venv p7zip-full curl gnupg wget ca-certificates
+Os componentes tinham as seguintes finalidades:
+Pacote	Finalidade no procedimento
+python3-venv	Permitir a criação do ambiente virtual Python
+p7zip-full	Disponibilizar ferramentas para manipular o backup .7z
+curl	Obter scripts de instalação e conteúdo de endereços HTTP(S)
+gnupg	Preparar e utilizar chaves de assinatura de repositórios
+wget	Baixar arquivos e chaves
+ca-certificates	Disponibilizar certificados usados nas conexões seguras
+O relatório registrou que p7zip-full, gnupg, wget e ca-certificates já estavam instalados. O pacote que efetivamente faltava era python3-venv.
+Essa ausência havia provocado uma tentativa anterior frustrada de criar o ambiente virtual, com a mensagem:
+ensurepip is not available
+A situação foi corrigida pela instalação do pacote apropriado. A partir desse momento, o Debian passou a dispor das ferramentas necessárias para criar o ambiente Python isolado que seria utilizado pelo backend.
+O relatório não registrou um comando específico de extração do arquivo .7z; por isso, a extração é documentada como etapa da preparação, sem atribuir a ela um comando que não consta no material de origem.
+7. Instalação do Node.js 20 pelo NodeSource
+O Debian 12 disponibilizava Node.js 18 nos repositórios oficiais. Para obter a série Node.js 20, foi utilizado o repositório NodeSource.
+O comando de configuração foi:
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+Em seguida, foi realizada a instalação:
+sudo apt install -y nodejs
+O resultado informado foi:
+Componente	Versão instalada
+Node.js	20.20.2
+npm	10.8.2
+O npm foi instalado juntamente com o Node.js.
+A utilização do Node.js 20 permitiu preparar o frontend no ambiente novo sem depender da instalação da máquina original. A operação também forneceu uma referência documentada de versão para reproduções futuras.
+8. Instalação do PostgreSQL 16 pelo repositório PGDG
+8.1. Por que o repositório padrão não foi suficiente
+A recuperação do banco exigia PostgreSQL 16 porque os dumps existentes haviam sido gerados com ferramentas dessa versão.
+O Debian 12 disponibilizava PostgreSQL 15 nos repositórios padrão considerados na instalação. Como essa versão não atendia ao requisito de restauração do projeto, foi necessário habilitar o repositório oficial do PostgreSQL, conhecido como PGDG.
+A chave do repositório foi baixada e convertida para o formato de chaveiro utilizado pelo sistema:
+wget --quiet -O - https://www.postgresql.org/media/keys/ACCC4CF8.asc | \
+    sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
+O próximo comando adicionou a entrada do repositório:
+echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] \
+    http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | \
+    sudo tee /etc/apt/sources.list.d/pgdg.list
+Depois de configurar a origem dos pacotes, foram atualizados os índices:
+sudo apt update
+Por fim, foram instalados o servidor PostgreSQL 16 e o cliente correspondente:
+sudo apt install -y postgresql-16 postgresql-client-16
+8.2. Resultado da instalação
+A instalação criou automaticamente o cluster PostgreSQL no caminho:
+/var/lib/postgresql/16/main
+O relatório registrou o locale:
+pt_BR.UTF-8
+Também foi registrado que o serviço postgresql.service foi habilitado no systemd.
+A instalação nativa substituiu, nesse ambiente de destino, a necessidade de manter o PostgreSQL dentro de um container Docker. O banco passou a ser administrado diretamente pelo serviço do Debian.
+Essa diferença de arquitetura não exigiu alteração no código da aplicação: o objetivo era manter a compatibilidade de versão do banco e dos parâmetros de conexão esperados pelo backend.
+9. Criação dos bancos e configuração da senha de conexão
+Depois de instalar o PostgreSQL, foi necessário criar os dois bancos utilizados pelo projeto e definir a senha do usuário postgres.
+A sequência executada foi:
+sudo -u postgres psql -c "ALTER USER postgres WITH PASSWORD 'masterkey';"
+sudo -u postgres psql -c "CREATE DATABASE legado_clips_20260921;"
+sudo -u postgres psql -c "CREATE DATABASE novo_db_cenps_20260921;"
+O primeiro comando definiu a senha do usuário administrador do PostgreSQL. Os outros dois criaram as bases que receberiam os dumps.
+A senha escolhida foi masterkey porque correspondia ao valor que o arquivo main.py já esperava na configuração de conexão. A escolha permitiu preservar o código sem introduzir uma mudança de configuração específica para a máquina nova.
+Essa etapa demonstra uma dependência operacional importante: a senha configurada no banco de destino precisa ser compatível com os parâmetros utilizados pelo backend. Em uma instalação futura, se a senha for alterada, será necessário alinhar a configuração do PostgreSQL e a configuração de conexão da aplicação.
+10. Restauração dos bancos a partir dos dumps
+10.1. Diretório de trabalho
+Com o PostgreSQL instalado e os bancos criados, a restauração foi executada a partir da raiz do projeto recuperado:
+cd /home/battah/Documentos/cenps
+O backup unificado já continha os arquivos necessários para restaurar as duas bases.
+10.2. Restauração do banco de legado
+O comando utilizado foi:
+sudo -u postgres pg_restore -d legado_clips_20260921 \
+    --no-owner --role=postgres \
+    bd/legado_clips_20260921_*.dump
+Esse comando restaurou o dump do banco legado_clips_20260921 para a base recém-criada com o mesmo nome.
+10.3. Restauração do banco principal
+O banco principal foi restaurado com:
+sudo -u postgres pg_restore -d novo_db_cenps_20260921 \
+    --no-owner --role=postgres \
+    bd/novo_db_cenps_20260921_*.dump
+O destino foi novo_db_cenps_20260921, preservando o nome utilizado pelo backend.
+10.4. Significado das opções
+Os dois comandos utilizaram as mesmas opções:
+--no-owner
+Ignora a atribuição aos proprietários originais dos objetos registrados no dump. Essa opção é necessária quando os papéis de origem não existem no destino ou não devem ser reproduzidos literalmente.
+--role=postgres
+Força o uso do papel postgres na restauração, evitando que a operação dependa dos papéis específicos da máquina original.
+A aplicação dessas opções permitiu restaurar os objetos na nova instalação sem exigir que todos os usuários e proprietários do ambiente antigo fossem recriados.
+10.5. Extensões PostgreSQL
+Após a restauração, o relatório registra que as extensões unaccent e pg_trgm foram reinstaladas explicitamente. O material informa que o pg_restore já havia criado essas extensões, e que a nova execução foi idempotente.
+O relatório não contém o comando SQL exato utilizado para essa reexecução. Portanto, o registro confirma a operação e seu resultado declarado, mas não atribui a ela uma linha de comando que não foi preservada no arquivo.
+Essa ressalva é importante para a reprodução integral do procedimento: o nome das extensões e a ocorrência da reexecução estão documentados, mas o comando exato deverá ser recuperado de outro registro, se for necessário reproduzi-lo literalmente.
+11. Conferência das contagens: validação da restauração
+A restauração dos bancos foi conferida por meio de uma consulta que conta os registros de cinco tabelas principais.
+A instrução executada foi:
+SELECT 'pacientes'     AS tabela, COUNT(*) FROM pacientes
+UNION ALL SELECT 'agendamentos',   COUNT(*) FROM agendamentos
+UNION ALL SELECT 'atendimentos',   COUNT(*) FROM atendimentos
+UNION ALL SELECT 'colaboradores',  COUNT(*) FROM colaboradores
+UNION ALL SELECT 'agendaprimeiroatendimento', COUNT(*) FROM agendaprimeiroatendimento;
+O resultado obtido foi comparado com os valores esperados no IA_CONTEXT_ATUAL.txt.
+Tabela	Obtido	Esperado	Resultado
+pacientes	12.409	12.409	Coincidente
+agendamentos	161.275	161.275	Coincidente
+atendimentos	5.780	5.780	Coincidente
+colaboradores	1.595	1.595	Coincidente
+agendaprimeiroatendimento	16.601	16.601	Coincidente
+Todas as cinco contagens coincidiram exatamente com os valores de referência utilizados na validação.
+Essa foi uma das verificações mais importantes da recuperação. Uma instalação pode parecer concluída porque o servidor inicia e as tabelas existem; isso, entretanto, não demonstra que os dados foram integralmente restaurados. A comparação das contagens forneceu uma verificação objetiva da integridade quantitativa das principais estruturas.
+O relatório concluiu que a restauração estava íntegra em relação às contagens verificadas.
+É importante registrar o escopo dessa conclusão: a conferência confirmou igualdade nas cinco contagens listadas. Ela não equivale, isoladamente, a uma comparação linha a linha de todas as tabelas ou a uma verificação criptográfica dos dumps. Dentro do procedimento registrado, porém, foi a validação quantitativa usada para confirmar que o estado esperado havia sido recuperado.
+12. Preparação do ambiente virtual Python
+12.1. Criação e ativação do ambiente
+Com o banco restaurado, foi preparado o ambiente Python do backend.
+O procedimento executado foi:
+cd /home/battah/Documentos/cenps
+python3 -m venv venv
+source venv/bin/activate
+pip install --upgrade pip
+pip install fastapi uvicorn psycopg2-binary \
+            python-jose passlib bcrypt python-multipart
+O comando criou o ambiente virtual venv dentro da raiz do projeto. Em seguida, o ambiente foi ativado para que as instalações seguintes ficassem isoladas do Python global do sistema.
+O pip foi atualizado, e foram instaladas as dependências necessárias ao backend.
+12.2. Versões registradas
+O relatório de instalação registrou as seguintes versões:
+Pacote	Versão
+fastapi	0.143.0
+uvicorn	0.54.0
+psycopg2-binary	2.9.13
+python-jose	3.5.0
+passlib	1.7.4
+bcrypt	5.0.0
+python-multipart	0.0.32
+O Python utilizado foi a versão 3.11.2, fornecida pelo repositório Debian.
+A preparação foi suficiente para instalar o conjunto de bibliotecas listado, sem a necessidade de copiar o ambiente virtual do computador original. O ambiente virtual foi reconstruído localmente, a partir das dependências declaradas no procedimento.
+12.3. Observação sobre passlib e bcrypt
+O relatório registrou uma incompatibilidade conhecida entre passlib 1.7.4 e versões de bcrypt iguais ou superiores à série 4.1. O problema está relacionado ao fato de que o passlib tenta acessar bcrypt.__about__, atributo removido em versões recentes do pacote.
+No ambiente recuperado, o backend utiliza import bcrypt diretamente nas funções ativas, em vez de passar por passlib. Por isso, a combinação instalada não provocou erro durante a operação documentada.
+Foi registrada uma orientação para uma eventual falha futura: caso o backend apresente o erro
+AttributeError: module 'bcrypt' has no attribute '__about__'
+o relatório indica o downgrade para:
+bcrypt==4.3.0
+Essa observação foi mantida como contingência. Ela não significa que o downgrade tenha sido realizado durante a recuperação: a instalação concluída utilizou bcrypt 5.0.0, sem o erro indicado.
+13. Reconstrução das dependências do frontend
+O frontend possuía um diretório node_modules e um arquivo package-lock.json que haviam sido produzidos em outra máquina. Para instalar as dependências no novo ambiente, o relatório registra a remoção desses componentes locais e a execução de uma nova instalação.
+Os comandos utilizados foram:
+cd /home/battah/Documentos/cenps/frontend
+rm -rf node_modules package-lock.json
+npm install
+O rm -rf removeu o diretório de dependências existente e o arquivo de lockfile. Em seguida, npm install realizou uma nova resolução e instalação das dependências do frontend na máquina Debian.
+O resultado informado foi:
+80 pacotes instalados
+0 vulnerabilidades
+A remoção do package-lock.json teve um motivo específico no procedimento: o arquivo havia sido gerado em outra máquina, e decidiu-se refazer a resolução de dependências localmente.
+Essa decisão foi tomada durante a recuperação descrita no relatório. Para futuras reproduções, convém manter registrado que o ambiente foi instalado por uma nova resolução do npm, e não pela reprodução literal do lockfile original.
+14. Inicialização dos serviços
+Com os bancos restaurados e as dependências instaladas, o ambiente ficou estruturado em três serviços principais.
+Serviço	Porta	Forma de inicialização
+PostgreSQL 16	5432	systemctl start postgresql
+Backend FastAPI/Uvicorn	8000	uvicorn main:app --reload --port 8000
+Frontend Vite	5173	npm run dev
+O PostgreSQL é iniciado pelo serviço do sistema. O backend e o frontend são iniciados em terminais separados, cada um com seu diretório de trabalho e ambiente adequado.
+14.1. Terminal A — backend
+Depois de reiniciar a máquina virtual, a sequência documentada para iniciar o backend é:
+cd /home/battah/Documentos/cenps
+source venv/bin/activate
+uvicorn main:app --reload --port 8000
+O primeiro comando entra na raiz do projeto; o segundo ativa o ambiente virtual; e o terceiro inicia a aplicação FastAPI usando Uvicorn, na porta 8000.
+O parâmetro --reload permite que o servidor reinicie ao detectar alterações nos arquivos observados. Foi mantido porque corresponde ao modo de execução utilizado no desenvolvimento.
+14.2. Terminal B — frontend
+Em outro terminal:
+cd /home/battah/Documentos/cenps/frontend
+npm run dev
+Esse comando inicia o servidor de desenvolvimento do Vite para disponibilizar a interface frontend.
+14.3. Acesso pelo navegador
+Com os serviços iniciados, o endereço documentado para acessar a interface é:
+http://localhost:5173
+O relatório registra como condição de login a utilização da matrícula de um colaborador com os atributos:
+administrativo = true
+ativo = true
+A senha inicial registrada para esse acesso é 123456.
+Essa informação faz parte do procedimento de autenticação documentado para o ambiente recuperado e deverá ser tratada como configuração inicial, não como substituto das práticas de segurança que forem definidas para uma implantação definitiva.
+14.4. Serviço PostgreSQL depois de reiniciar a VM
+O comando documentado para iniciar o banco manualmente é:
+systemctl start postgresql
+O relatório também registra que o serviço postgresql.service foi habilitado no systemd. O comando de inicialização é mantido na tabela operacional para situações em que seja necessário iniciar o serviço manualmente.
+O material não apresenta uma sequência separada de diagnóstico para o caso de o serviço já estar ativo; por isso, o capítulo preserva somente os comandos de inicialização efetivamente registrados.
+15. Comparação entre o ambiente original e o Debian 12
+A recuperação produziu a seguinte comparação:
+Componente	Ambiente original	Ambiente recuperado
+Sistema operacional	Lubuntu	Debian 12 em VM
+PostgreSQL	Versão 16 em Docker	PostgreSQL 16.15 nativo
+Python	3.14 em ambiente virtual	3.11.2 em ambiente virtual
+Node.js	18 ou superior	20.20.2
+Banco legado_clips_20260921	Disponível	Restaurado
+Banco novo_db_cenps_20260921	Disponível	Restaurado
+Endpoints do backend	Aproximadamente 60	Todos registrados, conforme o relatório
+Rotas do frontend	Aproximadamente 30	Todas registradas, conforme o relatório
+As contagens dos principais bancos coincidiram com o contexto técnico utilizado para a validação. A diferença arquitetural mais visível foi a substituição do PostgreSQL em Docker por uma instalação nativa do PostgreSQL 16.15.
+O ambiente Debian utilizou Python 3.11.2 em vez de Python 3.14, e Node.js 20.20.2 em vez da versão 18 ou superior utilizada no ambiente original.
+O relatório classificou o ambiente como funcionalmente equivalente ao original, afirmando que as diferenças de versões de Python e Node.js não impactaram as funcionalidades do sistema.
+Essa conclusão representa o resultado registrado na recuperação. O objetivo do capítulo não é afirmar que toda instalação futura estará automaticamente livre de regressões, mas documentar que, nessa primeira reprodução, foi possível restaurar os bancos, instalar o backend e o frontend e obter um ambiente considerado funcionalmente equivalente.
+16. Problemas encontrados e soluções aplicadas
+A primeira instalação em outra máquina produziu um conjunto de lições concretas.
+16.1. A incompatibilidade do PostgreSQL foi o primeiro bloqueio estrutural
+A tentativa de Windows 7 foi abandonada porque não oferecia um caminho viável para restaurar diretamente os dumps PostgreSQL 16 com a versão PostgreSQL 13 disponível para aquele ambiente.
+O problema evidenciou que a versão da ferramenta de backup deve ser conhecida antes de escolher o sistema de destino. Não basta selecionar um ambiente que consiga executar PostgreSQL; é necessário garantir a compatibilidade com o formato produzido pela versão de origem.
+16.2. Erros 404 Not Found não indicaram defeito do proj

@@ -1,0 +1,601 @@
+sEditor } from '../../components/FamiliaresEditor';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+15:type Paciente = {
+39:type Estado = { codigo: string; descricao: string };
+40:type EstadoCivil = { id: number; descricao: string };
+42:type Form = {
+64:function paraForm(p: Paciente): Form {
+88:function formsIguais(a: Form, b: Form): boolean {
+92:export function PacienteEditar() {
+
+---
+
+### frontend/src/pages/Cadastros/Pacientes.tsx — 282 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { api, apiUrl } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import type { DataTableSortStatus } from 'mantine-datatable';
+import { formatarData } from '../../utils/formatters';
+import { contagemResultados } from '../../utils/contagem';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+16:type PacienteResumo = {
+24:type RespostaBusca = {
+31:export function Pacientes() {
+
+---
+
+### frontend/src/pages/Etiquetas/CartaoRetorno.tsx — 347 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { api } from '../../api/client';
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { CampoImpresso as Campo } from '../../components/Campo';
+import { ouTraco } from '../../utils/formatters';
+import { valorOuVazioHC } from '../../utils/relatorios';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+28:type BuscaPaciente = {
+34:type BuscaResposta = {
+39:type Etiqueta = {
+48:export function CartaoRetorno() {
+
+---
+
+### frontend/src/pages/Etiquetas/Prontuario.tsx — 413 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { api } from '../../api/client';
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { CampoImpresso as Campo } from '../../components/Campo';
+import { formatarDataEtiqueta, ouTraco } from '../../utils/formatters';
+import { valorOuVazioHC } from '../../utils/relatorios';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+29:type BuscaPaciente = {
+35:type BuscaResposta = {
+40:type EtiquetaProntuario = {
+57:export function Prontuario() {
+
+---
+
+### frontend/src/pages/Legado/BuscaGeral.tsx — 502 linhas
+
+Propósito:
+/**
+ * Busca Geral — painel Legado.
+ * Localiza qualquer pessoa registrada no banco (pacientes, PA
+ * convertidos e não convertidos, familiares) por nome, prontuário
+ * ou Pront. HC. Sem filtro de origem — busca cega.
+ * Regra crítica: PAs com virou_paciente=true e agendamento ainda
+
+Imports (não-Mantine):
+import { useNavigate } from 'react-router-dom';
+import type { DataTableSortStatus } from 'mantine-datatable';
+import { DevInfo } from '../../components/DevInfo';
+import {
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import { api } from '../../api/client';
+import { formatarData } from '../../utils/formatters';
+import { corStatusAtendimento } from '../../utils/coresDominio';
+import { contagemResultados } from '../../utils/contagem';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+32:type Item = {
+55:type Resposta = {
+65:function corOrigem(item: Item): string {
+77:function labelOrigem(item: Item): string {
+87:export function BuscaGeral() {
+
+---
+
+### frontend/src/pages/Legado/Diagnostico.tsx — 233 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { DevInfo } from '../../components/DevInfo';
+import { SecaoSemResponsavel } from './secoes/SecaoSemResponsavel';
+import { SecaoPAExcluidoSemProntuario } from './secoes/SecaoPAExcluidoSemProntuario';
+import { SecaoPAMantidoSemProntuario } from './secoes/SecaoPAMantidoSemProntuario';
+import { SecaoCadastroSemAtendimento } from './secoes/SecaoCadastroSemAtendimento';
+import { SecaoAgendamentoTemporario } from './secoes/SecaoAgendamentoTemporario';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+15:type ResumoResponse = {
+23:type CampoResumo = keyof ResumoResponse;
+25:type SecaoConfig = {
+32:const SECOES: SecaoConfig[] = [
+93:export function Diagnostico() {
+
+---
+
+### frontend/src/pages/Legado/secoes/SecaoAgendamentoTemporario.tsx — 172 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../../hooks/useApiQuery';
+import { DevInfo } from '../../../components/DevInfo';
+import { apiUrl } from '../../../api/client';
+import { formatarData, ouTraco } from '../../../utils/formatters';
+import { useDevMode } from '../../../contexts/DevModeContext';
+import { contagemResultados } from '../../../utils/contagem';
+import { iconeAlerta } from '../../../utils/alertas';
+
+Exports e tipos:
+14:type Item = {
+23:type Resposta = {
+31:export function SecaoAgendamentoTemporario() {
+
+---
+
+### frontend/src/pages/Legado/secoes/SecaoCadastroSemAtendimento.tsx — 237 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../../hooks/useApiQuery';
+import { DevInfo } from '../../../components/DevInfo';
+import { apiUrl } from '../../../api/client';
+import { formatarData, ouTraco } from '../../../utils/formatters';
+import { useDevMode } from '../../../contexts/DevModeContext';
+import { contagemResultados } from '../../../utils/contagem';
+import { iconeAlerta } from '../../../utils/alertas';
+
+Exports e tipos:
+14:type Item = {
+27:type Resposta = {
+35:export function SecaoCadastroSemAtendimento() {
+
+---
+
+### frontend/src/pages/Legado/secoes/SecaoPAExcluidoSemProntuario.tsx — 169 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../../hooks/useApiQuery';
+import { DevInfo } from '../../../components/DevInfo';
+import { apiUrl } from '../../../api/client';
+import { ouTraco } from '../../../utils/formatters';
+import { useDevMode } from '../../../contexts/DevModeContext';
+import { contagemResultados } from '../../../utils/contagem';
+import { iconeAlerta } from '../../../utils/alertas';
+
+Exports e tipos:
+14:type Item = {
+22:type Resposta = {
+30:export function SecaoPAExcluidoSemProntuario() {
+
+---
+
+### frontend/src/pages/Legado/secoes/SecaoPAMantidoSemProntuario.tsx — 253 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../../hooks/useApiQuery';
+import { DevInfo } from '../../../components/DevInfo';
+import { apiUrl } from '../../../api/client';
+import { formatarData, ouTraco } from '../../../utils/formatters';
+import { useDevMode } from '../../../contexts/DevModeContext';
+import { iconeAlerta } from '../../../utils/alertas';
+
+Exports e tipos:
+13:type Paciente = {
+19:type Item = {
+33:type Resposta = {
+42:export function SecaoPAMantidoSemProntuario() {
+
+---
+
+### frontend/src/pages/Legado/secoes/SecaoSemResponsavel.tsx — 258 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../../hooks/useApiQuery';
+import { DevInfo } from '../../../components/DevInfo';
+import { apiUrl } from '../../../api/client';
+import { formatarData, ouTraco } from '../../../utils/formatters';
+import { useDevMode } from '../../../contexts/DevModeContext';
+import { contagemResultados } from '../../../utils/contagem';
+import { iconeAlerta } from '../../../utils/alertas';
+
+Exports e tipos:
+14:type Paciente = {
+21:type Item = {
+35:type Resposta = {
+43:const ANOS = Array.from({ length: 20 }, (_, i) => 2007 + i);
+45:export function SecaoSemResponsavel() {
+
+---
+
+### frontend/src/pages/Login.tsx — 92 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth/AuthContext';
+import { iconeAlerta } from '../utils/alertas';
+
+Exports e tipos:
+11:export function Login() {
+
+---
+
+### frontend/src/pages/Relatorios/Acolhimentos.tsx — 1070 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import type { DataTableSortStatus } from 'mantine-datatable';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
+import { formatarNumeroBR, formatarPctBR, valorOuVazio, CartaoNumero, Secao } from '../../utils/relatorios';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+21:type StatusPorFaixaRow = {
+31:type DetalheSexoIdade = {
+38:type SupervisorInfo = {
+56:type AcolhidoResponsavel = {
+65:type AcolhidoSupervisor = {
+73:type PorDiaSemana = { dia: string; agendados: number; realizados: number };
+74:type PorHorario = { periodo: string; agendados: number; realizados: number };
+76:type PrimeiroAtendimento = {
+91:type Resposta = {
+120:const SIGLAS = ['AND', 'ALT', 'CAN', 'ENF', 'ENO'];
+122:const SIGLA_DESCRICAO: Record<string, string> = {
+130:const FAIXA_COR_BG: Record<string, string> = {
+
+---
+
+### frontend/src/pages/Relatorios/AgendaDia.tsx — 518 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { ouTraco, formatarDataComDiaSemanaParenteses } from '../../utils/formatters';
+import {
+import { contagemResultados } from '../../utils/contagem';
+import { iconeAlerta, verboExistir, pluralOcorrencia } from '../../utils/alertas';
+
+Exports e tipos:
+23:type Familiar = {
+29:function capitalizar(s: string | null | undefined): string {
+38:type Paciente = {
+47:type Responsavel = {
+52:type Atendimento = {
+65:type LegendaItem = {
+70:type Resposta = {
+81:function hojeISO(): string {
+99:export function RelatorioAgendaDia() {
+
+---
+
+### frontend/src/pages/Relatorios/AgendaPeriodo.tsx — 509 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { formatarData, formatarIntervaloComDias, ouTraco } from '../../utils/formatters';
+import {
+import { contagemResultados } from '../../utils/contagem';
+import { iconeAlerta, verboExistir, pluralOcorrencia } from '../../utils/alertas';
+
+Exports e tipos:
+22:type Familiar = {
+28:function capitalizar(s: string | null | undefined): string {
+37:type Paciente = {
+46:type Responsavel = {
+51:type Atendimento = {
+65:type LegendaItem = {
+70:type Resposta = {
+82:function hojeISO(): string {
+89:function primeiroDiaMesISO(): string {
+106:export function RelatorioAgendaPeriodo() {
+
+---
+
+### frontend/src/pages/Relatorios/AtendimentosPaciente.tsx — 558 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import type { DataTableSortStatus } from 'mantine-datatable';
+import { api } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import { FiltrosRelatorio, type FiltroTipo } from '../../components/FiltrosRelatorio';
+import { formatarData, ouTraco } from '../../utils/formatters';
+import {
+import { iconeAlerta, verboExistir, pluralAtendimento } from '../../utils/alertas';
+
+Exports e tipos:
+23:type PacienteBusca = {
+31:type ResponsavelAtendimento = {
+36:type Atendimento = {
+48:type Resposta = {
+72:export function RelatorioAtendimentosPaciente() {
+
+---
+
+### frontend/src/pages/Relatorios/AtendimentosResponsavel.tsx — 501 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { api } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { FiltrosRelatorio, type FiltroTipo } from '../../components/FiltrosRelatorio';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { formatarData, formatarIntervalo, ouTraco } from '../../utils/formatters';
+import {
+import { iconeAlerta, verboExistir, pluralOcorrencia } from '../../utils/alertas';
+
+Exports e tipos:
+23:type Supervisor = ItemComDatas & {
+28:type Resposta = {
+36:type Colaborador = { id: number; nome: string; ativo?: boolean };
+37:type RespostaResponsaveis = { total: number; dados: Colaborador[] };
+43:function hojeISO(): string {
+50:function primeiroDiaMesISO(): string {
+61:function agruparPorAgendamento(
+76:export function RelatorioAtendimentosResponsavel() {
+
+---
+
+### frontend/src/pages/Relatorios/AtendimentosSupervisor.tsx — 565 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { api } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { FiltrosRelatorio, type FiltroTipo } from '../../components/FiltrosRelatorio';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { formatarData, formatarIntervalo, ouTraco } from '../../utils/formatters';
+import {
+import { iconeAlerta, verboExistir, pluralOcorrencia } from '../../utils/alertas';
+
+Exports e tipos:
+19:type ResponsavelItem = ItemComDatas & {
+25:type Resposta = {
+33:type Colaborador = { id: number; nome: string; ativo?: boolean };
+34:type RespostaColaboradores = { total: number; dados: Colaborador[] };
+36:function hojeISO(): string {
+43:function primeiroDiaMesISO(): string {
+54:function agruparPorAgendamento(
+65:export function RelatorioAtendimentosSupervisor() {
+
+---
+
+### frontend/src/pages/Relatorios/DetalhamentoAtendimentos.tsx — 841 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
+import { formatarNumeroBR, valorOuVazio, valorOuVazioHC, CartaoNumero, Secao } from '../../utils/relatorios';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import type { DataTableSortStatus } from 'mantine-datatable';
+import {
+import { categoriaLabel } from '../../utils/categoria';
+import { iconeAlerta, verboExistir, pluralAtendimento } from '../../utils/alertas';
+
+Exports e tipos:
+27:function calcEfetividade(realizados: number, agendados: number): string {
+34:type Paciente = {
+48:type Responsavel = { nome: string; funcao: string | null; frequencia: string | null };
+49:type Supervisor = { nome: string; funcao: string | null };
+51:type Atendimento = {
+65:type Resposta = {
+89:type SupervisorItem = {
+96:type ParResponsavelSupervisor = {
+107:function CartoesAgrupamento({ dados }: { dados: Record<string, number> }) {
+126:export function RelatorioDetalhamentoAtendimentos() {
+
+---
+
+### frontend/src/pages/Relatorios/EstatisticasMensais.tsx — 904 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
+import { formatarNumeroBR, formatarPctBR, CartaoNumero, Secao } from '../../utils/relatorios';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+17:type Resposta = {
+78:type SupervisorStats = {
+109:function CartaoComMedia({
+144:function CartaoSemFreqInconsist({
+177:export function RelatorioEstatisticasMensais() {
+
+---
+
+### frontend/src/pages/Relatorios/PrimeirosAtendimentos.tsx — 821 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import type { DataTableSortStatus } from 'mantine-datatable';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
+import { formatarNumeroBR, formatarPctBR, valorOuVazio, CartaoNumero, Secao } from '../../utils/relatorios';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+23:type StatusPorFaixaRow = {
+33:type DetalheSexoIdade = {
+40:type SupervisorInfo = {
+58:type AcolhidoResponsavel = {
+67:type AcolhidoSupervisor = {
+75:type PorDiaSemana = { dia: string; agendados: number; realizados: number };
+76:type PorHorario = { periodo: string; agendados: number; realizados: number };
+78:type PrimeiroAtendimento = {
+93:type Resposta = {
+122:const SIGLAS = ['AND', 'ALT', 'CAN', 'ENF', 'ENO'];
+124:const SIGLA_DESCRICAO: Record<string, string> = {
+132:const FAIXA_COR_BG: Record<string, string> = {
+
+---
+
+### frontend/src/pages/Relatorios/SituacaoPacientes.tsx — 440 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useNavigate } from 'react-router-dom';
+import type { DataTableSortStatus } from 'mantine-datatable';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { api } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import { formatarData, ouTraco } from '../../utils/formatters';
+import { corStatusAtendimento } from '../../utils/coresDominio';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+22:type Paciente = {
+31:type RespostaSituacao = {
+36:type StatusContagem = {
+43:type RespostaStatus = {
+48:type StatusSimples = {
+54:type RespostaStatusSimples = {
+61:type PacienteComSituacao = Paciente & { situacao: string };
+63:export function RelatorioSituacaoPacientes() {
+
+---
+
+### frontend/src/theme.ts — 46 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+
+Exports e tipos:
+3:export const theme = createTheme({
+
+---
+
+### frontend/src/utils/alertas.ts — 50 linhas
+
+Propósito:
+/**
+ * Ícones semânticos para <Alert>. Padronização F6 (15/12/2026).
+ *   red    -> ⛔  (bloqueio/proibição)
+ *   yellow -> ⚠️  (aviso)
+ *   green  -> ✅  (sucesso/confirmação)
+ *   blue   -> ℹ️  (informação)
+
+Imports (não-Mantine):
+
+Exports e tipos:
+12:export function iconeAlerta(cor: string): string {
+29:export function verboExistir(n: number): string {
+38:export function pluralOcorrencia(n: number): string {
+47:export function pluralAtendimento(n: number): string {
+
+---
+
+### frontend/src/utils/categoria.ts — 47 linhas
+
+Propósito:
+/**
+ * Categoria consolidada de um agendamento.
+ * Fonte única de verdade para:
+ *   - cores 

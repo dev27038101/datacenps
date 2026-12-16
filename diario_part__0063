@@ -1,0 +1,278 @@
+confirmou que o toggle funcionava. O usuário solicitou, porém, duas correções:
+    1. O olho deveria aparecer quando a opção disponível fosse ativar a visão;
+    2. O ícone deveria ficar à direita do texto.
+A lógica inicial estava invertida. Foi corrigida para:
+    • Modo desligado → “Ativar Visão do Desenvolvedor” + olho;
+    • Modo ligado → “Desativar Visão do Desenvolvedor” + símbolo de proibido.
+O ícone foi movido de leftSection para rightSection.
+O patch produziu:
+OK - ícone invertido e movido para direita
+OK - Layout.tsx escrito
+OK - tsc
+O usuário confirmou: “Tudo OK”.
+51.14. Tela piloto e migração do Grupo 1
+51.14.1. Tela piloto
+A tela escolhida foi:
+frontend/src/pages/Relatorios/AgendaDia.tsx
+Ela já possuía endpoint e JSON bruto, permitindo validar a proposta sem criar um caso artificial.
+As alterações foram:
+    • Importar DevInfo;
+    • Remover o subtítulo que exibia diretamente o endpoint;
+    • Envolver o JsonViewer em <DevInfo endpoints={...}>.
+O comando npx tsc --noEmit foi aprovado.
+O usuário testou o mecanismo e confirmou:
+    • O toggle do menu funciona;
+    • O bloco fica oculto por padrão;
+    • O bloco aparece quando a Visão do Desenvolvedor é ativada;
+    • A opção persiste após recarregar o navegador;
+    • O bloco desaparece ao desativar;
+    • O conteúdo de endpoint e JSON aparece somente depois que uma consulta retorna dados.
+51.14.2. Rodada 2A — relatórios
+Foram migrados nove relatórios:
+    1. AgendaPeriodo.tsx;
+    2. EstatisticasMensais.tsx;
+    3. PrimeirosAtendimentos.tsx;
+    4. Acolhimentos.tsx;
+    5. AtendimentosPaciente.tsx;
+    6. AtendimentosResponsavel.tsx;
+    7. AtendimentosSupervisor.tsx;
+    8. DetalhamentoAtendimentos.tsx;
+    9. SituacaoPacientes.tsx.
+A tela piloto Relatorios/AgendaDia.tsx já havia sido migrada anteriormente.
+O patch utilizou âncoras específicas para cada arquivo, contemplando diferenças na forma de escrever o JsonViewer, inclusive componentes distribuídos em várias linhas.
+Resultado:
+OK - AgendaPeriodo.tsx
+OK - EstatisticasMensais.tsx
+OK - PrimeirosAtendimentos.tsx
+OK - Acolhimentos.tsx
+OK - AtendimentosPaciente.tsx
+OK - AtendimentosResponsavel.tsx
+OK - AtendimentosSupervisor.tsx
+OK - DetalhamentoAtendimentos.tsx
+OK - SituacaoPacientes.tsx
+OK - tsc
+O usuário confirmou que todas funcionaram. Também observou que o bloco só aparece depois que alguma consulta é realizada, comportamento considerado correto.
+Foi explicado que npx tsc --noEmit é a verificação de tipos do TypeScript, sem geração de arquivos. Sempre que apareceu OK - tsc, essa verificação foi aprovada.
+51.14.3. Rodada 2B — Agenda e Cadastros
+Foram migradas seis telas:
+Arquivo	Endpoint declarado
+Agenda/AgendaDia.tsx	/agenda/dia
+Agenda/HistoricoPaciente.tsx	/agenda/agendamento
+Agenda/Disponibilidade.tsx	/agenda/disponibilidade
+Cadastros/Pacientes.tsx	/cadastros/pacientes/busca
+Cadastros/Colaboradores.tsx	/cadastros/colaboradores/busca
+Cadastros/Atendimentos.tsx	/cadastros/atendimentos/busca
+Nos três cadastros, o subtítulo também continha a orientação “clique em uma linha para abrir a ficha”. Esse texto foi removido junto com a exibição do endpoint.
+O JSON continuou disponível dentro de DevInfo.
+Resultado:
+OK - AgendaDia.tsx
+OK - HistoricoPaciente.tsx
+OK - Disponibilidade.tsx
+OK - Pacientes.tsx
+OK - Colaboradores.tsx
+OK - Atendimentos.tsx
+OK - tsc
+O usuário confirmou que o Bloco 2 passou.
+A verificação posterior dos cabeçalhos esclareceu uma divergência da documentação anterior: HistoricoPaciente.tsx e Disponibilidade.tsx não possuem a indicação “ARQUIVO OBSOLETO — NÃO EDITAR” e continuam sendo telas ativas, embora tenham sido retiradas do menu principal. Portanto, as alterações feitas nesses dois arquivos foram mantidas.
+51.15. Migração do Grupo 2 — Etiquetas e detalhe de Colaborador
+Depois da confirmação dos dois blocos anteriores, foram migradas três telas adicionais.
+51.15.1. Cartão de Retorno
+Arquivo:
+frontend/src/pages/Etiquetas/CartaoRetorno.tsx
+Endpoints declarados:
+    • /cadastros/pacientes/busca;
+    • /etiquetas/cartao-retorno.
+O JSON existente foi preservado dentro de DevInfo.
+51.15.2. Prontuário
+Arquivo:
+frontend/src/pages/Etiquetas/Prontuario.tsx
+Endpoints declarados:
+    • /cadastros/pacientes/busca;
+    • /etiquetas/prontuario.
+O JSON existente também foi preservado.
+51.15.3. Detalhe de Colaborador
+Arquivo:
+frontend/src/pages/Cadastros/ColaboradorDetalhe.tsx
+Foram declarados os cinco endpoints consumidos:
+    • GET /cadastros/colaboradores/{id};
+    • DELETE /cadastros/colaboradores/{id};
+    • POST /cadastros/colaboradores/{id}/reatribuir;
+    • POST /auth/confirmar-senha;
+    • GET /cadastros/colaboradores/busca.
+O JSON bruto do colaborador foi mantido dentro do bloco.
+Resultado:
+OK - CartaoRetorno.tsx
+OK - Prontuario.tsx
+OK - ColaboradorDetalhe.tsx
+OK - tsc
+A compilação TypeScript foi aprovada. A transcrição não traz uma confirmação visual individual posterior desses três componentes, portanto essa validação não deve ser confundida com o resultado de compilação.
+51.16. Resultado consolidado da Visão do Desenvolvedor
+Ao final das migrações efetivamente registradas:
+Grupo	Situação
+Infraestrutura global (DevModeContext, DevInfo, main.tsx, Layout.tsx)	Implementada
+Tela piloto (Relatorios/AgendaDia.tsx)	Implementada e testada
+Grupo 1 — 9 relatórios adicionais	Implementado, compilado e confirmado visualmente
+Grupo 1 — 6 telas de Agenda/Cadastros	Implementado e compilado
+Grupo 2 — Cartão de Retorno, Prontuário e Detalhe de Colaborador	Implementado e compilado
+Grupo 2 — Reservas, Primeiro Atendimento e Novo Agendamento	Não migrados por obsolescência
+Grupo 1 — Ocupação	Não migrado por obsolescência
+Grupo 3 — 13 telas/seções restantes	Definições aprovadas, implementação ainda pendente
+Foram confirmadas 19 telas com DevInfo:
+    • 10 relatórios, incluindo a tela piloto;
+    • 6 telas de Agenda e Cadastros;
+    • 3 telas do grupo de Etiquetas/Detalhe.
+O restante do escopo foi delimitado em treze unidades:
+    • Duas páginas do Legado;
+    • Cinco seções do Diagnóstico;
+    • Dois detalhes de cadastro;
+    • Três formulários;
+    • Um hub de ocupação (GradeOcupacao).
+A regra de implantação ficou definida: páginas com rota própria devem possuir DevInfo; componentes embedded e modais não recebem um bloco próprio, pois são cobertos pela tela hospedeira. As cinco seções independentes do Diagnóstico são exceção e recebem seus próprios blocos. Formulários listam endpoints, mas não exibem JSON bruto.
+51.17. Pendências ao final da sessão
+51.17.1. Visão do Desenvolvedor
+Prioridade	Pendência	Estado
+1	Migrar Legado/Diagnostico.tsx e Legado/BuscaGeral.tsx	Pendente
+2	Migrar as cinco seções independentes do Diagnóstico	Pendente
+3	Migrar PacienteDetalhe.tsx e AtendimentoDetalhe.tsx	Pendente
+4	Adicionar DevInfo aos três formulários de edição/novo	Pendente
+5	Adicionar DevInfo ao Agenda/GradeOcupacao.tsx	Pendente
+6	Documentar definitivamente a Política 4.6	Em elaboração na continuação
+7	Regenerar o contexto após a política e as migrações restantes	Pendente
+8	Realizar backup de checkpoint após a conclusão	Pendente
+A decisão de documentar a política já estava aprovada pelo usuário, mas as treze unidades restantes ainda precisavam ser migradas e validadas.
+51.17.2. Demais itens do backlog
+Com o Item 8 encerrado e o Item 5 concluído, a ordem de continuidade ficou:
+Item	Descrição	Estado
+13	Limpeza estética e Visão do Desenvolvedor	Em execução
+12	Preparação para produção: HTTPS, SECRET_KEY em ambiente, Cache-Control, versão em /status e desativação do Swagger	Próxima frente após o 13
+N1	Investigar PA residual em agendamento regular (104 casos)	Pendente
+N2	Investigar AGECODIGO 140835 e 141698 no Firebird	Pendente
+10	E9 — histórico/auditoria	Adiado
+11	RBAC — controle de acesso por função	Adiado
+14	Menu lateral para menu superior	Adiado
+15	Padronização visual global A2	Adiado
+51.18. Conclusão
+O dia 13/11/2026 encerrou duas frentes importantes.
+A primeira foi a conclusão do Item 5, com uma investigação que demonstrou que a tabela ATENDIMENTO do PostgreSQL preserva o comportamento histórico do Firebird, inclusive as oito duplicidades antigas, o padrão de preenchimento de responsável e supervisor e as ocorrências sem vínculo em atendimento_agenda. Também foi identificado que peso e altura são campos sem uso operacional conhecido e que a criação de registros ocorre por apenas dois fluxos: conversão PA→paciente e resgate no novo agendamento.
+A segunda foi o início efetivo de uma infraestrutura global de Visão do Desenvolvedor. Em vez de apagar permanentemente informações de endpoint e JSON, optou-se por mantê-las disponíveis sob demanda, escondidas da interface comum e acessíveis pelo menu do usuário.
+A infraestrutura foi criada, o toggle testado, o padrão visual validado e dezenove telas receberam o componente DevInfo. Também foram estabelecidas regras para múltiplos endpoints, formulários, telas de detalhe, componentes embedded e seções independentes do Diagnóstico.
+A próxima etapa não seria simplesmente continuar removendo subtítulos. Passou a ser concluir a migração de todas as telas independentes que consomem API, formalizar a Política 4.6, regenerar o contexto e proteger o estado em backup.
+Ao final do trabalho documentado em 13/11, o Item 5 estava encerrado, o Item 8 permanecia encerrado e o Item 13 encontrava-se parcialmente implementado, com arquitetura e critérios definidos.
+
+Capítulo 52 — Saneamento do frontend, conclusão da padronização visual e regularização da compilação TypeScript
+Data: 16/11/2026
+52.1. Retomada dos trabalhos e definição do escopo
+Os trabalhos de 16/11/2026 deram continuidade à etapa de organização e padronização do frontend, com três objetivos práticos: concluir a migração dos Breadcrumbs nas telas de Etiquetas, retirar componentes e arquivos que já não faziam parte do sistema ativo e corrigir problemas acumulados de tipagem e compatibilidade com a versão atual do Mantine.
+A etapa também permitiu identificar um problema importante no procedimento de validação do projeto: o comando npx tsc --noEmit, utilizado anteriormente, não estava verificando efetivamente os arquivos da aplicação. A compilação correta passou a ser executada com:
+npx tsc -p tsconfig.app.json --noEmit
+A aplicação desse comando revelou erros que permaneciam ocultos nas verificações anteriores. O diagnóstico inicial apresentou 132 ocorrências na saída do compilador, abrangendo principalmente imports e declarações sem utilização, incompatibilidades com Mantine 9 e problemas de tipagem.
+As atividades foram conduzidas por meio de alterações localizadas, preservando cópias de segurança dos arquivos modificados e verificando as âncoras antes da aplicação dos patches.
+52.2. Conclusão da migração dos Breadcrumbs nas telas de Etiquetas
+A primeira frente funcional foi a conclusão da padronização visual das duas telas do módulo de Etiquetas:
+    • frontend/src/pages/Etiquetas/CartaoRetorno.tsx
+    • frontend/src/pages/Etiquetas/Prontuario.tsx
+O diagnóstico inicial identificou que essas telas possuíam uma estrutura diferente daquela encontrada nos relatórios anteriormente migrados. Ambas utilizavam diretamente <Title order={2}>, não possuíam os campos data_inicio e data_fim e, portanto, não deveriam receber o mesmo Breadcrumb baseado em intervalos de datas.
+Também foi confirmado que as duas telas já possuíam:
+    • O componente <DevInfo>;
+    • O padrão de formulário com <form onSubmit>;
+    • A função limpar();
+    • Os estados necessários para controlar a seleção e a apresentação dos dados do paciente.
+Consequentemente, não foi necessário modificar o funcionamento dos formulários, a busca de pacientes ou a apresentação das etiquetas. A alteração ficou restrita ao título principal.
+52.2.1. Cartão de Retorno
+O título antigo:
+<Title order={2}>
+  Etiqueta — Cartão Retorno
+</Title>
+foi substituído por um Breadcrumb condicional.
+Quando nenhum paciente está selecionado, a tela apresenta somente:
+Cartão de Retorno
+Quando há um paciente selecionado, apresenta:
+Cartão de Retorno › Nome do Paciente (Prontuário)
+O primeiro nível possui a ação onClick: limpar, permitindo retornar à tela inicial e limpar os filtros, a seleção do paciente e os dados apresentados. O segundo nível é apenas informativo.
+O título antigo foi retirado sem modificar o conteúdo interno da etiqueta nem a instrução de busca por nome ou prontuário.
+52.2.2. Prontuário
+Foi aplicado o mesmo padrão em:
+frontend/src/pages/Etiquetas/Prontuario.tsx
+O título antigo foi substituído por:
+Prontuário
+Quando há paciente selecionado, o Breadcrumb passa a apresentar:
+Prontuário › Nome do Paciente (Prontuário)
+O primeiro nível também executa limpar(), retornando a tela ao estado inicial.
+A alteração preservou os campos e as informações já exibidos no prontuário, incluindo nome, prontuário, HC, sexo, nascimento, telefone, profissão e município.
+52.2.3. Resultado da migração
+As duas telas passaram a utilizar o componente Breadcrumb, respeitando a natureza específica de cada uma. Diferentemente dos relatórios, não foi utilizada a função formatarIntervaloComDias, pois as etiquetas não trabalham com períodos de consulta.
+O usuário confirmou que o resultado visual estava aparentemente correto. A compilação posterior do projeto também confirmou a compatibilidade dessas alterações com o restante do frontend.
+Com essa etapa, foi encerrado o conjunto de 12 telas ativas abrangidas pela padronização de Breadcrumbs: dez telas de Relatórios e duas telas de Etiquetas.
+As telas Histórico do Paciente e Disponibilidade, assim como as telas e seções do módulo Legado, permaneceram fora desse conjunto de conclusão.
+52.3. Exclusão de telas obsoletas e limpeza das rotas
+Outra atividade importante foi a retirada de quatro arquivos que já possuíam identificação explícita de obsolescência em seus cabeçalhos.
+Foram excluídos:
+    • frontend/src/pages/Agenda/Reservas.tsx
+    • frontend/src/pages/Agenda/PrimeiroAtendimento.tsx
+    • frontend/src/pages/Agenda/NovoAgendamento.tsx
+    • frontend/src/pages/Relatorios/Ocupacao.tsx
+Antes da exclusão, foi realizada a verificação das referências existentes no frontend. Não foram identificados arquivos ativos que dependessem desses componentes, permitindo a retirada sem comprometer as funcionalidades mantidas.
+Em seguida, foram removidos de App.tsx:
+    • Quatro imports correspondentes aos arquivos excluídos;
+    • Quatro definições de rotas que apontavam para essas telas.
+O Layout.tsx também foi conferido. Não foi necessária alteração adicional, pois o arquivo já não apresentava referências às páginas removidas. A opção de Agendamento mantida no menu direcionava para a tela ativa /agenda/grade-ocupacao.
+A exclusão antecipou uma limpeza que estava prevista para 20/11/2026. Ao final, os quatro arquivos foram confirmados como inexistentes no diretório do frontend.
+52.4. Organização de arquivos e remoção de código sem utilização
+Foi realizada uma limpeza adicional da estrutura do projeto, contemplando arquivos vazios, imports sem utilização, cópias de segurança mantidas fora de sua localização apropriada e scripts antigos.
+52.4.1. Imports e componentes sem utilização
+Foram removidas sete importações sem utilização associadas ao componente TituloComData.
+A revisão mais ampla do frontend também identificou imports de componentes do Mantine que haviam permanecido depois de alterações anteriores nas interfaces. Foram removidas referências não utilizadas a:
+    • Title, em 17 arquivos;
+    • TextInput, em dez arquivos;
+    • Card e SimpleGrid, em três arquivos.
+A limpeza foi acompanhada pela compilação do TypeScript, permitindo identificar se a retirada de cada referência provocava algum problema de dependência ou tipagem.
+Após a retirada das referências, o arquivo frontend/src/components/TituloComData.tsx ficou sem consumidores identificados no código ativo. O próprio arquivo, entretanto, permaneceu no diretório src/, sem exclusão ou movimentação nessa etapa. Sua destinação ficou pendente de decisão.
+52.4.2. Exclusão de arquivos vazios
+Foram removidos cinco arquivos vazios, depois de verificada a ausência de referências:
+    • ErrorDisplay.tsx
+    • FiltroForm.tsx
+    • LoadingSpinner.tsx
+    • useApi.ts
+    • types/api.ts
+A exclusão eliminou estruturas residuais que já não continham implementação ou participação efetiva no funcionamento do sistema.
+52.4.3. Reorganização de cópias e scripts antigos
+A pasta:
+frontend/src/pages/Relatorios/.bkp_20261016_143624/
+foi retirada do diretório de código ativo e movida para:
+bkp/Relatorios_bkp_20261016_143624/
+A movimentação preservou os arquivos históricos, mas deixou de mantê-los misturados à estrutura de componentes utilizada pela aplicação.
+Também foram movidos 12 scripts Python antigos para:
+bkp/scripts/
+A mudança foi acompanhada de um ajuste no script bkp_projeto_cenps.sh, para que o procedimento de backup contemplasse a nova organização dos scripts.
+Não houve exclusão desses 12 scripts: eles foram preservados no diretório de cópias e histórico do projeto.
+52.5. Correções de compatibilidade com Mantine 9
+A compilação efetiva também revelou incompatibilidades decorrentes de alterações na API do Mantine.
+Duas correções tiveram impacto direto no comportamento visual do sistema.
+52.5.1. Substituição de gutter por gap
+Foram identificadas 13 ocorrências de:
+gutter="md"
+A propriedade foi substituída por:
+gap="md"
+A alteração acompanhou a mudança da API do Mantine 9 e corrigiu situações em que os espaçamentos esperados entre elementos de grade não estavam sendo aplicados.
+O efeito visual era perceptível em grids que apareciam sem o espaçamento anteriormente definido.
+52.5.2. Correção do comportamento de visibilityToggle
+Foram identificadas 15 ocorrências de:
+visibilityToggle={false}
+A propriedade booleana foi substituída pelo controle equivalente através de estilos:
+styles={{ visibilityToggle: { display: 'none' } }}
+A alteração foi necessária porque a propriedade anterior não era mais compatível com a versão utilizada do Mantine.
+Além da correção de compatibilidade, o ajuste restabeleceu o comportamento visual previsto para os campos de senha. O ícone de visualização, que deveria permanecer oculto conforme a regra já estabelecida no projeto, estava aparecendo na interface.
+As duas correções resolveram problemas concretos de apresentação: a exibição indevida do ícone de senha e a ausência de espaçamento entre elementos de determinados grids.
+52.6. Diagnóstico efetivo do TypeScript e correção dos erros acumulados
+A etapa mais extensa do dia foi a identificação e a correção dos problemas que estavam impedindo uma compilação efetiva do frontend.
+52.6.1. Identificação da falha no procedimento de verificação
+Foi constatado que o comando anteriormente utilizado:
+npx tsc --noEmit
+não realizava a verificação esperada quando executado a partir da configuração raiz do projeto.
+O tsconfig.json principal possuía files: [] e referências a outros projetos, de modo que aquela execução não compilava efetivamente os arquivos da aplicação.
+O comando adotado para a validação passou a ser:
+npx tsc -p tsconfig.app.json --noEmit
+A primeira execução correta revelou 132 ocorrências na saída do compilador, que passaram a orientar o trabalho de saneamento.
+Essa descoberta explica por que verificações anteriores indicavam sucesso mesmo com problemas de tipagem e imports sem utilização ainda presentes no frontend.
+52.6.2. Correção dos imports e declarações sem utilização
+Grande parte dos problemas encontrados estava relacionada a elementos que haviam deixado de participar da

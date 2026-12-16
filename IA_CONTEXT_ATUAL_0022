@@ -1,0 +1,562 @@
+_responsaveis.tipo_frequencia_id = 1 (COMP)
+#   - atendimento_agenda.tipo_frequencia_id = 1 (COMP)
+#   - agendaprimeiroatendimento.frequencia_id = 1 (COMP)
+#
+# Bloqueios:
+#   - Exige senha do usuario logado
+#   - Bloqueia se algum participante ja foi convertido em paciente
+#     (virou_paciente=true), pois a conversao e irreversivel pela tela
+#   - Bloqueia se houver outro agendamento ativo no mesmo slot
+#     (data+horario+sala) - mesma regra da Nota 1
+#
+# Decisao de 29/10/2026.
+# ============================================================
+
+class LimparFrequenciaPayload(BaseModel):
+    agendamento_id: int
+    senha: str
+
+
+@app.post("/agenda/frequencia/limpar", tags=["Agenda"])
+def limpar_frequencia(
+    dados: LimparFrequenciaPayload,
+    current_user: dict = Depends(get_current_user),
+):
+    conn = None
+    try:
+        # 1. Senha obrigatoria
+        if not dados.senha:
+            raise HTTPException(status_code=400, detail="Informe sua senha para confirmar.")
+
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # 2. Confirma senha
+        cur.execute("SELECT senha_hash FROM colaboradores WHERE id = %s", (current_user["id"],))
+        u = cur.fetchone()
+        if not u or not u["senha_hash"] or not verify_password(dados.senha, u["senha_hash"]):
+            raise HTTPException(status_code=400, detail="Senha incorreta.")
+
+        # 3. Agendamento existe + dados do slot
+        cur.execute("""
+            SELECT id, data, horario_id, sala_id, status, desmarcou
+            FROM agendamentos WHERE id = %s
+        """, (dados.agendamento_id,))
+        ag = cur.fetchone()
+        if not ag:
+            raise HTTPException(status_code=404, detail="Agendamento nao encontrado.")
+        if ag["status"] == 'A':
+            raise HTTPException(status_code=400, detail="Este atendimento ja esta com status 'Nao' (frequencia nao registrada).")
+        if ag["status"] == 'C':
+            raise HTTPException(status_code=400, detail="Atendimento cancelado. Nao e possivel limpar frequencia.")
+
+        # 4. Bloqueio: outro agendamento ativo no mesmo slot
+        # (Nota: a guarda de conversao foi REMOVIDA em 11/11/2026.
+        #  Limpar frequencia nao desfaz a conversao — apenas reseta os
+        #  campos de frequencia. Paciente, atendimento e vinculos
+        #  permanecem intactos. Ver decisao na documentacao.)
+        cur.execute("""
+            SELECT COUNT(*) AS qtd
+            FROM vw_agendamento_ocupado a
+            WHERE a.data = %s
+              AND a.horario_id = %s
+              AND a.sala_id = %s
+              AND a.id != %s
+        """, (ag["data"], ag["horario_id"], ag["sala_id"], dados.agendamento_id))
+        conflitos = cur.fetchone()["qtd"]
+        if conflitos > 0:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Nao e possivel limpar: existe outro atendimento ativo "
+                    "na mesma sala neste horario."
+                ),
+            )
+
+        # 5. Bloqueio: vinculo corrompido do responsavel (6.17 — 50 casos)
+        # Responsavel registrado em agendamentos.responsavel_id, mas sem linha
+        # correspondente em agenda_responsaveis. Limpar nao resolve: os UPDATEs
+        # abaixo atingiriam 0 linhas em agenda_responsaveis, e o "salvar" posterior
+        # tambem falharia (UPDATE nao encontra a linha). A unica forma de correcao
+        # e excluir este registro e cria-lo novamente.
+        cur.execute("""
+            SELECT COUNT(*) AS qtd
+            FROM agendamentos a
+            WHERE a.id = %s
+              AND a.responsavel_id IS NOT NULL
+              AND a.responsavel_id <> 0
+              AND NOT EXISTS (
+                  SELECT 1 FROM agenda_responsaveis ar
+                  WHERE ar.agendamento_id = a.id
+                    AND ar.responsavel_id = a.responsavel_id
+              )
+        """, (dados.agendamento_id,))
+        if cur.fetchone()["qtd"] > 0:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Nao e possivel limpar a frequencia: este atendimento tem "
+                    "vinculo corrompido com o responsavel desde o banco de dados "
+                    "original. A unica forma de correcao e excluir o registro e "
+                    "cria-lo novamente."
+                ),
+            )
+
+        # 6. Executa os 4 UPDATEs em transacao unica
+        cur.execute("""
+            UPDATE agendamentos
+            SET status = 'A', desmarcou = false
+            WHERE id = %s
+        """, (dados.agendamento_id,))
+
+        cur.execute("""
+            UPDATE agenda_responsaveis
+            SET tipo_frequencia_id = 1
+            WHERE agendamento_id = %s
+        """, (dados.agendamento_id,))
+
+        cur.execute("""
+            UPDATE atendimento_agenda
+            SET tipo_frequencia_id = 1
+            WHERE agendamento_id = %s
+        """, (dados.agendamento_id,))
+
+        cur.execute("""
+            UPDATE agendaprimeiroatendimento
+            SET frequencia_id = 1
+            WHERE agendamento_id = %s
+        """, (dados.agendamento_id,))
+
+        conn.commit()
+        cur.close()
+
+        return {
+            "limpo": True,
+            "agendamento_id": dados.agendamento_id,
+        }
+
+    except HTTPException:
+        if conn: conn.rollback()
+        raise
+    except Exception as e:
+        if conn: conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+    finally:
+        if conn:
+            try: conn.close()
+            except Exception: pass
+
+
+# ============================================================
+# 3.2. CONVERTER ACOLHIMENTO EM PACIENTE (POST)
+# Converte um acolhimento (agendaprimeiroatendimento) em paciente
+# formal. Grava em 3 tabelas + atualiza 2.
+#
+# Regras:
+#   - Prontuário OBRIGATÓRIO e ÚNICO em pacientes
+#   - Data de nascimento OBRIGATÓRIA
+#   - Prontuário HC opcional
+#   - Só pode converter se pa.virou_paciente = false
+#   - Atualiza agenda.tipo_atendimento para 'F'
+#   - Herda a frequência atual do acolhimento para o atendimento_agenda
+# ============================================================
+
+class ConverterPacientePayload(BaseModel):
+    agendamento_id: int
+    nome_paciente: str          # nome original em agendaprimeiroatendimento
+    prontuario: int             # novo prontuário
+    prontuario_hc: Optional[int] = None
+    data_nascimento: date
+
+
+@app.post("/agenda/converter-paciente", tags=["Agenda"])
+def converter_paciente(
+    dados: ConverterPacientePayload,
+    current_user: dict = Depends(get_current_user)
+):
+    conn = None
+    try:
+        # 1. Validações básicas
+        nome_limpo = (dados.nome_paciente or '').strip()
+        if not nome_limpo:
+            raise HTTPException(status_code=400, detail="Nome do paciente é obrigatório.")
+        if dados.prontuario <= 0:
+            raise HTTPException(status_code=400, detail="Prontuário deve ser um inteiro maior que 0.")
+        if dados.prontuario_hc is not None and dados.prontuario_hc <= 0:
+            raise HTTPException(status_code=400, detail="Prontuário HC deve ser um inteiro maior que 0.")
+
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # 2. Agendamento existe?
+        cur.execute("SELECT id FROM agendamentos WHERE id = %s", (dados.agendamento_id,))
+        if not cur.fetchone():
+            raise HTTPException(status_code=404, detail="Agendamento não encontrado.")
+
+        # 3. Acolhimento existe e ainda não foi convertido?
+        cur.execute("""
+            SELECT frequencia_id, virou_paciente
+            FROM agendaprimeiroatendimento
+            WHERE agendamento_id = %s AND nome_paciente = %s
+        """, (dados.agendamento_id, nome_limpo))
+        pa = cur.fetchone()
+        if not pa:
+            raise HTTPException(status_code=404, detail="Acolhimento não encontrado para este agendamento.")
+        if pa["virou_paciente"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Este acolhimento já foi convertido em paciente."
+            )
+
+        # 4. Prontuário único (validação prévia)
+        cur.execute("SELECT id, nome FROM pacientes WHERE prontuario = %s LIMIT 1", (dados.prontuario,))
+        conflito = cur.fetchone()
+        if conflito:
+            raise HTTPException(
+                status_code=400,
+                detail=f"O prontuário {dados.prontuario} já está em uso pelo paciente {conflito['nome']}."
+            )
+
+        # 5. INSERT em pacientes
+        cur.execute("""
+            INSERT INTO pacientes (nome, prontuario, prontuario_hc, data_nascimento)
+            VALUES (%s, %s, %s, %s)
+            RETURNING id
+        """, (nome_limpo, dados.prontuario, dados.prontuario_hc, dados.data_nascimento))
+        novo_paciente_id = cur.fetchone()["id"]
+
+        # 6. INSERT em atendimentos
+        cur.execute("""
+            INSERT INTO atendimentos (paciente_id, status_id, data_inicio)
+            VALUES (%s, 1, CURRENT_DATE)
+            RETURNING id
+        """, (novo_paciente_id,))
+        novo_atendimento_id = cur.fetchone()["id"]
+
+        # 7. INSERT em atendimento_agenda (herda a frequência atual do pa)
+        cur.execute("""
+            INSERT INTO atendimento_agenda (atendimento_id, agendamento_id, tipo_frequencia_id)
+            VALUES (%s, %s, %s)
+        """, (novo_atendimento_id, dados.agendamento_id, pa["frequencia_id"]))
+
+        # 8. UPDATE em agendaprimeiroatendimento
+        cur.execute("""
+            UPDATE agendaprimeiroatendimento
+            SET virou_paciente = true,
+                prontuario_hc = %s
+            WHERE agendamento_id = %s AND nome_paciente = %s
+        """, (dados.prontuario_hc, dados.agendamento_id, nome_limpo))
+
+        # 9. UPDATE em agendamentos — muda tipo_atendimento para 'F'
+        cur.execute("""
+            UPDATE agendamentos
+            SET tipo_atendimento = 'F'
+            WHERE id = %s
+        """, (dados.agendamento_id,))
+
+        conn.commit()
+        cur.close()
+
+        return {
+            "convertido": True,
+            "paciente_id": novo_paciente_id,
+            "atendimento_id": novo_atendimento_id,
+            "agendamento_id": dados.agendamento_id,
+            "prontuario": dados.prontuario,
+            "nome_paciente": nome_limpo,
+        }
+
+    except HTTPException:
+        if conn: conn.rollback()
+        raise
+    except Exception as e:
+        if conn: conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+    finally:
+        if conn:
+            try: conn.close()
+            except Exception: pass
+
+
+# ============================================================
+# 4. RESERVAS DE SALAS (leitura)
+# Retorna todas as reservas de sala para uma data específica.
+# Campos: data, nome (texto da reserva), sala, horário
+# ------------------------------------------------------------
+@app.get("/agenda/reservas", tags=["Agenda"])
+def listar_reservas_salas(
+    current_user: dict = Depends(get_current_user),
+    data_consulta: date = Query(..., description="Data no formato AAAA-MM-DD")
+):
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        query = """
+            SELECT 
+                a.id AS agendamento_id,
+                a.data,
+                ae.nome AS nome_reserva,
+                s.numero AS sala,
+                s.id AS sala_id,
+                h.hora_inicio AS horario,
+                h.id AS horario_id
+            FROM vw_agendamento_ocupado a
+            INNER JOIN horarios h ON a.horario_id = h.id
+            INNER JOIN salas s ON a.sala_id = s.id
+            INNER JOIN agenda_externa ae ON a.id = ae.agendamento_id
+            WHERE a.data = %s
+              AND a.tipo_sessao = 'Reserva'
+            ORDER BY s.numero, h.hora_inicio
+        """
+        cur.execute(query, (data_consulta,))
+        reservas = cur.fetchall()
+
+        cur.close()
+        conn.close()
+
+        return {
+            "data": data_consulta.isoformat(),
+            "total": len(reservas),
+            "reservas": reservas
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+
+# ============================================================
+# 4.1. CRIAR RESERVAS EM LOTE (POST)
+# Recebe uma data + lista de células (sala, horário, texto).
+# Recusa se qualquer célula já estiver ocupada.
+# Insere tudo em uma transação (tudo ou nada).
+#
+# Padrão do INSERT replica o legado:
+#   tipo_sessao = 'Reserva'
+#   tipo_atendimento = 'R'
+#   supervisor_id = 18 (marcador do novo sistema)
+#   status = 'A', desmarcou = false, aguardar_retorno = 'Não'
+# ============================================================
+
+class ReservaCelula(BaseModel):
+    sala_id: int
+    horario_id: int
+    nome: str
+
+
+class ReservaCriarPayload(BaseModel):
+    datas: List[date]
+    celulas: List[ReservaCelula]
+
+
+class ReservaVerificarPayload(BaseModel):
+    datas: List[date]
+    celulas: List[ReservaCelula]
+
+
+def _validar_reserva_payload(dados):
+    if not dados.datas:
+        raise HTTPException(status_code=400, detail="Nenhuma data informada.")
+    if not dados.celulas:
+        raise HTTPException(status_code=400, detail="Nenhuma célula informada.")
+    for c in dados.celulas:
+        if not (c.nome or '').strip():
+            raise HTTPException(status_code=400, detail="O texto da reserva é obrigatório.")
+        if len(c.nome.strip()) > 100:
+            raise HTTPException(status_code=400, detail="O texto da reserva excede 100 caracteres.")
+
+
+def _coletar_conflitos(cur, datas, celulas):
+    """Retorna lista de conflitos encontrados em qualquer (data, célula)."""
+    conflitos = []
+    for data_ref in datas:
+        for c in celulas:
+            cur.execute("""
+                SELECT s.numero AS sala, h.hora_inicio, a.tipo_sessao
+                FROM vw_agendamento_ocupado a
+                INNER JOIN salas s ON s.id = a.sala_id
+                INNER JOIN horarios h ON h.id = a.horario_id
+                WHERE a.data = %s
+                  AND a.sala_id = %s
+                  AND a.horario_id = %s
+                LIMIT 1
+            """, (data_ref, c.sala_id, c.horario_id))
+            row = cur.fetchone()
+            if row:
+                conflitos.append({
+                    "data": data_ref.isoformat(),
+                    "sala": row["sala"],
+                    "horario": row["hora_inicio"].strftime("%H:%M"),
+                    "tipo_sessao": row["tipo_sessao"],
+                })
+    return conflitos
+
+
+@app.post("/agenda/reservas/verificar", tags=["Agenda"])
+def verificar_reservas(
+    dados: ReservaVerificarPayload,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Verifica disponibilidade de várias datas + várias células,
+    sem criar nada. Retorna quais datas estão livres e quais têm
+    conflito (com detalhes).
+    """
+    try:
+        _validar_reserva_payload(dados)
+
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # Valida existência de salas e horários
+        for c in dados.celulas:
+            cur.execute("SELECT 1 FROM salas WHERE id = %s", (c.sala_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=400, detail=f"Sala inválida: {c.sala_id}")
+            cur.execute("SELECT 1 FROM horarios WHERE id = %s", (c.horario_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=400, detail=f"Horário inválido: {c.horario_id}")
+
+        por_data = []
+        todas_livres = True
+        for data_ref in dados.datas:
+            conflitos_data = []
+            for c in dados.celulas:
+                cur.execute("""
+                    SELECT s.numero AS sala, h.hora_inicio, a.tipo_sessao
+                    FROM vw_agendamento_ocupado a
+                    INNER JOIN salas s ON s.id = a.sala_id
+                    INNER JOIN horarios h ON h.id = a.horario_id
+                    WHERE a.data = %s
+                      AND a.sala_id = %s
+                      AND a.horario_id = %s
+                    LIMIT 1
+                """, (data_ref, c.sala_id, c.horario_id))
+                row = cur.fetchone()
+                if row:
+                    conflitos_data.append({
+                        "sala": row["sala"],
+                        "horario": row["hora_inicio"].strftime("%H:%M"),
+                        "tipo_sessao": row["tipo_sessao"],
+                    })
+
+            if conflitos_data:
+                todas_livres = False
+
+            por_data.append({
+                "data": data_ref.isoformat(),
+                "livre": len(conflitos_data) == 0,
+                "conflitos": conflitos_data,
+            })
+
+        cur.close()
+        conn.close()
+
+        return {"todas_livres": todas_livres, "por_data": por_data}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+
+@app.post("/agenda/reservas", tags=["Agenda"])
+def criar_reservas(
+    dados: ReservaCriarPayload,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Cria reservas em lote para MÚLTIPLAS DATAS.
+    Verifica conflito em todas as (data, célula) antes de gravar.
+    Se houver qualquer conflito, recusa tudo (transação única).
+    """
+    conn = None
+    try:
+        _validar_reserva_payload(dados)
+
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # Valida existência de salas e horários
+        for c in dados.celulas:
+            cur.execute("SELECT 1 FROM salas WHERE id = %s", (c.sala_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=400, detail=f"Sala inválida: {c.sala_id}")
+            cur.execute("SELECT 1 FROM horarios WHERE id = %s", (c.horario_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=400, detail=f"Horário inválido: {c.horario_id}")
+
+        # Verifica conflitos em todas as datas
+        conflitos = _coletar_conflitos(cur, dados.datas, dados.celulas)
+        if conflitos:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Sala já ocupada para os parâmetros selecionados. "
+                    f"{len(conflitos)} conflito(s) encontrado(s)."
+                )
+            )
+
+        # Insere tudo
+        ids_criados = []
+        for data_ref in dados.datas:
+            for c in dados.celulas:
+                cur.execute("""
+                    INSERT INTO agendamentos (
+                        data, horario_id, sala_id,
+                        atendimento_id, responsavel_id, supervisor_id, supervisor_2_id,
+                        status, tipo_sessao, tipo_atendimento,
+                        aguardar_retorno, desmarcou
+                    ) VALUES (
+                        %s, %s, %s,
+                        NULL, NULL, %s, NULL,
+                        'A', 'Reserva', 'R',
+                        'Não', false
+                    )
+                    RETURNING id
+                """, (data_ref, c.horario_id, c.sala_id, RESERVA_SUPERVISOR_ID))
+                novo_id = cur.fetchone()["id"]
+
+                cur.execute("""
+                    INSERT INTO agenda_externa (agendamento_id, nome)
+                    VALUES (%s, %s)
+                """, (novo_id, c.nome.strip()))
+
+                ids_criados.append(novo_id)
+
+        conn.commit()
+        cur.close()
+
+        return {
+            "criados": len(ids_criados),
+            "ids": ids_criados,
+            "total_datas": len(dados.datas),
+            "total_celulas": len(dados.celulas),
+        }
+
+    except HTTPException:
+        if conn: conn.rollback()
+        raise
+    except Exception as e:
+        if conn: conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+    finally:
+        if conn:
+            try: conn.close()
+            except Exception: pass
+
+
+# ============================================================
+# 4.2. EXCLUIR RESERVAS EM LOTE (DELETE)
+# Confirma senha + tipo_sessao='Reserva'.
+# Exclui várias reservas em uma única transação.
+# ============================================================
+
+class ReservaExcluirPayload(BaseModel):
+    senha: str
+    agendamento_ids: List[int]
+
+
+@app.delete("/agenda/reservas", tags=["Agenda"])
+def excluir_reservas(
+    dados: ReservaExcluirPayload,
+    current_u

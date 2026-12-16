@@ -1,0 +1,243 @@
+  • responsavel_id.
+Como os PAs estão relacionados aos agendamentos por agendamento_id, a atualização dos vínculos correspondentes na tabela agendamentos cobre indiretamente esses registros. Não foi identificada necessidade de atualização direta em agendaprimeiroatendimento.
+Resultado: a auditoria não identificou uma lacuna de cobertura no backend que exigisse alteração do endpoint.
+2.3. Revisão da interface
+Também foi examinado o fluxo da tela ColaboradorDetalhe.tsx.
+O procedimento possui três etapas:
+    1. Autenticação do operador por senha;
+    2. Escolha do colaborador de destino;
+    3. Confirmação por um segundo administrador, mediante matrícula e senha.
+Foram reconhecidos como pontos positivos a autenticação por duas pessoas, a proteção contra fechamento acidental em determinadas etapas, o filtro de colaboradores inativos, o destaque da seleção e a limpeza de mensagens de erro durante a digitação.
+A análise também identificou oportunidades de melhoria na apresentação das informações, como exibir origem e destino lado a lado, apresentar quantidades de vínculos envolvidos e tornar a etapa de confirmação mais clara.
+Essas melhorias permaneceram como observações. Não foram aplicadas alterações na interface ou no fluxo de reatribuição durante este período.
+
+3. Investigação da página HistoricoPaciente.tsx
+Em 25/11, foi retomada a Fase 2 de padronização das tabelas, com trabalho sobre:
+frontend/src/pages/Agenda/HistoricoPaciente.tsx
+O arquivo foi adaptado para utilizar TabelaPadrao, com as colunas:
+    • Data;
+    • Hora;
+    • Sala;
+    • Tipo de sessão;
+    • Status.
+A apresentação considera a ordenação dos registros mais recentes primeiro, mantém os badges no padrão size="lg" e não introduz ordenação interativa ou clique nas linhas. A tela permanece somente para leitura.
+3.1. Descoberta sobre a utilização efetiva da página
+A investigação posterior revelou que a rota /agenda/historico-paciente está registrada em App.tsx, mas não foi encontrada entrada correspondente no menu, link interno ou outra importação que demonstre sua utilização efetiva.
+O histórico utilizado atualmente pelo sistema é implementado por componentes distintos:
+    • HistoricoPacienteSecao.tsx;
+    • TabelaHistoricoPaciente.tsx;
+    • ListaPADiaSecao.tsx;
+    • TabelaPAdia.tsx.
+Esses componentes são utilizados em fluxos ativos, especialmente nos modais de agendamento e gerenciamento de atendimento.
+Portanto, a página isolada HistoricoPaciente.tsx não deve ser confundida com o histórico efetivamente utilizado no sistema.
+Decisão: manter o arquivo como está, sem investir em novos aperfeiçoamentos, pois sua remoção está prevista para uma etapa futura. A alteração feita nele não representa a migração dos componentes ativos de histórico para TabelaPadrao.
+
+4. Agenda do Dia: estrutura, busca e comportamento operacional
+A tela operacional da Agenda do Dia, acessada pela rota /agenda/dia, está implementada em:
+frontend/src/pages/Agenda/AgendaDia.tsx
+Foi mantida a distinção em relação ao arquivo de relatório frontend/src/pages/Relatorios/AgendaDia.tsx.
+4.1. Manutenção da tabela com suporte a rowSpan
+A tabela operacional agrupa pacientes pertencentes ao mesmo agendamento por meio de rowSpan={totalPac}.
+Essa característica impede a substituição direta da estrutura atual por TabelaPadrao, baseada em mantine-datatable, sem perda do agrupamento visual necessário.
+Por esse motivo, a implementação permaneceu baseada em Mantine <Table>, com aplicação manual dos padrões visuais adotados no sistema.
+Foram consolidadas onze colunas, com as seguintes larguras percentuais:
+Coluna	Largura
+Horário	4%
+Sala	3%
+Responsável	24%
+Tipo de Sessão	7%
+Registrou Frequência?	5%
+Prontuário	5%
+Pront. HC	5%
+Nome do Paciente	24%
+Situação do Atendimento	10%
+Aguardar?	5%
+Retorno	8%
+Total	100%
+A tabela utiliza table-layout: fixed, a classe tabela-padrao para manter o alinhamento do cabeçalho à esquerda e fz="sm" para a tipografia de 14px.
+Os nomes dos pacientes receberam c="cenps.8" e fw={600}. Os badges foram padronizados para tamanho lg.
+Também foi ajustada a composição das bordas, evitando a duplicação visual causada pelo contorno do componente externo.
+A distribuição final das larguras foi submetida a várias verificações e ajustes. O resultado foi aprovado pelo usuário, que confirmou que o ajuste estava perfeito.
+4.2. Simplificação da busca
+A busca da Agenda do Dia foi inicialmente examinada com a possibilidade de combinar vários filtros, incluindo sala, tipo de sessão, frequência e situações pendentes.
+A solução final foi simplificada para um único campo de busca, evitando multiplicar os controles e a complexidade da tela.
+A disposição dos controles ficou:
+Data → Consultar → Hoje → Buscar
+O campo utiliza o placeholder:
+Paciente, responsável ou prontuário
+A busca considera:
+    • Nome do paciente;
+    • Nome do responsável;
+    • Número de prontuário;
+    • Número de prontuário HC.
+A normalização utiliza conversão para minúsculas, decomposição NFD e remoção dos sinais diacríticos, permitindo, por exemplo, localizar nomes com acento mesmo quando a pesquisa é digitada sem ele.
+Um cuidado importante foi preservar o agrupamento da tabela. Quando a pesquisa encontra um paciente pertencente a um agendamento com vários pacientes, o agendamento inteiro continua sendo exibido, evitando quebrar o rowSpan.
+Enquanto a busca está ativa, a interface apresenta o indicador:
+Mostrando X de Y agendamento(s)
+Quando não há resultados, a mensagem apresentada é:
+Nenhum agendamento corresponde à busca.
+A busca permanece ativa durante recarregamentos e consultas de data. Ao apagar o texto, todos os agendamentos voltam a ser exibidos.
+Não foi introduzida paginação ou ordenação interativa. A ordem de horários e os agrupamentos permanecem sob o controle da estrutura original.
+4.3. Comportamento dos campos de interação
+Foram preservadas as seguintes interações:
+Registrou Frequência?
+O badge continua abrindo o ModalFrequencia.
+Aguardar?
+A alteração continua sendo feita diretamente na linha, com atualização otimista. Em caso de falha no PATCH, o valor é revertido e a mensagem de erro aparece no alerta geral da parte superior da tela.
+Não foram acrescentados alertas locais, tooltips ou novas tentativas automáticas, pois o comportamento existente foi considerado suficiente para essa função acessória.
+Retorno
+Quando existe uma data de retorno agendada, ela é apresentada em azul, com destaque de peso, sem sublinhado.
+Quando ainda não existe retorno, a interface apresenta o texto Agendar, em vez de um botão separado. A ação continua abrindo o ModalNovoAgendamento.
+Situação do Atendimento
+Foi acrescentada a possibilidade de clicar no badge para abrir o cadastro do atendimento correspondente, desde que exista atendimento_id.
+4.4. Complementação do backend para navegação pelo atendimento
+A investigação mostrou que a rotina _buscar_pacientes_batch já retornava atendimento_paciente_id em determinados caminhos de consulta, mas esse identificador não chegava ao objeto final utilizado pela interface.
+O backend foi ajustado para transportar também atendimento_id no dicionário final de detalhes do paciente.
+No frontend, o tipo correspondente foi ampliado e foi incorporado useNavigate, permitindo direcionar o usuário para:
+/cadastros/atendimentos/{id}
+A navegação somente acontece quando existe um atendimento_id.
+PAs ainda não convertidos em atendimento permanecem sem identificador e, portanto, não são clicáveis. O aspecto visual do badge é preservado, sem apresentar uma interação que não pode ser executada.
+4.5. Revisão dos alertas de frequência
+Foi feita uma análise das inconsistências de frequência e da correspondência entre as regras de negócio e os avisos apresentados na tela.
+Foram distinguidas duas situações principais:
+Regra R1 — Paciente sem prontuário
+Identifica paciente com sessão marcada como COMP, mas sem prontuário.
+A contagem considera os motivos iniciados por Paciente ".
+A orientação do alerta é verificar o cadastro do paciente e a atribuição do prontuário.
+Regra R2 — Atendimento sem responsável com frequência registrada
+Identifica a situação em que existe pelo menos um paciente com registro COMP, mas não existe responsável com registro COMP correspondente.
+A contagem considera os motivos iniciados por Atendimento de .
+A orientação do alerta é verificar a frequência do responsável.
+As duas regras são apresentadas em vermelho, com contagem de ocorrências e agendamentos afetados. Os alertas exibem somente os itens positivos.
+Foram utilizados dois useMemo, identificados como qtdRegra1 e qtdRegra2, para calcular as quantidades correspondentes.
+O título do alerta vermelho foi simplificado para:
+Atenção — Existem problemas na frequência dos atendimentos destacados!
+O alerta amarelo passou a utilizar:
+Atenção — Existem sessões com registro de frequência pendente.
+A nomenclatura foi ajustada para manter coerência com os termos utilizados nos próprios indicadores da tela.
+4.6. Verificações das regras R1 e R2
+Foram realizadas quatro consultas SQL para verificar as regras em períodos distintos:
+    • R1 antes de 2011;
+    • R2 antes de 2011;
+    • R1 após 2024;
+    • R2 após 2024.
+Os resultados foram considerados coerentes:
+    • R1 antes de 2011 não deve ser tratado como inconsistência, em razão do limite temporal adotado pela regra, iniciado em 2015;
+    • R2 antes de 2011 apresentou resultado considerado correto;
+    • R1 e R2 após 2024 apresentaram resultados considerados OK.
+Não foram registrados neste capítulo quantitativos absolutos de ocorrências, pois o objetivo das consultas foi validar a aplicação das regras, não estabelecer uma contagem histórica consolidada.
+4.7. Limitações e pontos não implementados
+Foram identificados outros possíveis aperfeiçoamentos, mas eles não foram incorporados nesta etapa.
+Entre eles:
+    • Criar um indicador agregado específico para atendimentos desmarcados;
+    • Criar alerta independente para pendências de retorno;
+    • Diferenciar explicitamente as unidades de contagem dos cartões;
+    • Fazer a busca interferir nos resumos globais;
+    • Criar avisos relacionados à proximidade do horário da sessão;
+    • Acrescentar notificações locais para determinadas operações.
+Esses pontos foram mantidos fora do escopo das alterações concluídas.
+4.8. Verificações técnicas
+O código TypeScript da aplicação foi conferido em mais de uma etapa, com resultado de zero erros.
+Os testes visuais realizados na Agenda do Dia foram considerados satisfatórios, embora algumas verificações tenham sido descritas pelo usuário como aparentemente corretas, sem uma homologação formal de todos os cenários.
+
+5. Modal Agendar Retorno: identificação do paciente no título
+Em 25/11, foram feitos ajustes no arquivo:
+frontend/src/pages/Agenda/ModalNovoAgendamento.tsx
+O título do modal passou a apresentar dinamicamente o paciente e a data de retorno, no formato:
+Agendar Retorno › Nome do Paciente (dd/mm/aaaa - Dia da semana)
+O nome é obtido a partir de pacienteParamId ou, quando necessário, do primeiro paciente disponível em dadosRetorno.
+A data é obtida de data_original, por meio da função formatarDataComDiaSemana.
+Durante o carregamento ou quando não há dados suficientes, o título utiliza temporariamente apenas:
+Agendar Retorno
+O antigo badge amarelo que apresentava sala, horário e data foi removido. Com isso, também foram eliminados os elementos de SimpleGrid utilizados exclusivamente para essa apresentação, além dos imports correspondentes de Badge e da função órfã scrollToGrade().
+A data passou a ocupar a largura disponível no respectivo espaço do cabeçalho, e a referência gradeRef foi mantida porque continua sendo utilizada na grade.
+As alterações foram verificadas pelo compilador TypeScript, sem erros. A conferência visual completa do título permaneceu como uma verificação a retomar.
+
+6. FormNovoAgendamento: aperfeiçoamento dos seletores e alinhamento dos supervisores
+Durante o período, também foram trabalhados os seletores de paciente, responsáveis e supervisores no formulário de novo agendamento.
+Os ajustes anteriores à etapa de 26/11 envolveram a organização das fontes de dados, o comportamento de seleção e o alinhamento dos campos de supervisão.
+6.1. Seleção de pacientes e responsáveis
+Os seletores de paciente e responsável foram ajustados para utilizar tamanho md.
+O cartão de paciente teve o nome destacado em tamanho maior, e a informação de prontuário passou de xs para sm.
+O MultiSelect de paciente utiliza limite de um valor nos atendimentos Individual e Familiar, permitindo múltiplos pacientes nos atendimentos Grupo e Grupo-família.
+A composição do título do modal também foi ajustada para apresentar o primeiro nome quando houver múltiplos pacientes, seguido da indicação de que existem outros selecionados.
+6.2. Organização dos campos de supervisão
+A disposição dos campos de supervisor foi alterada para uma grade com duas colunas de mesma largura, utilizando Grid com duas divisões equivalentes (base: 12, md: 6).
+O botão de inclusão do segundo supervisor foi alinhado à linha do campo principal.
+Os seletores de supervisor foram convertidos de Select para MultiSelect, mantendo maxValues={1} e adaptando o estado de seleção para continuar armazenando um único identificador.
+Os rótulos foram ajustados posteriormente, conforme descrito na seção relativa ao trabalho de 26/11.
+
+7. 26/11 — Finalização dos MultiSelects do Novo Agendamento
+Em 26/11, foi retomado o trabalho nos seletores do FormNovoAgendamento.tsx, principalmente para resolver problemas de interação que ainda permaneciam após a organização visual dos campos.
+A sessão concentrou-se em quatro aspectos: permitir a remoção individual dos valores selecionados, permitir fechar completamente o segundo supervisor, impedir a abertura indevida dos campos quando o limite de seleção já foi atingido e corrigir a pesquisa de pacientes com acentos.
+7.1. Recuperação do X individual das pílulas
+O primeiro problema identificado foi que, após a seleção de um paciente ou supervisor, a pílula não apresentava o X necessário para remover aquele valor e permitir uma nova seleção.
+A investigação demonstrou que o uso de readOnly nos MultiSelects impedia a interação necessária para remover a pílula.
+Foi feita a substituição dessa estratégia por onFocus com e.currentTarget.blur(), condicionado à situação em que o campo já atingiu seu limite.
+A solução ficou aplicada às seguintes situações:
+    • Paciente: quando o atendimento é Individual ou Familiar e já existe pelo menos um paciente selecionado;
+    • Supervisor 1: quando supervisorId já está preenchido;
+    • Supervisor 2: quando supervisor2Id já está preenchido.
+A remoção do readOnly permitiu recuperar o X individual de cada pílula. O usuário pode remover a seleção incorreta e o campo volta a aceitar uma nova escolha.
+A seleção múltipla de pacientes nos atendimentos Grupo e Grupo-família foi preservada.
+7.2. Fechamento completo do Supervisor 2
+Outro problema estava relacionado ao segundo supervisor.
+Quando o usuário acionava a opção + Adicionar 2º supervisor, o campo aparecia e passava a exigir o preenchimento. Era necessário, portanto, oferecer uma forma de retornar ao estado inicial sem obrigar o usuário a selecionar um segundo supervisor.
+Foi mantido um X próprio no rightSection do MultiSelect de Supervisor 2.
+A ação desse X executa:
+    • setMostrarSup2(false);
+    • setSupervisor2Id(null).
+Entretanto, o botão não respondia aos cliques porque a área do rightSection permanecia sem receber eventos de ponteiro.
+A solução foi acrescentar:
+rightSectionPointerEvents="all"
+Também foi retirada a propriedade clearable que poderia conflitar com o X personalizado.
+Foram preservadas duas ações distintas:
+    • X da pílula: remove o supervisor selecionado, mas mantém o campo de segundo supervisor aberto;
+    • X do rightSection: fecha o campo inteiro, limpa o valor e retorna ao botão + Adicionar 2º Supervisor(a).
+O comportamento foi testado e aprovado.
+7.3. Remoção dos X gerais de limpeza
+Foi identificado que os campos de Responsáveis e Supervisor 1 apresentavam, além do X individual de cada pílula, outro X maior, gerado pela propriedade clearable.
+Esse segundo controle limpava todos os valores de uma vez, comportamento que não era desejado.
+Foram removidas as duas ocorrências de clearable encontradas nos blocos de Responsáveis e Supervisor 1.
+O Supervisor 2 já utilizava o X personalizado do rightSection, sem depender do clearable do Mantine.
+Ao final, a verificação confirmou que não havia mais ocorrências da propriedade clearable no arquivo. Os X individuais das pílulas foram preservados e o segundo supervisor manteve seu controle específico de fechamento.
+7.4. Padronização visual dos quatro MultiSelects
+Os quatro campos — Paciente, Responsáveis, Supervisor 1 e Supervisor 2 — passaram a utilizar size="md".
+Foi adotado o seguinte padrão para as pílulas:
+styles={{
+  pill: {
+    height: 24,
+    paddingTop: 0,
+    paddingBottom: 0,
+    display: 'flex',
+    alignItems: 'center'
+  }
+}}
+O objetivo foi manter o campo compacto, com uma única linha quando há apenas uma pílula, permitindo crescimento natural quando existem duas ou mais seleções.
+Esse comportamento é importante principalmente para os atendimentos em grupo e para a seleção de múltiplos responsáveis.
+Os rótulos dos campos de supervisão também foram padronizados:
+    • Supervisor(a);
+    • Supervisor(a) 2 (opcional).
+A alteração substituiu as denominações anteriores, que não estavam uniformes.
+7.5. Bloqueio da abertura dos campos após atingir o limite
+Após a recuperação do X individual, permaneceu um problema de usabilidade: mesmo depois de selecionar uma pílula, clicar no campo fazia parecer que ainda seria possível pesquisar e incluir outro valor.
+Esse comportamento não correspondia às regras de negócio:
+    • Em Individual e Familiar, deve existir apenas um paciente;
+    • Em Grupo e Grupo-família, a seleção de vários pacientes é permitida;
+    • Cada supervisor aceita somente um valor.
+A condição visual e funcional precisava refletir esses limites.
+A solução final foi utilizar onFocus e executar e.currentTarget.blur() imediatamente quando o campo já estivesse preenchido até seu limite.
+A implementação ficou condicionada ao estado de cada campo, sem bloquear a seleção múltipla nos atendimentos em grupo.
+O resultado funcional foi confirmado:
+    • Em Individual e Familiar, o campo deixa de permanecer disponível para uma nova pesquisa depois da seleção de um paciente;
+    • Em Grupo e Grupo-família, o campo continua permitindo adicionar vários pacientes;
+    • Em Supervisor 1 e Supervisor 2, o campo deixa de permitir nova pesquisa após a seleção de um supervisor;
+    • O X da pílula continua funcionando e, após a remoção, o campo volta a aceitar uma nova seleção;
+    • O envio do formulário continua funcionando nos cenários testados.
+Tentativas descartadas e limitação conhecida
+Foram examinadas alternativas para impedir que o dropdown abrisse, sem depender do blur.
+As tentativas não produziram uma solução estável na versão Mantine 9.8.1 utilizada pelo projeto:
+    1. openOnClick diretamente em MultiSelectProps: erro TS2353, pois a propriedade não existe nessa interface.
+    2. openOnClick e openOnFocus em ComboboxProps: também resultaram em TS2353.
+    3. Controle externo por dropdownOpened, associado a comboboxProps.onOpen: apresentou falha em execução. Quando o estado era controlado externamente, o Mantine não disparava onOpen como esperado e o dropdown deixava de abrir até mesmo quando o campo estava vazio.
+Também foi examinada uma abordagem por captura de eventos de mo

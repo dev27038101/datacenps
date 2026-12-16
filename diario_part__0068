@@ -1,0 +1,266 @@
+stros.
+7.2. Implementação da ordenação
+A migração-piloto incluiu a funcionalidade de ordenação nas quatro colunas.
+Foram adicionados:
+    • importação de useMemo do React;
+    • importação de DataTableSortStatus;
+    • estado sortStatus;
+    • valor inicial de ordenação pela coluna id, em ordem crescente;
+    • cálculo de dadosOrdenados com useMemo;
+    • propriedades sortStatus e onSortStatusChange no componente TabelaPadrao.
+A organização dos registros é feita no frontend, por meio de ordenação local do conjunto recebido.
+O código trata valores nulos e diferencia a comparação de textos e valores numéricos.
+Foram marcadas como ordenáveis as colunas:
+    • ID;
+    • Prontuário;
+    • Paciente;
+    • Status.
+O clique na linha continua direcionando o usuário para:
+/cadastros/atendimentos/{id}
+Essa implementação demonstrou o funcionamento da ordenação controlada sem alterar a origem dos dados.
+7.3. Limites da migração-piloto
+A primeira migração não implementou filtros individuais em cada coluna.
+A biblioteca permite essa possibilidade, mas a interface e a lógica dos filtros deverão ser construídas de acordo com as necessidades de cada tela.
+Os filtros e controles de busca que já existiam acima da tabela foram preservados. A implementação de filtros adicionais, no estilo de planilhas, foi deixada para uma etapa posterior.
+Também ficou registrado que a ordenação local é adequada para cadastros com conjuntos menores de registros, mas não deve ser aplicada indiscriminadamente a relatórios ou agendas com volumes muito grandes.
+Para telas com grande quantidade de registros, como a Agenda do Dia, será necessário avaliar a ordenação no servidor, com atualização da consulta e uso de ORDER BY no backend.
+8. Testes visuais e validação do piloto
+Depois da criação do componente e da migração da tabela de atendimentos, foram realizados testes diretamente na interface.
+A lista de verificações contemplou:
+Teste	Resultado informado
+Apresentação da tabela com fonte padrão de 14 px	OK
+Linhas alternadas (striped)	OK
+Bordas externas e entre colunas	OK
+Destaque de hover	OK
+Ordenação pelos cabeçalhos das quatro colunas	OK
+Navegação ao clicar em uma linha	OK
+Apresentação dos badges coloridos	OK
+O usuário confirmou expressamente: “Está tudo OK”.
+A validação também confirmou que o erro anterior de importação havia sido resolvido e que o TypeScript estava sem erros.
+A migração-piloto foi, portanto, aceita visualmente e considerada adequada para servir de referência à expansão gradual do padrão.
+É importante registrar que o trabalho desse dia não consistiu na migração de todas as tabelas do sistema. A alteração foi aplicada à tabela-piloto de Atendimentos.tsx, com criação da infraestrutura compartilhada para as migrações seguintes.
+9. Situação ao término do dia
+O trabalho de 19/11/2026 produziu resultados em duas frentes: a consolidação de regras de apresentação já existentes e a implantação inicial de uma arquitetura comum para tabelas.
+9.1. Itens concluídos
+Item	Resultado
+Lote 1d — auditoria de vazios hardcoded	Concluído, sem necessidade de alterações no código examinado
+Política 4.4	Corrigida para refletir a regra vigente: hífen em toda a interface, exceto etiquetas impressas
+Lote 1e — DetalhamentoAtendimentos	Duas alterações aplicadas: remoção do texto desnecessário e inclusão da legenda
+Badges de atendimento	Problema resolvido após hard refresh do navegador
+E1 — preservação do contexto	Resolvido e documentado na seção 6.47
+Regeneração do contexto	Validada, com preservação das seções necessárias
+mantine-datatable	Instalada, versão registrada ^9.8.1
+CSS da biblioteca	Importado em main.tsx
+TabelaPadrao.tsx	Criado e validado
+Migração-piloto de Atendimentos	Concluída e aprovada visualmente
+TypeScript	0 erros na validação final do piloto
+9.2. Pendências e próximos passos
+1. Conferência visual do lote 1e
+Ainda é necessário verificar a tela /relatorios/detalhamento-atendimentos, confirmando a posição e a leitura da legenda inserida, bem como a retirada do texto “Selecione e copie para a planilha”.
+2. Registro das particularidades de relatórios no backlog
+A inclusão do backlog para os tooltips de “Atendimento Realizado?” e para as futuras legendas de AtendimentosResponsavel e AtendimentosSupervisor foi tentada, mas o patch foi abortado por falha na âncora. O registro persistente dessas tarefas ainda precisa ser confirmado e, se necessário, incluído no script gerador.
+3. Expansão da migração de tabelas
+A próxima etapa definida é a migração gradual das telas de uso diário, começando pelas seguintes:
+    • Agenda do Dia;
+    • Pacientes;
+    • Colaboradores;
+    • Histórico do Paciente;
+    • Disponibilidade.
+Depois, a migração deverá alcançar as telas de relatórios, modais e detalhes, respeitando as particularidades de cada conjunto.
+4. Funcionalidades ainda não implementadas
+Permanecem para etapas posteriores:
+    • filtros individuais por coluna;
+    • estratégia de ordenação no servidor para telas com grande volume de registros;
+    • padronização semântica de largura e alinhamento, com colunas short centralizadas e long alinhadas à esquerda;
+    • definição mais detalhada das cores e dos tratamentos específicos de cada tipo de tabela;
+    • aplicação e validação das exceções nas telas de impressão, grade e modais.
+5. Backup de encerramento
+O contexto foi regenerado e validado, mas o material não contém confirmação de execução do bkp_projeto_cenps.sh nem de conclusão do arquivo de backup do projeto. Portanto, o checkpoint técnico solicitado ao final do trabalho não deve ser considerado comprovadamente concluído.
+
+10. Síntese técnica do dia
+O dia 19/11/2026 encerrou duas questões que vinham causando inconsistências no desenvolvimento: a divergência entre a regra real e a regra documentada para valores vazios, e a possibilidade de perda de conteúdo manual durante a regeneração do contexto técnico.
+Também foi estabelecida uma nova direção estrutural para o frontend. Em vez de continuar corrigindo individualmente a apresentação de tabelas, foi iniciada a construção de um padrão compartilhado, com possibilidade de exceções e suporte a funcionalidades de ordenação.
+A instalação da mantine-datatable, a criação de TabelaPadrao.tsx e a migração-piloto de Atendimentos.tsx demonstraram a viabilidade inicial dessa abordagem. O padrão ainda não foi aplicado ao conjunto do sistema, mas sua fundação técnica está instalada, compilando e validada visualmente em uma tela real.
+A partir da próxima etapa, a prioridade passa a ser a expansão gradual dessa arquitetura, com migração por grupos de telas, testes visuais e preservação das particularidades funcionais de cada tabela.
+
+Capítulo 56 — Consolidação das regras de formatação das tabelas e expansão da migração para os cadastros
+Data: 23/11/2026
+1. Retomada dos trabalhos e confirmação da infraestrutura de tabelas
+O trabalho foi retomado a partir da implantação inicial da biblioteca mantine-datatable, realizada na etapa anterior, e da migração-piloto da tela de listagem de atendimentos.
+Na retomada, foi verificada a situação geral do frontend, especialmente a compilação TypeScript:
+npx tsc -p tsconfig.app.json --noEmit
+O resultado foi 0 erros, permitindo prosseguir com a migração das demais telas.
+Também foi retomada a questão da preservação do arquivo IA_CONTEXT_ATUAL.txt. A verificação realizada no gerar_contexto_ia.sh confirmou que a política 4.4 atualizada, a seção 5.5 e os registros 6.41 a 6.46 estavam incorporados ao heredoc principal do gerador.
+O mecanismo adotado foi a manutenção dessas informações diretamente no script, em vez de depender exclusivamente de alterações manuais no arquivo produzido. Dessa forma, a regeneração do contexto passou a preservar os registros incorporados ao próprio gerador.
+O item E1, relativo à possibilidade de perda de alterações manuais durante a regeneração, foi considerado resolvido. Não havia necessidade de um arquivo IA_CONTEXT_MANUAL.txt separado, pois o conteúdo necessário já estava no script.
+2. Migração da tela de Pacientes para TabelaPadrao
+A primeira atividade efetiva da nova fase foi a migração da tela:
+frontend/src/pages/Cadastros/Pacientes.tsx
+A estrutura anterior utilizava o componente <Table> do Mantine, com cinco colunas: ID, Prontuário, Nome, Nascimento e Nome da mãe.
+A tela possuía filtros de busca, sincronização dos parâmetros de pesquisa com a URL, formatação de data e navegação para a ficha individual do paciente. Esses comportamentos foram preservados durante a migração.
+2.1. Substituição da tabela e implementação da ordenação
+O componente anterior foi substituído por <TabelaPadrao>, utilizando a estrutura de records e columns da biblioteca mantine-datatable.
+Foram incorporados:
+    • useMemo, para gerar os registros ordenados;
+    • DataTableSortStatus, para controlar a ordenação;
+    • estado sortStatus;
+    • callback onSortStatusChange;
+    • propriedade noRecordsText, mantendo a mensagem “Nenhum paciente encontrado.”;
+    • altura mínima de 120 px.
+A ordenação foi implementada no frontend, por meio de uma cópia dos registros recebidos. O código diferencia a comparação entre textos e valores numéricos e trata os valores nulos, colocando-os ao final da ordenação.
+As colunas inicialmente configuradas como ordenáveis foram ID, Prontuário, Nome, Nascimento e Nome da mãe.
+A ordenação da data de nascimento foi validada com os valores no formato ISO, cuja comparação textual preserva a ordem cronológica quando os dados estão representados como YYYY-MM-DD.
+2.2. Testes realizados na tela de Pacientes
+A validação visual foi realizada pelo usuário diretamente em /cadastros/pacientes.
+Foram confirmados:
+    • apresentação das linhas alternadas;
+    • bordas da tabela;
+    • destaque visual ao passar o cursor sobre as linhas;
+    • ordenação pelas colunas;
+    • ordenação cronológica da data de nascimento;
+    • posicionamento dos valores nulos ao final;
+    • navegação para a ficha do paciente ao clicar na linha;
+    • funcionamento dos filtros existentes;
+    • manutenção da sincronização dos filtros com a URL;
+    • apresentação da mensagem de ausência de resultados.
+Todos esses pontos foram considerados satisfatórios.
+2.3. Novas decisões de apresentação para os cadastros
+Durante a validação, o usuário identificou que o nome do paciente ainda aparecia sublinhado e com a cor anterior.
+Foi estabelecida uma nova regra visual:
+Nomes de pessoas em tabelas devem utilizar a cor principal escura do sistema (cenps.8), com peso semibold (fw={600}), sem sublinhado.
+A navegação não deve depender de um botão ou de um sublinhado no nome: deve ser realizada pelo clique na linha, por meio de onRowClick.
+Outra decisão importante foi retirar a coluna ID das tabelas visíveis. O identificador continua existindo no objeto recebido pelo frontend e pode ser utilizado pelo código, inclusive para navegação e depuração, mas não deve aparecer como coluna para o operador.
+Essa regra foi expressamente estendida às telas já migradas e às próximas migrações.
+2.4. Aumento do limite de busca
+Os campos de limite existentes nas telas de Pacientes e Atendimentos possuíam o máximo de 200 registros.
+Foi decidido aumentar o limite máximo para 15.000, preservando o valor inicial de 20.
+O patch alterou max={200} para max={15000} nas duas telas.
+Essa mudança amplia a quantidade de registros que o usuário pode solicitar, mas não elimina a necessidade de avaliar o desempenho do backend e do navegador quando forem carregados conjuntos muito grandes.
+2.5. Aplicação dos ajustes em Pacientes e Atendimentos
+As decisões foram aplicadas às duas telas:
+    • remoção da coluna ID;
+    • remoção dos sublinhados;
+    • utilização de cenps.8 e fw={600} nos nomes;
+    • aumento do limite máximo de 200 para 15.000;
+    • manutenção do limite inicial de 20;
+    • preservação dos filtros existentes.
+A busca por c="cenps.7" nas páginas e componentes, excluindo backups e ocorrências com sublinhado, não encontrou resultados.
+O resultado da busca foi registrado como uma verificação de que não havia outras ocorrências daquele padrão antigo no escopo examinado.
+3. Definição do padrão de alinhamento das colunas
+Durante os primeiros testes de migração, surgiu a necessidade de estabelecer uma regra geral de alinhamento, evitando que cada tela decidisse individualmente a apresentação de seus dados.
+O usuário definiu que números devem ser centralizados, mesmo quando representam datas ou horários, enquanto nomes devem permanecer alinhados à esquerda.
+A partir disso, foi construída uma classificação inicial por tipo de conteúdo.
+3.1. Regras estabelecidas
+As decisões foram:
+Alinhamento centralizado:
+    • números;
+    • datas;
+    • horários;
+    • siglas;
+    • badges;
+    • tipos de sessão;
+    • salas;
+    • funções;
+    • faixas etárias.
+Alinhamento à esquerda:
+    • nomes de pessoas;
+    • textos genéricos;
+    • município e bairro;
+    • telefone;
+    • e-mail;
+    • endereço;
+    • observações e descrições.
+A regra para números é abrangente: datas, horários e outros valores numéricos ou equivalentes devem ser centralizados, mesmo quando não aparecem como números puros na interface.
+Nomes, por sua vez, devem permanecer à esquerda.
+Os demais campos passaram a ser classificados conforme sua natureza e seu contexto, sem presumir que todo texto curto deva necessariamente ser centralizado.
+3.2. Cabeçalhos das tabelas
+Foi estabelecida uma regra adicional: os cabeçalhos das colunas devem permanecer alinhados à esquerda, independentemente do alinhamento aplicado aos valores das respectivas células.
+Isso significa que uma coluna numérica pode apresentar os valores centralizados e, ao mesmo tempo, manter seu título à esquerda.
+Essa distinção exigiu um tratamento específico, pois a propriedade de alinhamento da coluna na biblioteca poderia afetar também o cabeçalho.
+3.3. Criação do arquivo central de alinhamento
+Foi criado:
+frontend/src/components/tabelaAlinhamento.ts
+O arquivo passou a concentrar as constantes de alinhamento, sob o objeto ALINHAR.
+Entre as constantes criadas estão:
+    • ALINHAR.numero;
+    • ALINHAR.data;
+    • ALINHAR.hora;
+    • ALINHAR.sigla;
+    • ALINHAR.badge;
+    • ALINHAR.tipo;
+    • ALINHAR.sala;
+    • ALINHAR.funcao;
+    • ALINHAR.faixa;
+    • ALINHAR.nome;
+    • ALINHAR.texto;
+    • ALINHAR.local;
+    • ALINHAR.telefone;
+    • ALINHAR.email;
+    • ALINHAR.endereco;
+    • ALINHAR.observacao.
+A utilização das constantes permite que cada tela aplique uma regra por meio de um spread, por exemplo:
+...ALINHAR.numero
+Essa arquitetura evita repetir a propriedade de alinhamento em cada coluna de cada arquivo. Uma futura alteração de regra poderá ser feita centralmente, desde que as telas estejam utilizando a constante correspondente.
+3.4. Atualização de TabelaPadrao e regra dos cabeçalhos
+A implementação exigiu também a criação de:
+frontend/src/components/tabelaPadrao.css
+O arquivo contém uma regra para manter os cabeçalhos à esquerda:
+.tabela-padrao th { text-align: left !important; }
+O componente compartilhado TabelaPadrao.tsx foi atualizado para:
+    • importar o CSS específico;
+    • aplicar a classe tabela-padrao;
+    • preservar as propriedades visuais padrão já estabelecidas;
+    • manter a possibilidade de sobrescrever propriedades em situações excepcionais.
+O padrão geral continuou utilizando striped, highlightOnHover, withTableBorder, withColumnBorders e fonte sm.
+3.5. Primeira tentativa e correção do alinhamento
+A primeira aplicação das constantes não produziu o resultado visual esperado. Embora o TypeScript apresentasse zero erros, os valores continuavam sem o alinhamento pretendido.
+A investigação identificou duas causas:
+    1. O objeto de constantes utilizava a propriedade textAlignment, enquanto a propriedade reconhecida pela versão da biblioteca utilizada era textAlign.
+    2. Algumas colunas haviam recebido duas linhas consecutivas com a mesma constante ALINHAR, gerando duplicações.
+O primeiro problema não havia sido identificado pela compilação, pois o código utilizava objetos espalhados (spread), situação em que a propriedade indevida não foi barrada pela verificação de tipos.
+Foi aplicado um patch corretivo que:
+    • substituiu 15 ocorrências de textAlignment por textAlign em tabelaAlinhamento.ts;
+    • retirou quatro duplicações de constantes em Pacientes.tsx;
+    • retirou três duplicações em Atendimentos.tsx.
+A verificação final confirmou:
+Arquivo	Correções
+tabelaAlinhamento.ts	15 substituições
+Pacientes.tsx	4 duplicações removidas
+Atendimentos.tsx	3 duplicações removidas
+Após a correção, o TypeScript voltou a apresentar 0 erros.
+O usuário avaliou o resultado visual como satisfatório.
+4. Ajustes no tamanho dos badges de status
+Com a padronização das tabelas, foi observado que os textos dos badges de status estavam pequenos em relação ao restante do conteúdo.
+A primeira tentativa foi aumentar o tamanho de sm para md na tabela de Atendimentos.
+O patch foi aplicado e a compilação permaneceu sem erros, mas o usuário observou que a diferença visual era pequena.
+Por essa razão, o tamanho foi elevado novamente, desta vez para:
+size="lg"
+A alteração foi aplicada ao badge da coluna de status em Atendimentos.tsx, com confirmação de uma ocorrência da propriedade e nova compilação sem erros.
+A definição passou a utilizar o tamanho lg como referência para os badges de status das tabelas migradas.
+4.1. Ajuste do badge na ficha de atendimento
+A revisão também alcançou a tela de detalhe:
+frontend/src/pages/Cadastros/AtendimentoDetalhe.tsx
+O badge da situação do atendimento estava sem propriedade explícita de tamanho.
+Foi alterado para size="lg", acompanhando o padrão utilizado na tabela.
+O patch foi aplicado com backup prévio, e o TypeScript apresentou zero erros.
+A verificação posterior encontrou a linha com variant="filled" e size="lg", e o usuário confirmou que o resultado visual ficou adequado.
+4.2. Verificação das fontes do componente Campo
+O arquivo frontend/src/components/Campo.tsx foi examinado para verificar se as fontes da ficha estavam coerentes com a tabela.
+Foi constatado que:
+    • os rótulos utilizam Text size="xs" (12 px), em caixa alta, cor discreta e peso 600;
+    • os valores utilizam Text size="sm" (14 px);
+    • as etiquetas impressas utilizam a variante CampoImpresso, que preserva a regra de ausência de hífen.
+O tamanho dos textos foi considerado adequado e não exigiu alteração.
+A diferença entre o tamanho do rótulo e o valor foi mantida como característica intencional das fichas de detalhe.
+5. Discussão sobre filtros e paginação
+Durante a validação da tela de Pacientes, o usuário observou que a tabela não possuía filtros individuais nas colunas.
+Foi esclarecido que essa funcionalidade ainda não havia sido implementada. Os filtros existentes permaneciam nos formulários acima da tabela.
+A decisão foi manter esse modelo por enquanto: os filtros definidos nos formulários são suficientes para a etapa atual, e a implementação de filtros individuais por coluna foi adiada.
+5.1. Paginação
+Também foi discutida a conveniência de incluir paginação no componente compartilhado.
+Foram consideradas três possibilidades:
+    • não paginar, mostrando todos os registros recebidos;
+    • paginar no frontend, dividindo os registros carregados em páginas;
+    • paginar no servidor, solicitando novos registros a cada mudança de página.
+A orientação aceita foi que a paginação seja opcional, e não uma exigência para todas as tabelas.
+Foi proposta uma proprieda

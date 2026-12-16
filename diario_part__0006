@@ -1,0 +1,512 @@
+to constitui a base da política de proteção de dados do novo ambiente CENPS e poderá ser incorporado à rotina operacional após a implantação do sistema.
+
+8. Ampliação do modelo operacional e consolidação dos endpoints de leitura
+8.1. O início de uma nova fase da API
+Com os primeiros endpoints de leitura já funcionais, surgiu uma questão arquitetural importante: os endpoints apresentados pela documentação OpenAPI/Swagger não seriam apenas instrumentos de teste.
+Eles representam as rotas reais da API que serão utilizadas posteriormente pelo frontend do sistema.
+Isso significa que:
+Swagger / OpenAPI
+       ↓
+FastAPI
+       ↓
+Endpoints reais
+       ↓
+Frontend futuro
+não representa dois ambientes distintos.
+A documentação interativa expõe justamente os endpoints que o aplicativo consumirá. Por isso, parâmetros de pesquisa, filtros, ordenação e estrutura das respostas precisavam começar a ser definidos já nesta etapa, antes da construção do frontend.
+Essa decisão estabeleceu um princípio importante para o restante do desenvolvimento:
+A API passou a ser tratada como a interface definitiva entre o banco e o futuro aplicativo.
+
+8.2. Decisão de concluir primeiro os endpoints de leitura
+Durante o planejamento do desenvolvimento, foi considerada a possibilidade de começar imediatamente pelas operações de escrita, como criação e alteração de pacientes e registros.
+Entretanto, foi adotada uma estratégia diferente:
+concluir primeiro os endpoints de leitura.
+A justificativa foi prática e arquitetural.
+A conclusão dos endpoints de leitura permite:
+    1. conhecer melhor todas as informações disponíveis;
+    2. validar o modelo do banco através das consultas reais;
+    3. construir o frontend utilizando uma API já relativamente estável;
+    4. deixar as operações de escrita para uma etapa posterior, quando as regras de negócio estiverem mais bem estabelecidas.
+Essa estratégia foi considerada adequada e passou a orientar a sequência do projeto.
+
+8.3. Identificação de novas lacunas no banco operacional
+Durante a preparação dos próximos endpoints de leitura e relatórios, foi percebido que ainda havia estruturas existentes no legado que seriam necessárias para determinadas funcionalidades.
+Foram identificadas, especialmente:
+LEG_AGENDAEXTERNA
+LEG_ATENDIMENTOFAMILIARES
+LEG_AGENDAPRIMEIROATENDIMENTO
+LEG_ESTADO
+Essas estruturas correspondiam, respectivamente, a:
+reservas externas;
+vínculos de familiares com atendimentos;
+primeira sessão sem prontuário;
+estados brasileiros.
+A ausência dessas estruturas significava que o novo_db_cenps_20260814, apesar de funcional, ainda não representava todo o conjunto de informações necessário às próximas funcionalidades da aplicação.
+
+8.4. Decisão de não fazer uma migração incremental
+Uma alternativa considerada foi criar um segundo script, separado do processo principal, capaz de apenas acrescentar as tabelas faltantes ao banco já existente.
+Essa abordagem foi rejeitada.
+A decisão foi reconstruir o banco operacional do zero, através do mesmo processo de criação e migração já utilizado anteriormente.
+Essa decisão tinha uma razão importante:
+manter um único processo responsável por construir integralmente o banco reduz a possibilidade de existirem versões parcialmente diferentes do modelo.
+Assim, em vez de:
+Banco existente
+   ↓
+Script 1
+   ↓
+Script 2
+   ↓
+Script 3
+foi preferido:
+Firebird / legado_clips
+          ↓
+criar_novo_db_cenps.py
+          ↓
+banco completo
+Essa opção também mantém o processo de reconstrução reproduzível.
+
+8.5. Criação da nova versão novo_db_cenps_20260817
+Foi criada uma nova versão do banco operacional, identificada pela data:
+novo_db_cenps_20260817
+O processo foi preparado para ser autossuficiente e reexecutável.
+Seu comportamento passou a ser:
+se banco não existe
+    ↓
+cria banco
+
+se banco já existe
+    ↓
+mantém estrutura
+    ↓
+limpa dados
+    ↓
+recarrega a partir do legado
+Isso significa que o script continua sendo uma ferramenta de reconstrução, e não de atualização incremental.
+A nova versão passou a incorporar as estruturas adicionais ao modelo e ao ETL.
+
+8.6. Inclusão das novas tabelas
+O novo modelo passou a incorporar quatro estruturas adicionais.
+estado
+Representa os estados brasileiros, funcionando como tabela de referência relacionada aos dados cadastrais.
+agenda_externa
+Armazena o texto associado às reservas externas.
+Sua chave é o próprio:
+agendamento_id
+referenciando agendamentos.
+agendaprimeiroatendimento
+Representa situações de primeira sessão em que ainda não existe um prontuário formal.
+A estrutura inclui informações como:
+agendamento_id
+nome_paciente
+status_id
+tipo_frequencia_id
+prontuario_hc
+codigo_paciente_temp
+aguarda_conversao
+acolhimento_codigo
+acolhimento_ano
+atendimento_familiares
+Permite representar sessões ou atendimentos com participação de familiares.
+Sua chave é composta por:
+familiar_id
+atendimento_id
+agendamento_id
+e a combinação de atendimento e agendamento referencia atendimento_agenda.
+
+8.7. Ordem da nova migração
+A inclusão das novas tabelas também exigiu manter corretamente a ordem das etapas do ETL.
+Primeiro são migrados os domínios:
+estados
+funcoes
+status_atendimento
+salas
+horarios
+tipo_frequencia
+estados_civis
+Depois:
+pacientes
+colaboradores
+familiares
+Em seguida:
+atendimentos
+e somente então:
+agendamentos
+Posteriormente entram as tabelas de ligação:
+atendimento_agenda
+agenda_responsaveis
+e, por fim:
+agenda_externa
+agendaprimeiroatendimento
+atendimento_familiares
+As sequências são ajustadas ao final.
+Essa ordem é necessária porque o novo banco possui FKs, e as entidades referenciadas precisam existir antes das que dependem delas.
+
+8.8. Completação do banco operacional
+Ao final dessa reconstrução, o banco passou a reunir não apenas o núcleo que já havia sido utilizado pela API, mas também as estruturas necessárias para os próximos recursos.
+As novas tabelas foram alimentadas a partir de:
+LEG_AGENDAEXTERNA
+LEG_ATENDIMENTOFAMILIARES
+LEG_AGENDAPRIMEIROATENDIMENTO
+LEG_ESTADO
+O resultado foi considerado o banco operacional completo para as funcionalidades identificadas até aquele momento.
+
+8.9. A extensão unaccent entra definitivamente na arquitetura
+Durante o desenvolvimento da nova busca de pacientes surgiu uma necessidade específica:
+permitir pesquisas por texto sem exigir que o usuário saiba exatamente como o nome está gravado no banco.
+O exemplo mais claro foi:
+Joao
+dever encontrar:
+João
+e:
+Goncalves
+dever encontrar:
+Gonçalves
+Também deveria ser possível procurar por:
+Maria
+e encontrar nomes como:
+Maria
+Maria Aparecida
+Ana Maria
+O ILIKE resolve a questão de maiúsculas e minúsculas, mas não remove os acentos.
+Por isso, foi introduzida a extensão PostgreSQL:
+unaccent
+
+8.10. A busca avançada de pacientes
+Foi criado um novo endpoint:
+GET /cadastros/pacientes/busca
+Ele foi projetado especificamente para a tela de pesquisa de pacientes.
+Os filtros são independentes:
+nome
+prontuario
+data_nascimento
+nome_mae
+Cada parâmetro é opcional.
+Assim:
+nome somente
+funciona.
+Da mesma forma:
+prontuario somente
+ou:
+nome + data_nascimento
+ou:
+nome + nome_mae + prontuario
+Quando mais de um campo é preenchido, todos os critérios são combinados por:
+AND
+Portanto, cada filtro restringe progressivamente o resultado.
+
+8.11. Busca parcial
+Os campos textuais passaram a utilizar o padrão:
+%termo%
+permitindo pesquisa parcial.
+Assim, digitar:
+Maria
+não exige que o conteúdo completo do nome seja informado.
+A API encontra qualquer nome que contenha aquele trecho.
+Os resultados são ordenados alfabeticamente pelo campo nome, e a quantidade máxima de registros continua sendo controlada por:
+limit
+Essas características foram incorporadas diretamente ao endpoint.
+
+8.12. Os campos devolvidos pela busca foram redefinidos
+Também foi identificada uma diferença entre o que o endpoint antigo retornava e o que a tela realmente precisava.
+A versão anterior retornava:
+id
+prontuario
+prontuario_hc
+nome
+telefone
+municipio
+estado
+Mas a busca da nova tela precisava de:
+id
+prontuario
+nome
+data_nascimento
+nome_mae
+O endpoint foi então alterado para devolver exatamente essa estrutura.
+Essa decisão reforçou uma regra importante:
+o formato da resposta de um endpoint deve ser definido pela função que ele atende, e não simplesmente por copiar todas as colunas disponíveis na tabela.
+
+8.13. O problema inicial com unaccent
+A primeira implementação do endpoint utilizava:
+unaccent(nome)
+e:
+unaccent(nome_mae)
+mas o PostgreSQL retornou:
+function unaccent(character varying) does not exist
+A investigação revelou que a extensão ainda não havia sido instalada no banco que estava sendo consultado.
+Posteriormente, a extensão foi criada e sua existência foi confirmada no schema public.
+
+8.14. A causa real do erro com unaccent
+A investigação foi além da simples instalação da extensão.
+Quando o erro continuou mesmo depois de a existência de unaccent ter sido confirmada, foi descoberto o verdadeiro problema:
+a extensão havia sido instalada em outro banco PostgreSQL.
+O banco que estava efetivamente sendo utilizado pelo backend era:
+novo_db_cenps_20260814
+e a extensão havia sido criada originalmente em:
+novo_db_cenps
+Ou seja, o problema não estava na função, nem na versão do PostgreSQL, nem no Python.
+Estava no fato de que:
+banco A
+   ↓
+unaccent instalada
+
+banco B
+   ↓
+API conectada aqui
+   ↓
+unaccent inexistente
+Essa descoberta é especialmente importante para o histórico porque demonstra como extensões PostgreSQL pertencem a bancos específicos.
+A instalação em um banco não torna a extensão automaticamente disponível em outro banco da mesma instância.
+
+8.15. Uso do schema public
+Depois da instalação correta da extensão, a conexão do backend passou a ser configurada explicitamente com:
+options="-c search_path=public"
+Essa configuração garante que a conexão procure tabelas e funções no schema public, onde a extensão foi instalada.
+O endpoint passou então a utilizar unaccent para os campos:
+nome
+nome_mae
+permitindo que:
+Joao
+corresponda a:
+João
+e:
+Katia
+corresponda a:
+Kátia
+A busca passa, assim, a ser:
+parcial
++
+case-insensitive
++
+accent-insensitive
+
+8.16. Preservação do endpoint antigo
+Uma decisão importante foi não substituir o endpoint existente.
+O novo:
+/cadastros/pacientes/busca
+foi colocado antes de:
+/cadastros/pacientes
+mas o endpoint antigo permaneceu intacto.
+A ideia foi preservar a compatibilidade com usos já existentes enquanto a nova busca específica da tela de cadastro era testada.
+Dessa maneira:
+/cadastros/pacientes/busca
+passou a representar a busca avançada da nova interface,
+enquanto:
+/cadastros/pacientes
+continua disponível para a utilização anterior.
+
+8.17. Formato das datas: separação entre API e interface
+Durante a definição do novo endpoint foi esclarecida também uma questão importante sobre datas.
+A API utiliza:
+AAAA-MM-DD
+como formato de entrada e saída.
+A interface do sistema, futuramente, será responsável por apresentar:
+dd/mm/aaaa
+ao usuário.
+Portanto:
+Frontend
+dd/mm/aaaa
+   ↓
+API
+AAAA-MM-DD
+   ↓
+PostgreSQL
+date
+e, na direção inversa:
+PostgreSQL
+   ↓
+API
+AAAA-MM-DD
+   ↓
+Frontend
+dd/mm/aaaa
+Isso evita misturar regras de apresentação com a camada de dados.
+
+8.18. Reorganização do main.py
+Com o número de endpoints aumentando, ficou evidente que o arquivo principal precisava de uma organização definitiva.
+Foi então definido um agrupamento funcional:
+1. Importações e configuração
+2. Funções auxiliares
+3. Status
+4. Cadastros
+   ├── Pacientes
+   ├── Colaboradores
+   └── Atendimentos
+5. Agenda
+6. Atendimentos / Histórico
+7. Relatórios
+Também foram removidos endpoints antigos que haviam sido substituídos por versões mais completas.
+A organização passou a considerar ainda uma regra técnica importante:
+rotas com caminhos fixos devem ser declaradas antes de rotas parametrizadas.
+Além disso, os comentários do código passaram a documentar a lógica de negócio, e não apenas descrever tecnicamente o código.
+
+8.19. Acidente com a execução do script de reconstrução
+Durante o trabalho ocorreu uma situação operacional relevante.
+Ao pressionar a seta para cima no terminal para recuperar um comando anterior, o comando:
+python3 criar_novo_db_cenps.py
+foi executado novamente por engano.
+Como o banco já existia, o script não o recriou fisicamente.
+Entretanto, a execução continuou:
+banco já existe
+      ↓
+DDL
+      ↓
+TRUNCATE ... CASCADE
+      ↓
+ETL completo
+      ↓
+repopulação
+Ou seja, os dados que estavam no banco foram apagados e recarregados a partir do legado_clips.
+Como nenhuma alteração manual havia sido feita no banco desde a última reconstrução, não houve perda de trabalho novo.
+Esse episódio, porém, produziu uma conclusão de segurança importante:
+o script de reconstrução não deve ser tratado como um comando inofensivo.
+Executá-lo sobre um banco existente significa potencialmente eliminar e recarregar todos os seus dados.
+Isso deverá ser levado em conta na futura operação de produção.
+
+8.20. Criação do relatório de ocupação das salas
+Com a inclusão de agenda_externa, tornou-se possível avançar para outro endpoint de leitura:
+GET /relatorio/ocupacao
+O objetivo é apresentar a ocupação das salas em uma determinada data.
+A resposta é organizada por:
+sala
+   └── horários
+Para cada horário, o sistema informa:
+Livre
+Atendimento
+Reserva
+No caso de atendimento, apresenta o responsável.
+No caso de reserva, utiliza o texto existente em:
+agenda_externa.nome
+em vez de simplesmente retornar um código genérico como:
+R
+Essa mudança foi possível justamente porque a nova reconstrução passou a incluir agenda_externa.
+
+8.21. Estrutura do relatório de ocupação
+O relatório foi concebido como uma grade.
+Para cada sala são produzidos os horários correspondentes à faixa definida pela aplicação.
+Cada célula pode indicar:
+Livre
+ou:
+Atendimento
+com o nome do responsável,
+ou:
+Reserva
+com a descrição cadastrada.
+A estrutura final é semelhante a:
+Sala 1
+ ├── 08:00 → Livre
+ ├── 08:30 → Atendimento / Responsável
+ ├── 09:00 → Reserva / descrição
+ └── ...
+
+Sala 2
+ ├── 08:00 → Livre
+ ├── 08:30 → Livre
+ └── ...
+Essa estrutura já começa a preparar a API para a construção posterior das telas gráficas de ocupação.
+
+8.22. Estado dos endpoints de leitura
+Ao final desta etapa, o conjunto de leitura já existente foi consolidado.
+Pacientes
+GET /cadastros/pacientes/busca
+GET /cadastros/pacientes
+GET /cadastros/pacientes/{id}
+com busca avançada, filtros combinados, ordenação e tratamento de acentos.
+Colaboradores
+Passaram a possuir busca, detalhe, funções e demais consultas cadastrais.
+Atendimentos
+Foram mantidas as consultas de atendimento, histórico e status.
+Agenda
+GET /agendamentos
+GET /agenda/dia
+Relatórios
+GET /relatorio/agenda-dia
+GET /relatorio/ocupacao
+Histórico
+GET /atendimentos/paciente/{id}
+Esse conjunto representa a primeira camada significativa de leitura do novo sistema.
+
+8.23. O que ainda falta na camada de leitura
+Mesmo com o avanço significativo, a camada de leitura ainda não estava encerrada.
+Foram identificados como próximos endpoints possíveis os relacionados a tabelas de domínio:
+GET /cadastros/salas
+GET /cadastros/horarios
+GET /cadastros/tipos-frequencia
+GET /cadastros/estados-civis
+Além de relatórios como:
+frequência por período
+atendimentos por supervisor
+ocupação de salas
+pacientes com retorno pendente
+e eventualmente listas específicas, como pacientes com atendimentos ativos.
+Essas funcionalidades passaram a formar o backlog imediato da camada de leitura.
+
+8.24. Conclusão da etapa
+O trabalho deste dia produziu uma evolução importante em duas frentes simultâneas.
+No banco
+O novo_db_cenps_20260817 passou a incorporar estruturas que ainda faltavam:
+estado
+agenda_externa
+agendaprimeiroatendimento
+atendimento_familiares
+além de manter as estruturas corrigidas anteriormente, como estados_civis.
+A reconstrução passou a ser realizada por um único processo completo e reexecutável, preservando a lógica de dependências entre tabelas.
+Na API
+A camada de leitura começou a adquirir características mais próximas de uma API definitiva:
+busca funcional
+filtros combinados
+busca parcial
+ignoração de acentos
+ordenação
+respostas específicas por tela
+relatórios especializados
+organização por módulos
+A busca avançada de pacientes foi particularmente importante porque transformou uma necessidade concreta da interface em uma regra de negócio formal da API.
+O problema com unaccent também produziu uma lição importante para a arquitetura do ambiente:
+configurações e extensões pertencem ao banco PostgreSQL específico que a aplicação utiliza; possuir a extensão em outro banco da mesma instância não resolve o problema.
+Por fim, a reconstrução do banco e a reorganização do main.py deixaram o projeto em uma posição mais madura: a aplicação já dispõe de uma camada relevante de leitura, mas ainda falta completar alguns endpoints de consulta antes de iniciar a implementação das operações de escrita e atualização.
+Essa decisão — concluir primeiro a leitura, depois a escrita — passou a ser uma das diretrizes de desenvolvimento adotadas para a sequência do projeto.
+
+9. Expansão dos Endpoints de Leitura e Consolidação dos Relatórios
+A etapa de hoje deu continuidade à estratégia estabelecida no capítulo anterior: concluir primeiro a camada de leitura da API, deixando as operações de escrita e atualização para uma fase posterior.
+O trabalho concentrou-se em três frentes principais: completar informações cadastrais ainda ausentes, ampliar a seção de Agenda com novas consultas e avançar significativamente nos relatórios, especialmente no relatório de atendimentos por responsável.
+Também surgiu, durante os testes, uma questão de desempenho que levou à investigação da diferença entre o tempo de execução da consulta no PostgreSQL e o tempo necessário para a API processar e entregar uma resposta extensa.
+
+9.1. Inclusão do cadastro de familiares dos pacientes
+O primeiro endpoint desenvolvido no dia surgiu de uma funcionalidade que ainda não havia sido contemplada na API.
+Na ficha completa do paciente existe uma opção para consultar seus familiares. A associação é feita diretamente através do:
+paciente_id
+A regra funcional estabelecida foi:
+Paciente
+   ↓
+familiares
+e a API deveria retornar:
+Prontuário HC
+Nome
+Grau de parentesco
+Além dessas informações, foi mantido também o id do familiar, útil para futuras operações de edição e exclusão. 
+Foi criado:
+GET /cadastros/pacientes/{paciente_id}/familiares
+posicionado deliberadamente logo depois da ficha completa do paciente e antes da seção de colaboradores, preservando a organização lógica dos endpoints de cadastro. 
+A consulta verifica primeiro se o paciente existe e, caso contrário, retorna:
+404 - Paciente não encontrado
+Os familiares são então buscados através de familiares.paciente_id e ordenados alfabeticamente pelo nome. 
+O resultado foi particularmente significativo porque esse foi o primeiro endpoint do dia a ser testado e funcionou de primeira, sem necessidade de correções. 
+
+9.2. Novo endpoint para reservas de salas
+A segunda necessidade identificada estava na Agenda.
+A tela de reservas permite informar uma data e visualizar:
+Dia
+Nome
+Sala
+Horário
+Foi definido que esse endpoint deveria permanecer dentro da seção Agenda, imediatamente antes dos Relatórios.
+A estrutura do banco utilizada foi:
+agendamentos
+      │
+      ├── horarios
+      │
+      ├── salas
+      │
+      └── agenda_externa
+A tabela agenda_externa fornece o nome descritivo da reserva, enquanto 

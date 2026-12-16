@@ -1,0 +1,483 @@
+.
+ATENDIMENTOAGENDA
+Relaciona:
+AGECODIGO → AGENDA
+ATECODIGO → ATENDIMENTO
+TIFCODIGO → TIPOFREQUENCIA
+ACOANO
+Sua função principal é permitir múltiplos atendimentos associados a uma mesma agenda.
+Portanto:
+AGENDA 1
+   │
+   ├── ATENDIMENTO A
+   ├── ATENDIMENTO B
+   ├── ATENDIMENTO C
+   └── ...
+é possível graças a essa tabela.
+ATENDIMENTOFAMILIARES
+A segunda ponte é:
+AGECODIGO → AGENDA
+ATECODIGO → ATENDIMENTO
+FAMCODIGO → FAMILIARES
+Ela representa a participação de familiares em uma determinada combinação de atendimento e agenda.
+Portanto, o legado separa explicitamente:
+Paciente em grupo
+        ↓
+ATENDIMENTOAGENDA
+
+Familiar em sessão
+        ↓
+ATENDIMENTOFAMILIARES
+Essa diferença é arquiteturalmente significativa e não deve ser perdida na migração.
+
+4.11. TIPOFREQUENCIA
+TIPOFREQUENCIA funciona como domínio associado à participação do atendimento na agenda:
+TIFCODIGO       PK
+TIFSIGLA
+TIFDESCRICAO
+Sua chave é referenciada por ATENDIMENTOAGENDA.
+Isso demonstra que nem todas as tabelas do banco são entidades principais. Algumas existem essencialmente para fornecer domínios controlados às entidades operacionais.
+
+4.12. COLABORADOR e FUNCAO
+O sistema possui um núcleo específico para os profissionais e usuários.
+COLABORADOR contém:
+COLCODIGO       PK
+COLNOME
+COLMATRICULA
+COLSENHA
+COLSTATUS
+COLRESPONSAVEL
+COLSUPERVISOR
+COLADMINISTRATIVO
+FUNCODIGO       FK
+A tabela FUNCAO contém:
+FUNCODIGO       PK
+FUNDESCRICAO
+Portanto:
+FUNCAO
+   │
+   └──< COLABORADOR
+A tabela AGENDA então utiliza colaboradores em diferentes papéis, através de campos como:
+AGERESPONSAVEL
+AGESUPERVISOR
+AGESUPERVISOR2
+Isso mostra uma limitação importante do modelo antigo: o número de papéis profissionais possíveis está incorporado fisicamente na tabela.
+Em outras palavras, a estrutura suporta três posições específicas, e não uma quantidade arbitrária de profissionais.
+
+4.13. SESSAO — evolução clínica
+A tabela SESSAO representa o registro da evolução clínica.
+Possui:
+SESCODIGO       PK
+SESNUMERO
+SESDATA
+SESHORAINICIO
+SESHORAFIM
+SESRESUMO
+ATECODIGO       FK
+AGECODIGO       FK
+PROCODIGO       FK
+Sua função pode ser compreendida como:
+PACIENTE
+   ↓
+ATENDIMENTO
+   ↓
+SESSAO
+enquanto o vínculo com AGENDA permite relacionar a evolução ao evento temporal em que ocorreu.
+PROCEDIMENTO funciona como domínio:
+PROCODIGO
+PRONUMERO
+PRODESCRICAO
+
+4.14. ACOLHIMENTO — uma arquitetura diferente dentro do próprio banco
+ACOLHIMENTO é uma das estruturas mais particulares do sistema.
+Ao contrário das tabelas mais normalizadas do núcleo, ela concentra uma quantidade muito grande de informações de formulário em uma única tabela.
+A chave é composta:
+ACOCODIGO
+ACOANO
+Ela contém informações cadastrais e operacionais:
+ACODIAGNOSTICO
+ACODATA
+ACOPRONTUARIOHC
+ACONOME
+ACOPRONTUARIO
+ACOBAIRRO
+ACOTELEFONEFIXO
+...
+e uma grande quantidade de campos relativos à triagem, situação social, saúde e encaminhamento.
+Entre os campos documentados estão:
+ACOAVALIACAOCAO
+ACOTIPOPACIENTE
+ACOIDADE
+ACOSEXO
+ACOPROFISSAO
+ACORENDAFAMILIAR
+ACOTELEFONECEL
+ACORESOLUCAO
+ACOATENDIDOPOR
+ACODATARESOLUCAO
+ACOOBSERVACAO
+ACOENTREVISTADO
+ACOENDERECO
+ACOEMAIL
+ACODEMANDA
+ACOFЕZPSICOTERAPIA
+ACOTRATAMENTOPSIQUIATRICO
+ACOTOMAMEDICAMENTO
+ACOMEDICOS
+ACOPARECERDESC
+ACONROSESSOES
+...
+A própria estrutura física confirma que se trata de uma tabela extremamente larga.
+Além disso, ela mantém relações com o núcleo operacional:
+PACCODIGO
+AGECODIGO
+ATECODIGO
+e índices específicos para essas relações.
+Isso revela um padrão arquitetural típico de sistemas antigos: a tela de triagem foi transformada praticamente em uma representação direta no banco, com cada resposta ou característica possuindo sua própria coluna.
+
+4.15. O que o Dossiê acrescenta ao Diagrama ER
+Aqui está a principal razão pela qual os dois documentos devem permanecer juntos na documentação.
+O Diagrama ER mostra algo como:
+PACIENTE ─────< ATENDIMENTO
+                   │
+                   └────< SESSAO
+Isso é excelente para compreender a topologia.
+Mas o Dossiê informa:
+ATENDIMENTO
+    ATECODIGO INTEGER NOT NULL       PK
+    ATEDATA DATE
+    ATEPESO ...
+    PACCODIGO INTEGER                FK → PACIENTE
+    STACODIGO INTEGER                FK → STATUSATENDIMENTO
+    ATESUPERVISOR INTEGER            FK → COLABORADOR
+    ATERESPONSAVEL INTEGER           FK → COLABORADOR
+Ou seja, o Dossiê responde perguntas que a imagem isoladamente não responde:
+    • qual é a chave primária?
+    • qual é o tipo do campo?
+    • o campo aceita NULL?
+    • qual coluna realiza a relação?
+    • existe uma chave composta?
+    • qual é a cardinalidade implícita?
+    • existem índices?
+    • há campos legados redundantes?
+    • qual estrutura foi criada para resolver uma limitação antiga?
+O exemplo mais expressivo é ATENDIMENTOFAMILIARES.
+O DDL registra explicitamente:
+PRIMARY KEY (
+    FAMCODIGO,
+    ATECODIGO,
+    AGECODIGO
+)
+e duas relações estrangeiras:
+(ATECODIGO, AGECODIGO)
+    → ATENDIMENTOAGENDA
+
+FAMCODIGO
+    → FAMILIARES
+Isso é muito mais preciso do que simplesmente desenhar três linhas ligando caixas.
+
+4.16. O que a arquitetura revela sobre a história do sistema
+A combinação do diagrama com os metadados permite perceber que o banco não nasceu necessariamente com sua estrutura atual.
+Ele apresenta sinais claros de evolução incremental.
+O caso mais evidente é a transição:
+AGENDA
+   │
+   └── paciente direto
+para:
+AGENDA
+   │
+   └── ATENDIMENTOAGENDA
+           │
+           ├── Atendimento 1
+           ├── Atendimento 2
+           └── Atendimento N
+A estrutura antiga não foi eliminada quando a regra de negócio mudou. Ela foi mantida e uma nova camada foi adicionada.
+O mesmo ocorre na questão dos familiares, que recebeu uma segunda tabela associativa.
+Isso explica por que simplesmente converter tabela por tabela seria uma estratégia perigosa: a estrutura física do Firebird contém decisões históricas que não correspondem necessariamente à regra de negócio final.
+
+4.17. O banco legado como "DNA" do sistema
+Por esse motivo, o Dossiê Arquitetural e o Diagrama ER passam a ter uma função maior do que a de simples documentação técnica.
+Juntos, eles permitem reconstruir:
+ENTIDADES
+    ↓
+ATRIBUTOS
+    ↓
+CHAVES
+    ↓
+RELACIONAMENTOS
+    ↓
+CARDINALIDADES
+    ↓
+DOMÍNIOS
+    ↓
+REGRAS IMPLÍCITAS
+    ↓
+EVOLUÇÃO HISTÓRICA
+    ↓
+LIMITAÇÕES DO MODELO
+O material chegou a ser caracterizado como o "DNA do sistema antigo", justamente porque a combinação da estrutura física com o diagrama permite compreender não apenas o que existe, mas como o sistema operava.
+
+4.18. Implicações para a reconstrução no PostgreSQL
+O dossiê também estabeleceu os princípios para a próxima etapa.
+O novo banco não deveria simplesmente reproduzir:
+AGEPACIENTE
+ATECODIGO
+AGERESPONSAVEL
+AGESUPERVISOR
+AGESUPERVISOR2
+como existem no Firebird.
+A análise revelou que algumas dessas estruturas são consequências de limitações históricas.
+Por exemplo, a relação paciente-agenda deveria ser normalizada através de uma tabela associativa única, capaz de representar tanto:
+1 paciente
+quanto:
+N pacientes
+sem mudar a estrutura da agenda.
+Da mesma forma, os três campos de profissionais da agenda poderiam ser substituídos por uma tabela associativa capaz de representar uma quantidade variável de profissionais.
+E a estrutura extremamente larga de ACOLHIMENTO poderia, em uma futura modelagem, ser substituída por uma estrutura mais flexível, como JSONB ou um modelo de respostas normalizado.
+
+4.19. Conclusão arquitetural
+A análise conjunta do Dossiê Arquitetural: Estrutura Física e Metadados (Firebird) e do Diagrama de Entidade-Relacionamento (Legado — Firebird) fornece uma representação textual suficientemente completa para que a imagem do diagrama deixe de ser indispensável à compreensão do banco.
+O diagrama continua sendo extremamente útil porque permite visualizar rapidamente a topologia.
+Entretanto, o dossiê textual registra aquilo que uma imagem não consegue representar adequadamente:
+nomes exatos das tabelas, nomes exatos das colunas, tipos físicos, obrigatoriedade, chaves primárias, chaves compostas, chaves estrangeiras, índices e particularidades estruturais.
+E a análise arquitetural acrescenta uma terceira camada:
+a interpretação funcional e histórica dessas estruturas.
+Assim, a documentação passa a representar o banco legado em três níveis:
+                 BANCO FIREBIRD
+                       │
+          ┌────────────┼────────────┐
+          │            │            │
+          ▼            ▼            ▼
+      DIAGRAMA      DOSSIÊ       ANÁLISE
+         ER        FÍSICO       ARQUITETURAL
+          │            │            │
+          ▼            ▼            ▼
+     Topologia      Metadados    Significado
+     Relações       Tipagem      funcional
+     Cardinalidade  Constraints  histórico
+                                  limitações
+                                  decisões
+O resultado é mais poderoso do que qualquer uma dessas representações isoladamente.
+O diagrama mostra onde as coisas estão.
+O dossiê mostra exatamente o que elas são.
+A análise arquitetural explica por que elas estão assim e o que isso significa para a migração.
+Essa documentação passa, portanto, a constituir a especificação técnica do banco legado sobre a qual devem se apoiar tanto a remodelagem do PostgreSQL quanto o futuro processo de migração dos dados.
+
+5. Segunda etapa prática — Reconstrução do banco e primeira migração operacional
+5.1. Objetivo desta etapa
+Com a engenharia reversa do Firebird concluída, o projeto passou da fase de investigação para a fase de construção efetiva.
+O objetivo estabelecido foi separar definitivamente dois usos distintos do PostgreSQL:
+legado_clips — armazenamento dos dados brutos extraídos do Firebird, destinado à preservação, auditoria e conferência;
+novo_db_cenps — banco operacional, com uma estrutura relacional reconstruída e adequada ao novo sistema.
+Essa separação é importante porque impede que o banco operacional seja tratado como uma cópia indiscriminada do banco legado.
+O trabalho realizado nesta etapa teve, portanto, duas frentes paralelas:
+                    FIREBIRD
+                       │
+             ┌─────────┴─────────┐
+             │                   │
+             ▼                   ▼
+      MIGRAÇÃO BRUTA      RECONSTRUÇÃO
+             │             DO MODELO
+             ▼                   ▼
+       legado_clips        novo_db_cenps
+             │                   │
+             │                   ▼
+             │              ETL seletivo
+             │                   │
+             └───────────────────┘
+
+5.2. Estabilização do ambiente de desenvolvimento
+A infraestrutura necessária para a nova etapa foi mantida em funcionamento.
+O Firebird 3.0 e o PostgreSQL passaram a funcionar simultaneamente em containers Docker, permitindo trabalhar com origem e destino ao mesmo tempo.
+O ambiente utiliza:
+firebird_cenps
+    Firebird 3.0
+    porta externa 3051
+
+postgres_cenps
+    PostgreSQL 16
+    porta externa 5432
+O DBeaver permaneceu como ferramenta de administração e inspeção dos bancos.
+Também foi concluído o ambiente Python virtual utilizado para a automação da migração, incluindo as bibliotecas necessárias para comunicação com Firebird e PostgreSQL.
+O princípio adotado foi manter as três camadas independentes:
+Firebird
+   ↓
+Python / ETL
+   ↓
+PostgreSQL
+em vez de fazer a migração exclusivamente através do DBeaver.
+
+5.3. Extração e documentação do DDL original
+Um dos trabalhos centrais desta etapa foi transformar a estrutura física observada no DBeaver em uma especificação técnica utilizável pelo processo de migração.
+Foram extraídos os objetos estruturais do banco Firebird, incluindo tabelas, campos, tipos, chaves e índices.
+Foram identificadas 24 tabelas físicas como parte do universo analisado para a migração bruta.
+Entre as estruturas identificadas estão:
+PACIENTE
+FAMILIARES
+COLABORADOR
+AGENDA
+ATENDIMENTO
+ATENDIMENTOAGENDA
+ATENDIMENTOFAMILIARES
+RESPONSAVEL
+SESSAO
+ACOLHIMENTO
+ACOLHIMENTOCATEGORIAS
+AGENDAPRIMEIROATENDIMENTO
+SESSOESACOLHIMENTO
+HORARIO
+SALAS
+FUNCAO
+STATUSATENDIMENTO
+TIPOFREQUENCIA
+PROCEDIMENTO
+ESTADOCIVIL
+ESTADO
+NUMERACAOLIVRE
+AGENDAEXTERNA
+CATEGORIAACOLHIMENTO
+A partir dessa estrutura foi possível consolidar o primeiro mapa físico confiável do banco e, principalmente, compreender que a migração não poderia simplesmente depender de uma interpretação superficial dos nomes das tabelas.
+
+5.4. Confirmação da arquitetura relacional
+A análise dos metadados e dos dados confirmou o fluxo central:
+AGENDA
+   ↓
+ATENDIMENTOAGENDA
+   ↓
+ATENDIMENTO
+   ↓
+PACIENTE
+Essa estrutura explica como o sistema legado representa atendimentos em grupo.
+Para uma sessão individual, existe uma associação envolvendo um atendimento.
+Para uma sessão coletiva, a mesma agenda pode possuir vários registros em ATENDIMENTOAGENDA, cada um apontando para um atendimento distinto.
+Também foi confirmada a existência da estrutura específica:
+FAMILIARES
+      ↓
+ATENDIMENTOFAMILIARES
+      ↑
+AGENDA / ATENDIMENTO
+Isso demonstra que a lógica de grupos de pacientes e a lógica de participação de familiares não são exatamente a mesma coisa no banco legado.
+
+5.5. Descobertas importantes sobre os dados reais
+A análise dos dados permitiu ir além da estrutura teórica do DDL.
+Uma das descobertas foi que o campo:
+AGENDA.AGEPACIENTE
+não representa, na prática, a relação completa entre agenda e pacientes.
+A relação efetiva deve ser buscada através do vínculo com ATENDIMENTO e, para as situações de multiplicidade, através de ATENDIMENTOAGENDA.
+Também foi constatado que a integridade relacional dos dados analisados não apresentava registros órfãos relevantes no levantamento realizado.
+Outra descoberta importante foi a natureza de V_ULTIMA_SESSAO.
+Apesar do nome sugerir uma view, a estrutura analisada apresentava características de armazenamento físico de informações de última sessão, utilizada como apoio à geração de relatórios.
+Para o banco novo, foi adotada outra estratégia: a informação deverá ser obtida dinamicamente a partir dos dados operacionais.
+
+5.6. Identificação das estruturas que não deveriam ser reproduzidas
+A análise serviu também para separar a arquitetura necessária da estrutura histórica do legado.
+O módulo de ACOLHIMENTO e suas estruturas associadas foi mantido na camada de preservação histórica, mas não foi incorporado ao núcleo operacional reconstruído.
+A mesma lógica foi aplicada a estruturas cujo papel pode ser substituído por mecanismos nativos do PostgreSQL ou por views.
+Assim, a migração operacional não deveria ser:
+24 tabelas Firebird
+       ↓
+24 tabelas PostgreSQL
+mas sim:
+24 tabelas Firebird
+       ↓
+análise das regras
+       ↓
+modelo operacional reconstruído
+
+5.7. Criação do banco legado_clips
+Foi criado um banco PostgreSQL separado denominado:
+legado_clips
+Sua função é armazenar a cópia bruta do legado.
+Ele não deve ser confundido com o banco operacional.
+A finalidade desse banco é:
+    • preservar os dados originais;
+    • permitir auditoria;
+    • permitir comparação entre Firebird e PostgreSQL;
+    • servir de referência durante o desenvolvimento;
+    • possibilitar a repetição da extração sem alterar o modelo operacional.
+Esse banco deve ser tratado essencialmente como uma camada de preservação histórica.
+
+5.8. Desenvolvimento do migrar_legado_final.py
+Foi desenvolvida uma nova versão do processo de migração bruta:
+migrar_legado_final.py
+O programa realiza a leitura do Firebird e grava os dados no PostgreSQL utilizando o padrão de conexão direta que já havia se mostrado confiável anteriormente.
+A convenção adotada foi acrescentar:
+LEG_
+aos nomes das tabelas.
+Assim:
+AGENDA
+torna-se:
+LEG_AGENDA
+e:
+PACIENTE
+torna-se:
+LEG_PACIENTE
+Os identificadores foram mantidos em maiúsculas, utilizando aspas duplas na criação das tabelas PostgreSQL.
+
+5.9. Problema de codificação e solução definitiva
+Durante os testes de importação surgiu novamente um problema importante com caracteres acentuados.
+Uma abordagem inicial utilizando charset='NONE' e posterior decodificação manual como UTF-8 produziu caracteres corrompidos.
+A solução adotada foi abandonar a decodificação manual e estabelecer o charset diretamente na conexão Firebird:
+charset="ISO8859_1"
+O driver fdb passa então a realizar a conversão apropriada para Unicode.
+Essa solução foi considerada a forma correta de tratar os dados do legado, evitando manipulações posteriores que poderiam alterar os caracteres.
+Esse ponto deve permanecer registrado como uma regra importante para futuras execuções do ETL:
+Não aplicar decode('utf-8') manualmente sobre os dados do Firebird quando a codificação real do banco não for UTF-8.
+
+5.10. Primeira importação bruta bem-sucedida
+A execução de migrar_legado_final.py conseguiu importar as 24 tabelas do Firebird para legado_clips.
+Entre os resultados registrados estão:
+LEG_AGENDA             160.052
+LEG_RESPONSAVEL        120.223
+LEG_ATENDIMENTOAGENDA  114.762
+LEG_PACIENTE             12.393
+LEG_ATENDIMENTO           5.753
+LEG_COLABORADOR           1.549
+LEG_FAMILIARES               839
+Além dessas, outras tabelas foram importadas.
+O volume de LEG_AGENDA, especialmente os 160.052 registros, tornou-se uma das principais referências utilizadas para validar as migrações posteriores.
+
+5.11. Criação do banco operacional novo_db_cenps
+Paralelamente ao banco bruto, foi criado:
+novo_db_cenps
+Esse banco possui finalidade completamente diferente.
+Enquanto:
+legado_clips
+representa o dado bruto do Firebird,
+novo_db_cenps
+representa a nova estrutura operacional.
+Foi criado um novo DDL baseado no conhecimento obtido através da engenharia reversa.
+A nova estrutura utiliza recursos modernos do PostgreSQL, incluindo:
+BIGINT
+BOOLEAN
+TIME
+JSONB
+FOREIGN KEY
+e elimina diversas características herdadas desnecessariamente do banco antigo.
+
+5.12. Primeiras correções na modelagem operacional
+Durante a construção do banco novo foram identificadas estruturas do Firebird que não deveriam ser copiadas literalmente.
+Relação com paciente
+A relação equivalente a:
+paciente_id
+não foi mantida diretamente na tabela de agendamentos.
+O motivo foi confirmado pelos dados reais: a relação do paciente com a agenda é determinada através dos vínculos de atendimento.
+Assim, o modelo evita duplicar a relação:
+agenda → paciente
+e:
+agenda → atendimento → paciente
+simultaneamente.
+Campos ligados ao Acolhimento
+Também foram eliminados de atendimento_agenda campos herdados do módulo de Acolhimento que não fazem parte da estrutura operacional adotada.
+Views
+As views que ainda apontavam para colunas removidas precisaram ser reescritas.
+Duas estruturas receberam atenção especial:
+vw_agenda_consolidada
+ultima_sessao
+A primeira passou a utilizar a estrutura relacional válida do novo banco.
+A segunda foi reconstruída para obter a última sessão a partir dos dados operacionais, em vez de depender de uma tabela física de apoio.
+
+5.13. Problema encontrado durante o ETL operacional: agendamentos não eram inseridos
+O primeiro ETL operacional não produziu os agendamentos esperados.
+A investigação mostrou que a lógica de validação comparava identificadores de tipos diferentes.
+Os IDs existentes no PostgreSQL eram números inteiros, enquanto os valores usados durante a compar

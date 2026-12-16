@@ -1,0 +1,259 @@
+s evitados em relação à regra ampla de qualquer DESM	473
+Conflitos históricos de dupla ocupação preservados	15
+A distribuição temporal dos 1.141 casos revelou forte concentração histórica:
+Período	Casos	Participação
+2007–2008	1.126	98,7%
+2011–2013	15	1,3%
+2014 em diante	0	0%
+Total	1.141	100%
+A concentração em 2007 e 2008 coincide com a era operacional anteriormente identificada no estudo do legado, caracterizada pelo padrão de atendimento sem conversão regular dos primeiros atendimentos.
+A distribuição também ajudou a dimensionar a relevância operacional do fenômeno. Embora os registros sejam importantes para a fidelidade histórica e para a disponibilidade das salas, a concentração em datas antigas reduz a probabilidade de interferência na rotina atual.
+44.2.5. Decisão sobre a apresentação visual dos registros históricos
+Foi discutida a possibilidade de alterar a apresentação da Agenda do Dia para esmaecer também os agendamentos cuja categoria calculada fosse DESM, mesmo quando o campo desmarcou permanecesse falso.
+A proposta não foi aplicada.
+A decisão considerou a concentração dos 1.141 casos em datas anteriores a 2014 e a ausência de ocorrências a partir daquele ano. Não se identificou justificativa prática suficiente para alterar a apresentação visual de todas as telas em razão de um fenômeno predominantemente histórico.
+Essa decisão não significa que toda duplicidade visual seja tecnicamente impossível. O que se concluiu foi que o risco operacional é baixo, considerando a distribuição temporal dos registros. A proteção contra reversão de frequência, descrita adiante, resolve uma situação específica: impedir que um agendamento desmarcado volte a ocupar um horário que já foi utilizado por outro agendamento.
+
+44.3. Criação e correção da view vw_agendamento_ocupado
+44.3.1. Objetivo da centralização
+A aplicação da regra DESM em vw_agendamento_categoria exigiu revisar os pontos do backend que verificavam disponibilidade de sala, edição de agendamentos e conflitos de ocupação.
+Manter a regra repetida em diferentes endpoints permitiria que cada operação utilizasse um critério ligeiramente diferente. A disponibilidade poderia indicar que um horário está livre, enquanto a criação de um agendamento poderia rejeitá-lo por considerá-lo ocupado.
+Para evitar essa divergência, foi criada a view:
+vw_agendamento_ocupado
+Seu objetivo é fornecer uma fonte única para determinar quais registros continuam ocupando um horário, considerando data, sala e horário.
+44.3.2. Primeira versão e problema identificado
+A primeira versão da view combinava o status do agendamento, o tipo de sessão e a categoria calculada em vw_agendamento_categoria.
+Nos testes, foi observada uma divergência importante: a view produzia uma diferença líquida de apenas 868 registros em relação à regra antiga, embora 1.141 agendamentos tivessem passado a ser classificados como DESM.
+Além disso, a quantidade de conflitos de dupla ocupação subiu de 15 para 27.
+A investigação identificou que a primeira definição não mantinha explicitamente a condição desmarcou = false. Isso permitia que registros com desmarcou=true, mas ainda classificados como NOFREQ por possuírem status A, voltassem a integrar a lista de ocupações.
+Foram identificados 273 registros nessa situação. Eles explicavam a diferença entre os 1.141 casos que deveriam deixar de ocupar horários e a redução líquida de apenas 868 observada na primeira versão.
+44.3.3. Correção da view
+A view foi corrigida para exigir explicitamente:
+    • status diferente de cancelado (C), admitindo status nulo;
+    • desmarcou = false;
+    • para sessões que não são reservas, categoria diferente de DESM;
+    • para reservas, manutenção da regra específica de desmarcou = false.
+A definição corrigida passou a ser:
+CREATE VIEW vw_agendamento_ocupado AS
+SELECT a.*
+FROM agendamentos a
+LEFT JOIN vw_agendamento_categoria vc
+    ON vc.agendamento_id = a.id
+WHERE (a.status IS NULL OR a.status != 'C')
+  AND a.desmarcou = false
+  AND (
+    COALESCE(a.tipo_sessao, '') = 'Reserva'
+    OR COALESCE(vc.categoria, 'INCONS') <> 'DESM'
+  );
+A condição explícita sobre desmarcou é importante porque a categoria calculada não substitui integralmente esse indicador. Um registro pode apresentar uma combinação inconsistente entre status e flag, e a view precisa preservar o comportamento histórico de que um agendamento com desmarcou=true não ocupa o horário.
+As reservas continuam sendo tratadas separadamente, pois não participam da classificação comum de frequências em vw_agendamento_categoria.
+44.3.4. Validação quantitativa
+Após a correção, a comparação entre a regra antiga e a nova apresentou o resultado esperado:
+Critério	Quantidade
+Ocupações pela regra antiga	147.393
+Ocupações pela nova view	146.252
+Diferença	1.141
+A diferença corresponde exatamente aos agendamentos que passaram a ser classificados como DESM e que, antes, ainda eram considerados ocupantes do horário.
+A quantidade de conflitos de dupla ocupação permaneceu em 15, o mesmo patamar identificado no diagnóstico anterior de 29/10.
+A view foi considerada correta e aplicada ao banco em uso.
+44.3.5. Endpoints e funções migrados para a fonte única
+Foram realizadas oito substituições iniciais em pontos de verificação de ocupação e, posteriormente, mais duas nos endpoints de criação de agendamentos.
+A relação consolidada ficou assim:
+Nº	Endpoint ou função	Operação
+1	PATCH /cadastros/atendimentos/{id}/status	Verificação de sessão futura e ocupação
+2	GET /agenda/disponibilidade	Consulta de horários livres
+3	POST /agenda/frequencia/limpar	Verificação antes da limpeza
+4	PATCH /agenda/agendamentos/{id}	Edição e verificação de conflito
+5	GET /agenda/reservas	Listagem de reservas
+6	_coletar_conflitos	Verificação interna de conflitos
+7	POST /agenda/reservas/verificar	Verificação prévia de disponibilidade
+8	GET /relatorio/ocupacao	Relatório de ocupação
+9	POST /agenda/novo-agendamento	Criação de agendamento regular
+10	POST /agenda/primeiro-atendimento	Criação de primeiro atendimento
+Os dois últimos endpoints mereceram atenção especial porque ainda utilizavam consultas diretas à tabela agendamentos, com a regra antiga baseada em desmarcou = false e status diferente de C.
+Se não fossem corrigidos, o operador poderia visualizar um horário como livre na disponibilidade, mas receber uma mensagem de sala ocupada ao tentar criar um agendamento. A substituição por vw_agendamento_ocupado eliminou essa divergência.
+44.3.6. Testes de fumaça
+Após as substituições, foram executados testes de fumaça nos seguintes recursos:
+Recurso	Resultado
+GET /agenda/dia	OK — HTTP 200
+GET /agenda/disponibilidade	OK — HTTP 200
+GET /agenda/reservas	OK — HTTP 200
+GET /relatorio/ocupacao	OK — HTTP 200
+POST /agenda/reservas/verificar	OK — resposta válida
+No teste de reservas, o campo todas_livres retornou False para a célula consultada. O resultado foi interpretado como esperado, pois o horário utilizado no teste estava ocupado. O endpoint respondeu normalmente e não apresentou erro de integração com a view.
+Também foram aplicadas as verificações de sintaxe do backend com python3 -m py_compile main.py.
+
+44.4. Proteção contra reversão de frequência DESM — Nota 1
+44.4.1. Situação que precisava ser protegida
+A nova classificação permite que registros historicamente desmarcados, mesmo quando desmarcou=false, deixem de ocupar o horário se a categoria calculada for DESM.
+Isso cria uma consequência operacional legítima: outro agendamento pode ser criado no mesmo horário, porque o anterior já não é considerado ocupante.
+Entretanto, depois que o novo agendamento passa a ocupar o horário, não deve ser permitido reverter o primeiro registro de DESM para uma frequência ativa, pois isso criaria uma ocupação simultânea.
+A proteção correspondente já havia sido introduzida no fluxo de frequência e foi retomada para testes específicos.
+44.4.2. Casos de teste
+Foram pesquisados dois conjuntos de situações no banco.
+Caso A — Deve bloquear
+Agendamento classificado como DESM, com outro agendamento ativo na mesma data, sala e horário.
+Resultado esperado: impedir a alteração da frequência de DESM para COMP, pois o horário já está sendo ocupado por outro registro.
+Caso B — Deve permitir
+Agendamento classificado como DESM, sem outro agendamento ocupando o mesmo horário.
+Resultado esperado: permitir a alteração da frequência, pois não existe conflito.
+44.4.3. Teste na interface
+O usuário realizou os testes no navegador utilizando registros reais identificados pelas consultas.
+Os dois comportamentos ocorreram como esperado:
+    • no Caso A, a reversão foi bloqueada;
+    • no Caso B, a alteração foi permitida.
+O resultado foi confirmado pelo usuário como satisfatório.
+A proteção utiliza o critério centralizado de ocupação e evita que uma sessão historicamente desmarcada volte a ocupar um horário depois que outro agendamento já foi criado.
+É importante registrar que essa proteção não elimina os 15 conflitos históricos de dupla ocupação identificados no banco, nem altera retroativamente os registros. Ela atua especificamente sobre a tentativa de reativar um agendamento quando existe outra ocupação no mesmo horário.
+
+44.5. Correção da classificação de PAs convertidos
+44.5.1. Problema identificado
+Durante a verificação de registros reais na Agenda do Dia, foi identificado um caso em que o agendamento aparecia como INCONS, embora sua frequência atual justificasse outra classificação.
+O caso de referência foi:
+Campo	Valor
+Agendamento	187346
+Data	07/04/2026
+Horário	11:00
+Sala	15
+Tipo de sessão	Individual
+A investigação identificou uma característica importante dos PAs convertidos.
+Quando um primeiro atendimento é convertido em paciente formal (virou_paciente=true), a frequência registrada no PA pode permanecer como histórico, sem ser atualizada conforme as frequências posteriores do atendimento formal.
+A fonte atualizada passa a ser atendimento_agenda (AA), que contém o vínculo com o paciente convertido e sua frequência efetiva.
+A view anterior considerava simultaneamente a frequência do PA e a frequência do AA. Assim, um COMP antigo, gravado como valor padrão no PA, podia influenciar indevidamente a classificação mesmo quando o AA já apresentava DESM.
+44.5.2. Regra aplicada
+O ramo da view responsável por ler agendaprimeiroatendimento passou a considerar somente os registros ainda não convertidos:
+WHERE pa.virou_paciente = false
+Quando o PA já foi convertido, sua frequência deixa de interferir na classificação atual. A fonte autoritativa passa a ser o vínculo formal em atendimento_agenda.
+44.5.3. Replicação da correção nos relatórios
+A mesma lógica de classificação também existia diretamente no código Python de três endpoints, de forma duplicada em relação à view.
+Foram corrigidos:
+    • /relatorio/atendimentos-paciente;
+    • /relatorio/atendimentos-responsavel;
+    • /relatorio/atendimentos-por-supervisor.
+Sem essa correção, a view poderia classificar corretamente o agendamento, mas os relatórios ainda poderiam produzir um falso INCONS ao considerar a frequência antiga do PA convertido.
+44.5.4. Resultado da correção
+A distribuição antes e depois da alteração foi:
+Categoria	Antes	Depois	Diferença
+INCONS	7.078	7.063	−15
+DESM	15.095	15.106	+11
+OK	74.080	74.068	−12
+NC	4.842	4.850	+8
+NJ	10.878	10.885	+7
+FALTA	437	438	+1
+NOFREQ	49.211	49.211	0
+Total	161.621	161.621	0
+O total de registros permaneceu inalterado. A alteração corrigiu a classificação sem excluir ou modificar os registros históricos.
+Também foram identificados dois casos de PA convertido sem linha correspondente em atendimento_agenda:
+    • Agendamento 140835, de 14/12/2018;
+    • Agendamento 141698, de 02/04/2019.
+Ambos permaneceram classificados como NOFREQ, pois apresentavam status A. Não foi realizada fabricação de vínculo ou frequência para esses casos.
+
+44.6. Frequências ausentes e preservação dos registros históricos
+44.6.1. Universo dos 65 agendamentos com vínculo incompleto
+A investigação anterior havia registrado 63 agendamentos de Grupo-família com o campo legado de responsável preenchido, mas sem correspondente registro na tabela agenda_responsaveis.
+A nova conferência ampliou o universo para 65 registros:
+Grupo	Quantidade
+Grupo-família com pacientes associados	54
+Grupo-família sem pacientes associados (cascas vazias)	9
+Individual com pacientes associados	2
+Total	65
+A comparação com os bancos de origem e de migração confirmou que os 65 registros também existem no material derivado do Firebird original. A ausência do vínculo em agenda_responsaveis não foi introduzida pela migração.
+A verificação dos registros físicos em papel, realizada em 04/11/2026, confirmou que os casos examinados correspondiam a atendimentos reais. O vínculo do profissional com a sessão havia se perdido no legado.
+A decisão permanece a mesma:
+    • não excluir os atendimentos dos relatórios;
+    • não fabricar frequência COMP para preencher o vínculo ausente;
+    • não recriar os agendamentos históricos em bloco;
+    • manter a ausência do vínculo identificável, sem alterar o histórico original.
+44.6.2. Representação de frequência nula nos relatórios
+Foi retomado o problema de frequência nula no relatório por paciente.
+O frontend utilizava:
+resp?.frequencia ?? 'COMP'
+Quando o backend retornava null, a interface substituía a ausência por COMP, mesmo sem registro real de comparecimento.
+O fallback foi removido. A ausência passou a ser representada por —, sem inventar uma frequência.
+Os endpoints de relatório também receberam comentários explicativos para registrar a origem histórica do problema:
+    • /relatorio/atendimentos-paciente;
+    • /relatorio/atendimentos-responsavel;
+    • /relatorio/atendimentos-por-supervisor.
+A correção preserva a visibilidade dos registros e evita que o operador interprete como comparecimento uma frequência que não existe no banco.
+44.6.3. Distinção entre frequência vazia e frequência ausente
+Foi registrada uma segunda situação que não deve ser confundida com o Cenário 1.
+Quando o agendamento apresenta status A, a frequência ainda não foi processada. Apesar disso, o banco pode conter COMP como valor padrão de criação (tipo_frequencia_id=1).
+Esse valor padrão não representa comparecimento efetivo. Exibi-lo como COMP enquanto o status indica sessão pendente é enganoso.
+Foi adotada a seguinte regra:
+Situação	Apresentação
+Status A — frequência não processada	Célula vazia
+Status diferente de A, com frequência registrada	Badge correspondente à frequência
+Status F, mas frequência inexistente no registro	—
+O ajuste foi aplicado nas seguintes telas:
+    • Relatorios/AgendaDia.tsx;
+    • Relatorios/AgendaPeriodo.tsx;
+    • Relatorios/AtendimentosPaciente.tsx;
+    • Relatorios/AtendimentosResponsavel.tsx;
+    • Relatorios/AtendimentosSupervisor.tsx;
+    • Relatorios/DetalhamentoAtendimentos.tsx.
+A implementação foi documentada para evitar que futuras alterações confundam o valor padrão de criação com uma frequência efetivamente registrada.
+44.6.4. Helper valorOuVazioHC
+Foi criado em frontend/src/utils/relatorios.tsx o helper:
+valorOuVazioHC
+Sua finalidade é tratar os números de prontuário do Hospital de Clínicas.
+O helper retorna null quando o valor não representa um inteiro positivo. A validação cobre:
+    • null;
+    • undefined;
+    • texto vazio;
+    • zero;
+    • valores negativos;
+    • números decimais;
+    • textos não numéricos.
+O valor zero é particularmente importante porque aparece como placeholder em registros do legado, não representando um identificador válido de prontuário.
+O helper foi utilizado em DetalhamentoAtendimentos.tsx e ficou disponível para outras telas que apresentem o campo Pront. HC.
+
+44.7. Melhoria das mensagens do modal de frequência
+44.7.1. Mensagem para responsável sem vínculo
+Nos casos históricos em que o profissional aparece associado ao agendamento, mas não existe a linha correspondente em agenda_responsaveis, a tentativa de salvar a frequência podia resultar em uma mensagem técnica semelhante a:
+Responsável 140 não está vinculado a este agendamento.
+A mensagem não explicava adequadamente ao operador que se tratava de uma inconsistência herdada do banco original.
+Foi adotada uma mensagem mais clara:
+Não é possível salvar: este atendimento tem vínculo problemático com o responsável desde o banco de dados original. Para corrigir, exclua este registro e recrie-o.
+No backend, a mensagem técnica foi estabilizada para:
+Responsável {id} sem vínculo em agenda_responsaveis para este agendamento — frequência não atualizada.
+A mensagem técnica permanece destinada ao retorno da API, enquanto o frontend apresenta uma orientação mais compreensível ao operador.
+44.7.2. Mensagem paralela para paciente sem vínculo
+Na sequência, foi aplicada a mesma lógica para a situação de paciente sem frequência selecionada.
+A mensagem apresentada passou a ser:
+Não é possível salvar: este atendimento tem vínculo problemático com o paciente desde o banco de dados original. Para corrigir, exclua este registro e recrie-o.
+Nesse caso, não foi necessário alterar o backend. O fluxo já possui tratamento específico para a localização do paciente por identificador ou pelo nome do primeiro atendimento. A mensagem destinada ao operador foi corrigida no frontend.
+44.7.3. Validações
+Após as duas alterações:
+    • a mensagem antiga de responsável sem frequência deixou de aparecer;
+    • a mensagem antiga de paciente sem frequência deixou de aparecer;
+    • as duas mensagens novas passaram a existir no modal;
+    • a mensagem técnica de backend para responsável passou a utilizar a redação estável;
+    • a compilação Python e a compilação TypeScript foram verificadas.
+O ajuste foi concluído sem modificar os dados históricos ou permitir que os vínculos ausentes fossem preenchidos artificialmente.
+
+44.8. Padronização dos filtros dos relatórios
+O componente compartilhado:
+frontend/src/components/FiltrosRelatorio.tsx
+já havia sido criado para concentrar os filtros usados nos relatórios por paciente, responsável e supervisor.
+O componente reúne as opções de consolidação de frequências e de apresentação por categoria:
+    • todos;
+    • realizados;
+    • pendentes;
+    • inconsistentes.
+Os filtros foram posicionados abaixo dos alertas de atenção, conforme a organização anteriormente definida.
+Durante a revisão, foi encontrado um erro residual nos três relatórios. A função limpar() ainda chamava:
+setSomenteRealizados(false)
+A referência ao estado havia ficado obsoleta depois da migração para o componente compartilhado. O estado correspondente já não existia, de modo que a operação de limpeza poderia quebrar a tela.
+A chamada foi substituída por:
+setFiltro('todos')
+A correção foi aplicada em:
+    • AtendimentosPaciente.tsx;
+    • AtendimentosResponsavel.tsx;
+    • AtendimentosSupervisor.tsx.
+Dessa forma, a limpeza passou a retornar o filtro para a opção geral, sem depender de um estado removido.
+Não foi criado um novo componente para estender os filtros a relatórios que não utilizavam originalmente os controles de consolidação. Essa extensão permanece sujeita a uma avaliação específica, para evitar adicionar controles desnecessários a telas com outra finalidade.
+
+44.9. Padronização de Enter e recarga das consultas
+44.9.1. Problema identificado
+Foi retomada uma questão de experiência do operador: em muitas telas, a pesquisa dependia exclusivamente do clique em um botão como Buscar, Pesquisar ou Consultar.
+Além disso, algumas telas não executavam nova consulta quando o operador clicava novamente com os mesmos parâmetros. Era necessário alterar uma data ou outro campo

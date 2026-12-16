@@ -1,0 +1,227 @@
+plicação do primeiro patch: correção do INSERT do E5
+O usuário confirmou a decisão e forneceu o trecho exato de main.py, nas linhas próximas a 3928–3942, para que a alteração fosse feita por meio de uma âncora precisa.
+O bloco anterior continha cinco campos:
+cur.execute("""
+    INSERT INTO atendimentos
+        (paciente_id, status_id, responsavel_id, supervisor_id, data_inicio)
+    VALUES (%s, %s, %s, %s, %s)
+    RETURNING id
+""", (
+    at.paciente_id,
+    and_id,
+    dados.responsaveis_ids[0],
+    dados.supervisor_id,
+    data_ini,
+))
+A substituição removeu somente os dois campos que não deveriam ser informados no novo atendimento e os respectivos argumentos:
+cur.execute("""
+    INSERT INTO atendimentos
+        (paciente_id, status_id, data_inicio)
+    VALUES (%s, %s, %s)
+    RETURNING id
+""", (
+    at.paciente_id,
+    and_id,
+    data_ini,
+))
+O procedimento de aplicação seguiu os cuidados adotados no projeto:
+    1. Criação de uma cópia de segurança de main.py com marca temporal no nome.
+    2. Leitura do arquivo com Python.
+    3. Verificação de que a âncora antiga aparecia exatamente uma vez.
+    4. Substituição do bloco.
+    5. Validação sintática por py_compile.
+    6. Restauração do conteúdo original, prevista para a hipótese de falha na compilação.
+O retorno da execução foi:
+OK - Patch aplicado. Sintaxe validada.
+Portanto, o primeiro patch foi aplicado e a validação de sintaxe foi concluída com sucesso. A alteração não exigiu modificação em qualquer outro ponto do endpoint.
+8. Aplicação do segundo patch: correção dos três atendimentos de teste
+Após a validação do código, foi executada uma atualização controlada no banco novo_db_cenps_20260921.
+O objetivo era corrigir os três atendimentos criados pelos testes anteriores do E5, que haviam herdado indevidamente os valores de responsável e supervisor do agendamento.
+A operação foi delimitada pelos IDs 5849, 5850 e 5851, e continha uma condição adicional para atualizar apenas registros que ainda apresentassem pelo menos um dos dois campos preenchido:
+UPDATE atendimentos
+SET responsavel_id = NULL,
+    supervisor_id = NULL
+WHERE id IN (5849, 5850, 5851)
+  AND (
+      responsavel_id IS NOT NULL
+      OR supervisor_id IS NOT NULL
+  );
+O script realizou uma consulta antes da atualização, executou o UPDATE, confirmou a transação e consultou novamente os mesmos registros.
+8.1. Estado anterior
+id=5849  pac=11663  resp=8  sup=17  ini=2022-06-03
+id=5850  pac=2      resp=8  sup=17  ini=2026-10-09
+id=5851  pac=1182   resp=8  sup=17  ini=2026-10-09
+8.2. Estado posterior
+id=5849  pac=11663  resp=None  sup=None  ini=2022-06-03
+id=5850  pac=2      resp=None  sup=None  ini=2026-10-09
+id=5851  pac=1182   resp=None  sup=None  ini=2026-10-09
+
+Linhas afetadas: 3
+A execução confirmou a atualização de exatamente três registros.
+Os IDs, os pacientes e as datas de início permaneceram iguais. O comando não excluiu nem recriou os atendimentos, tampouco alterou seus outros campos. A intervenção limitou-se aos dois valores considerados incorretos nesses registros de teste.
+Isso é importante para a rastreabilidade: a correção não foi uma limpeza geral da base, mas uma atualização expressamente delimitada aos registros identificados na investigação.
+9. Verificação posterior da distribuição
+Depois dos dois patches, foi executada novamente a consulta de distribuição no PostgreSQL.
+O resultado foi:
+Distribuição atual de atendimentos:
+  resp=NULL       sup=NULL       qtd=5589
+  resp=preenchido sup=preenchido qtd=183
+A soma resultou em 5.772 atendimentos, número compatível com o total da base após a inclusão dos três registros de teste.
+O resultado confirma duas coisas:
+    • Os três registros que estavam preenchidos indevidamente passaram a integrar o grupo NULL/NULL.
+    • Os 183 atendimentos históricos que já possuíam os campos preenchidos continuaram preservados.
+A verificação, portanto, demonstrou o efeito esperado da correção sem alterar o legado histórico importado.
+O total de 5.772 no PostgreSQL não deve ser comparado de maneira isolada com os 5.769 atendimentos do Firebird sem considerar os testes realizados na base nova. A diferença de três registros é conhecida e corresponde aos atendimentos de teste identificados e corrigidos neste capítulo.
+10. Registro da decisão em gerar_contexto_ia.sh
+Com a decisão técnica consolidada e validada no código e no banco, a etapa seguinte foi registrar a regra na documentação gerada automaticamente pelo projeto.
+O arquivo IA_CONTEXT_ATUAL.txt é produzido por gerar_contexto_ia.sh. Por isso, editar apenas o arquivo .txt seria insuficiente: uma geração posterior poderia sobrescrever a alteração.
+O ponto escolhido foi a seção de decisões de negócio registradas no script gerador. Foi acrescentada a subseção:
+6.16. Colunas residuais em atendimentos (res/sup)
+A nota documenta os seguintes aspectos:
+Origem histórica: os campos foram preenchidos no período inicial de operação do sistema, em 2006–2007, e não foram identificados como parte do fluxo moderno.
+Preservação do histórico: os 183 registros históricos com valores preenchidos devem permanecer intactos.
+Localização dos vínculos operacionais: os relacionamentos de responsabilidade e supervisão das sessões permanecem registrados em agendamentos e agenda_responsaveis.
+Decisão de implementação: manter as colunas, documentar sua natureza residual e não preenchê-las nos novos atendimentos criados pelo sistema.
+Impacto no E5: POST /agenda/novo-agendamento passa a inserir apenas paciente_id, status_id e data_inicio.
+Continuidade do E6: o endpoint POST /agenda/converter-paciente já segue esse padrão.
+Proteção contra exclusão: a nota esclarece que a proteção contra exclusão de colaboradores continua sustentada pelos vínculos existentes em agendamentos e agenda_responsaveis, além das referências adicionais verificadas pela função.
+Caso-modelo: a documentação faz referência ao prontuário 12470, cujo atendimento possui responsavel_id = NULL e supervisor_id = NULL.
+O material registra a criação de uma cópia de segurança do próprio gerar_contexto_ia.sh antes da alteração e a utilização de uma âncora textual para inserir a subseção antes do cabeçalho da seção 7.
+Posteriormente, a busca no arquivo gerado confirmou a presença da nova seção:
+576: 6.16. Colunas residuais em atendimentos (res/sup)
+Esse resultado comprova que a subseção estava presente no IA_CONTEXT_ATUAL.txt consultado. Assim, a decisão deixou de existir apenas na conversa: passou a integrar o material utilizado para recuperar o contexto técnico do projeto.
+11. Encerramento do bloco de backend e estado do E5
+Ao final das correções, a parte do E5 relativa à criação dos atendimentos ficou alinhada ao comportamento identificado no legado.
+O estado pode ser resumido da seguinte forma.
+11.1. Backend
+Implementado e corrigido:
+    • Endpoint POST /agenda/novo-agendamento.
+    • Suporte aos quatro tipos de sessão previstos.
+    • Fluxo de resgate dos pacientes sem atendimento anterior, conforme as regras definidas na etapa precedente.
+    • Criação do atendimento sem preenchimento de responsavel_id e supervisor_id.
+    • Correção dos três atendimentos de teste que haviam recebido esses campos.
+    • Validação sintática de main.py.
+    • Conferência da distribuição dos campos depois do UPDATE.
+11.2. Regras preservadas
+A implementação mantém o princípio central de replicação do legado para operações de escrita e exclusão.
+Em especial, não foram alteradas as colunas de responsabilidade e supervisão dos agendamentos, as associações em agenda_responsaveis, as rotinas de exclusão ou de reatribuição de colaboradores, nem os registros históricos preenchidos.
+O ajuste não converte uma decisão sobre dois campos em uma alteração ampla do modelo de responsabilidades. Ele define apenas como os novos atendimentos devem ser criados.
+11.3. Documentação de contexto
+A subseção 6.16 foi acrescentada ao script gerador e sua presença foi confirmada no arquivo de contexto regenerado.
+Essa documentação deverá evitar que sessões futuras voltem a interpretar os campos históricos como obrigatórios para a criação dos novos atendimentos.
+12. Continuação do desenvolvimento: preparação do botão de retorno
+Depois de fechar o bloco documental do backend, a conversa avançou para as próximas tarefas do E5.
+Entre as pendências funcionais estava o botão de retorno da Agenda do Dia, cuja passagem para a tela de novo agendamento não preenchia automaticamente os dados da consulta de origem.
+A implementação desse comportamento exige que o frontend consiga recuperar o agendamento original. Por isso, foi definido como próximo passo a criação de um novo endpoint:
+GET /agenda/agendamento/{id}
+O endpoint deverá fornecer ao frontend os dados necessários para pré-preencher a tela de retorno.
+O conjunto previsto inclui:
+    • Identificador e data original do agendamento.
+    • Identificadores e descrições de horário e sala.
+    • Tipo de sessão.
+    • Informação de aguardar_retorno.
+    • Pacientes, com identificador, nome e prontuário.
+    • Familiares associados por paciente, quando houver.
+    • Lista de responsáveis.
+    • Supervisor e segundo supervisor.
+A estrutura proposta para os dados dos familiares é organizada por paciente. Quando o agendamento não possuir familiares vinculados, o retorno deverá conter uma estrutura vazia para esse conjunto, sem inventar vínculos.
+Ficou definido que o novo endpoint deve devolver os dados do agendamento original, enquanto o frontend será responsável por calcular a data sugerida de retorno e verificar a disponibilidade usando o endpoint existente:
+GET /agenda/disponibilidade
+A regra de utilização continua sendo sugerir inicialmente o retorno para sete dias depois, mantendo como referência o horário e a sala quando houver disponibilidade, com possibilidade de edição pelo operador.
+12.1. Levantamento dos endpoints existentes
+Para escolher o ponto de inserção no backend, foi executado:
+cd ~/projetos/cenps && \
+grep -n '@app.get("/agenda\|@app.post("/agenda\|@app.delete("/agenda\|@app.patch("/agenda' main.py
+A saída identificou, entre outros, os seguintes endpoints:
+2382: @app.get("/agenda/agendamento", tags=["Agenda"])
+2444: @app.get("/agenda/disponibilidade", tags=["Agenda"])
+2491: @app.get("/agenda/dia", tags=["Agenda"])
+2854: @app.post("/agenda/frequencia", tags=["Agenda"])
+2983: @app.post("/agenda/converter-paciente", tags=["Agenda"])
+3097: @app.get("/agenda/reservas", tags=["Agenda"])
+3442: @app.get("/agenda/primeiro-atendimento", tags=["Agenda"])
+3559: @app.post("/agenda/primeiro-atendimento", tags=["Agenda"])
+3774: @app.post("/agenda/novo-agendamento", tags=["Agenda"])
+O ponto de inserção escolhido para o novo GET foi logo após o endpoint existente GET /agenda/agendamento, que já consulta dados de agendamento por prontuário. O objetivo é manter agrupadas as rotas relativas ao mesmo recurso.
+Entretanto, a construção do novo endpoint ainda não estava concluída no material desta data. O último passo solicitado foi examinar o final da função atual para obter uma âncora precisa:
+cd ~/projetos/cenps && sed -n '2436,2450p' main.py
+Não consta, no material recebido, o resultado desse comando nem a aplicação do endpoint novo. Assim, o levantamento das rotas e a escolha do ponto de inserção estão registrados como concluídos, mas o desenvolvimento do GET /agenda/agendamento/{id} permanece pendente.
+13. Ordem planejada para as próximas etapas de interface
+Para otimizar o desenvolvimento, foi proposta uma sequência que respeita as dependências entre backend e frontend e procura agrupar os ajustes por arquivo.
+A ordem definida para prosseguimento é:
+    1. Construir e testar GET /agenda/agendamento/{id}.
+    2. Realizar os ajustes visuais independentes na tela NovoAgendamento.tsx, incluindo a posição do botão de seleção de pacientes, o texto específico para Individual e Familiar e a apresentação das pendências.
+    3. Implementar o modal para cadastro de novos familiares.
+    4. Integrar o botão de retorno da Agenda do Dia à busca do agendamento original e ao pré-preenchimento da tela.
+Os ajustes de interface já identificados são:
+    • Mover o botão de seleção para logo abaixo do campo Paciente(s)*.
+    • Nas modalidades Individual e Familiar, utilizar o texto “Selecionar Paciente”.
+    • Disponibilizar o cadastro de novos familiares por meio de um botão próximo ao nome do paciente.
+    • Manter os avisos de pendência visíveis abaixo do botão de agendamento, indicando o que ainda precisa ser preenchido.
+    • Fazer o botão de retorno transportar e recuperar os dados necessários para a criação de um novo agendamento.
+Essas alterações ainda não devem ser registradas como implementadas apenas porque a ordem foi definida. O material desta data confirma o planejamento, não a execução desses ajustes.
+14. Ajuste de texto da notificação: estado de confirmação
+A conversa também registra uma solicitação referente à redação das mensagens de confirmação.
+A distinção pretendida é:
+    • Na notificação de sucesso após a criação: “Agendamento realizado por: nome”.
+    • No modal “Ver Agendamento”, ao consultar um registro existente: “Consulta realizada por: nome”.
+Foi apresentado um comando de patch para restaurar o texto da notificação de sucesso para “Agendamento realizado por:” e preservar “Consulta realizada por:” no modal.
+Entretanto, o material fornecido termina antes de apresentar a saída da execução desse patch ou a confirmação da validação de TypeScript. Por esse motivo, o ajuste fica registrado como proposto, mas não confirmado como aplicado. Deve ser verificado no arquivo antes de ser tratado como concluído.
+15. Estado final e próximos passos
+O trabalho de 09/10/2026 consolidou uma decisão importante de fidelidade histórica e concluiu sua implementação no E5.
+O estado técnico ao final do material é:
+Componente ou tarefa	Estado ao final de 09/10
+POST /agenda/novo-agendamento	Implementado; corrigido o INSERT dos novos atendimentos
+Campos responsavel_id e supervisor_id nos novos atendimentos do E5	Não são mais informados no INSERT
+Três registros de teste, IDs 5849, 5850 e 5851	Campos corrigidos para NULL/NULL
+Conferência da distribuição no PostgreSQL	Concluída: 5.589 nulos/nulos e 183 preenchidos/preenchidos
+Dados históricos preenchidos no Firebird	Preservados: 183 registros
+Sintaxe de main.py	Validada após o patch
+Documentação da decisão	Subconjunto 6.16 adicionado ao gerador e localizado no contexto regenerado
+Novo GET /agenda/agendamento/{id}	Planejado; ainda não implementado no material
+Ajustes de interface do E5	Pendentes
+Integração do botão de retorno	Pendente
+Ajuste textual da notificação de sucesso	Patch proposto; execução não confirmada
+O resultado mais relevante do dia foi transformar uma hipótese de implementação em uma regra apoiada por evidência histórica, código e consulta aos dois bancos. A decisão evita propagar para os novos registros um comportamento restrito ao período inicial do legado, preserva os 183 registros históricos e não altera as tabelas que sustentam os vínculos operacionais de responsabilidade e supervisão.
+A correção também foi aplicada de forma restrita e verificável: um bloco de inserção no main.py, três registros de teste no PostgreSQL e uma nota no script gerador de contexto. Não houve alteração de esquema nem mudança das rotinas de exclusão ou reatribuição.
+O desenvolvimento segue agora para o recurso de retorno e os ajustes restantes de interface do E5, mantendo a mesma metodologia: obter o trecho atual, estabelecer uma âncora única, aplicar o patch com cópia de segurança e validação, e registrar como concluído somente aquilo cuja execução tenha sido efetivamente confirmada.
+
+Capítulo 33 — Recuperação integral do CENPS em uma nova máquina: primeira instalação e validação no Debian 12 — 10/10/2026
+1. Objetivo e importância da experiência
+Em 10 de outubro de 2026, foi realizada a primeira recuperação integral do projeto CENPS em uma máquina diferente daquela utilizada no desenvolvimento original. A operação foi conduzida em uma máquina virtual com Debian 12 (Bookworm), hospedada no computador identificado como sol.
+O objetivo não era apenas copiar os arquivos do projeto. Era necessário demonstrar que o conjunto formado pelo backend, frontend, dependências, bancos de dados e configurações podia ser reconstruído e executado em outro ambiente, partindo do backup unificado produzido no equipamento original.
+A experiência constituiu uma validação prática da portabilidade do projeto. Até então, o sistema funcionava no ambiente de desenvolvimento original, baseado em Lubuntu, com o PostgreSQL 16 executado em um container Docker. Na nova máquina, a recuperação deveria preservar o estado dos bancos, restabelecer as dependências e permitir que a aplicação voltasse a operar sem depender da instalação original.
+O procedimento também permitiu documentar pela primeira vez os obstáculos concretos de uma instalação em máquina nova: incompatibilidade de versões do PostgreSQL, falhas na atualização do APT, ausência de ferramentas do Python, instalação de versões específicas do Node.js e restauração de bancos a partir de dumps existentes.
+A execução foi registrada como concluída em 10/10/2026. O relatório final declarou o ambiente Debian 12 funcionalmente equivalente ao original, com as bases restauradas, as rotas do backend e do frontend disponíveis e os comandos necessários para subir novamente a aplicação depois de reiniciar a máquina virtual.
+2. Identificação dos ambientes e dos arquivos utilizados
+2.1. Ambiente original
+O sistema havia sido desenvolvido originalmente no Lubuntu, com a seguinte estrutura:
+    • Sistema operacional: Lubuntu, pertencente à família Ubuntu.
+    • PostgreSQL 16 executado em container Docker.
+    • Backend em Python, executado em ambiente virtual.
+    • Frontend baseado em Node.js, npm e Vite.
+    • Dois bancos relevantes para a execução do projeto: legado_clips_20260921 e novo_db_cenps_20260921.
+    • Código, scripts, esquema SQL, registros de execução e documentação técnica.
+O caminho principal do projeto original era:
+/home/maltos/projetos/cenps
+O artefato decisivo para a recuperação foi o backup unificado cujo padrão de nome era:
+cenps_*.7z
+O arquivo reunia os dumps dos dois bancos, o código-fonte do frontend, os scripts do backend, schema.sql, o log e IA_CONTEXT_ATUAL.txt.
+Essa composição foi particularmente importante: a nova instalação não exigiu a reconstrução manual dos arquivos a partir da máquina original nem a obtenção de um novo conjunto de dados a partir do Firebird. Os materiais necessários estavam disponíveis no backup.
+2.2. Ambiente de destino
+A máquina nova foi identificada da seguinte maneira:
+Item	Valor
+Data da recuperação	10/10/2026
+Sistema operacional	Debian 12 — Bookworm
+Host	sol
+Usuário do sistema	battah
+Diretório do projeto	/home/battah/Documentos/cenps/
+PostgreSQL final	16.15
+Python	3.11.2
+Node.js	20.20.2
+npm	10.8.2
+O diretório utilizado no destino foi diferente do caminho do ambiente original. Essa diferença é importante para futuras reproduções: comandos que utilizam o caminho antigo precisam ser adaptados ao diretório da máquina que está sendo preparada.
+O resultado final demonstrou que o projeto não dependia de permanecer em /home/maltos/projetos/cenps, desde que a nova estrutura de diretórios e as dependências fossem configuradas corretamente.
+3. Primeira tentativa: Windows 7 e incompatibilidade de versão
+A primeira abordagem consistiu em tentar reproduzir o ambiente em uma máquina com Windows 7. Essa tentativa foi abandonada antes da recuperação final.
+O obstáculo central era a versão do PostgreSQL necessária para restaurar os bancos. Os d

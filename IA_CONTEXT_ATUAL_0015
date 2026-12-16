@@ -1,0 +1,547 @@
+  um segundo administrador ativo.
+
+    Passos:
+      1. Senha do operador logado confere
+      2. Segundo usuario existe (por matricula)
+      3. Segundo usuario e administrativo + ativo
+      4. Segundo usuario e diferente do logado
+      5. Senha do segundo usuario confere
+
+    Nao guarda nada — o objetivo e apenas friccao organizacional.
+    """
+    # 1) Senha do operador logado
+    if not senha_operador:
+        raise HTTPException(status_code=400, detail="Informe sua senha (operador logado).")
+
+    cur.execute("SELECT senha_hash FROM colaboradores WHERE id = %s", (current_user["id"],))
+    u1 = cur.fetchone()
+    if not u1 or not u1["senha_hash"] or not verify_password(senha_operador, u1["senha_hash"]):
+        raise HTTPException(status_code=400, detail="Senha do operador logado incorreta.")
+
+    # 2) Segundo usuario existe
+    if not matricula_2 or not senha_2:
+        raise HTTPException(status_code=400, detail="Informe matrícula e senha do segundo administrador.")
+
+    cur.execute(
+        "SELECT id, nome, senha_hash, administrativo, ativo FROM colaboradores WHERE matricula = %s",
+        (matricula_2.strip(),),
+    )
+    u2 = cur.fetchone()
+    if not u2 or not u2["senha_hash"]:
+        raise HTTPException(status_code=400, detail="Segundo administrador não encontrado.")
+
+    # 3) Segundo usuario precisa ser administrativo + ativo
+    if not u2["administrativo"]:
+        raise HTTPException(
+            status_code=400,
+            detail="O segundo usuário precisa ser administrativo."
+        )
+    if not u2["ativo"]:
+        raise HTTPException(
+            status_code=400,
+            detail="O segundo usuário precisa estar ativo."
+        )
+
+    # 4) Precisa ser diferente do operador logado
+    if u2["id"] == current_user["id"]:
+        raise HTTPException(
+            status_code=400,
+            detail="A segunda confirmação precisa ser de outra pessoa."
+        )
+
+    # 5) Senha do segundo confere
+    if not verify_password(senha_2, u2["senha_hash"]):
+        raise HTTPException(status_code=400, detail="Senha do segundo administrador incorreta.")
+
+    return None
+
+
+def create_access_token(data: dict, expires_delta: timedelta = None):
+    to_encode = data.copy()
+    if expires_delta:
+        expire = datetime.utcnow() + expires_delta
+    else:
+        expire = datetime.utcnow() + timedelta(minutes=15)
+    to_encode.update({"exp": expire})
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
+
+async def get_current_user(token: str = Depends(oauth2_scheme)):
+    credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Token inválido ou expirado",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        user_id = payload.get("sub")
+        if user_id is None:
+            raise credentials_exception
+        return {"id": int(user_id), "nome": payload.get("nome")}
+    except JWTError:
+        raise credentials_exception
+
+# ============================================================
+# AUTENTICAÇÃO
+# ============================================================
+@app.post("/auth/login", tags=["Autenticação"])
+def login(form_data: OAuth2PasswordRequestForm = Depends()):
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT id, nome, senha_hash
+            FROM colaboradores
+            WHERE matricula = %s
+              AND ativo = true
+              AND administrativo = true
+        """, (form_data.username,))
+        user = cur.fetchone()
+        cur.close()
+        conn.close()
+
+        if not user:
+            raise HTTPException(status_code=401, detail="Credenciais inválidas")
+
+        if not verify_password(form_data.password, user["senha_hash"]):
+            raise HTTPException(status_code=401, detail="Credenciais inválidas")
+
+        access_token = create_access_token(
+            data={"sub": str(user["id"]), "nome": user["nome"]},
+            expires_delta=timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+        )
+        return {"access_token": access_token, "token_type": "bearer", "id": user["id"], "nome": user["nome"]}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+class SenhaConfirmPayload(BaseModel):
+    senha: str
+
+
+@app.post("/auth/confirmar-senha", tags=["Autenticação"])
+def confirmar_senha(
+    dados: SenhaConfirmPayload,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Verifica se a senha informada bate com a do usuário logado.
+    Usado para etapas de fricção em ações sensíveis (ex.: reatribuição).
+    Não altera nada — só confirma.
+    """
+    conn = None
+    try:
+        if not dados.senha:
+            raise HTTPException(status_code=400, detail="Informe sua senha.")
+
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT senha_hash FROM colaboradores WHERE id = %s", (current_user["id"],))
+        usuario = cur.fetchone()
+        cur.close()
+        if not usuario or not usuario["senha_hash"]:
+            raise HTTPException(status_code=404, detail="Usuário não encontrado")
+
+        if not verify_password(dados.senha, usuario["senha_hash"]):
+            raise HTTPException(status_code=400, detail="Senha incorreta.")
+
+        return {"valida": True}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+# ============================================================
+# STATUS - Verificação de saúde da API
+# ============================================================
+@app.get("/", tags=["Status"])
+def status_api():
+    return {"status": "Online", "sistema": "CENPS Backend", "banco": "novo_db_cenps"}
+
+# ============================================================
+# ============================================================
+# CADASTROS - Endpoints de leitura para dados mestres
+# ============================================================
+# Atenção: Todos os endpoints de cadastro utilizam unaccent() para
+# buscas com ignorância de acentos, tornando a busca mais flexível
+# para o usuário final (ex: "Joao" encontra "João").
+# Rotas com caminhos fixos (ex: /responsaveis) DEVEM vir antes de
+# rotas com parâmetros (ex: /{colaborador_id}).
+# ============================================================
+
+# ------------------------------------------------------------
+# 1. PACIENTES
+# ------------------------------------------------------------
+
+# 1.1. BUSCA AVANÇADA DE PACIENTES
+# Filtros: Nome, Prontuário, Data de Nascimento, Nome da Mãe
+# Retorna: id, prontuario, nome, data_nascimento, nome_mae
+# Ordenação: por nome (alfabética)
+# ------------------------------------------------------------
+@app.get("/cadastros/pacientes/busca", tags=["Cadastros"])
+def cadastros_busca_pacientes(
+    current_user: dict = Depends(get_current_user),
+    page: int = Query(1, ge=1),
+    limit: int = Query(50, description="Quantidade de registros"),
+    nome: Optional[str] = Query(None, description="Nome do paciente (busca parcial)"),
+    prontuario: Optional[int] = Query(None, description="Número do prontuário (exato)"),
+    data_nascimento: Optional[date] = Query(None, description="Data de nascimento (exata, AAAA-MM-DD)"),
+    nome_mae: Optional[str] = Query(None, description="Nome da mãe (busca parcial)")
+):
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        offset = (page - 1) * limit
+
+        # ── REGRA: prontuário é determinante ──
+        # Se preenchido e encontrado, retorna só ele.
+        # Se preenchido e não encontrado, cai para OR dos outros campos.
+        # Se vazio, OR dos outros campos.
+        if prontuario is not None:
+            cur.execute("""
+                SELECT id, prontuario, nome, data_nascimento, nome_mae
+                FROM pacientes
+                WHERE prontuario = %s
+                LIMIT %s;
+            """, (prontuario, limit))
+            pacientes = cur.fetchall()
+            if pacientes:
+                cur.close()
+                conn.close()
+                return {"total": len(pacientes), "page": 1, "limit": limit, "total_pages": 1, "dados": pacientes}
+
+        # ── OR dos outros campos (nome / data_nascimento / nome_mae) ──
+        conditions = []
+        params = []
+        if nome:
+            conditions.append("unaccent(nome) ILIKE unaccent(%s)")
+            params.append(f"%{nome}%")
+        if data_nascimento:
+            conditions.append("data_nascimento = %s")
+            params.append(data_nascimento)
+        if nome_mae:
+            conditions.append("unaccent(nome_mae) ILIKE unaccent(%s)")
+            params.append(f"%{nome_mae}%")
+
+        if not conditions:
+            # Se prontuário foi preenchido mas não encontrado e nada mais foi
+            # informado → retorna vazio (não "todos").
+            if prontuario is not None:
+                cur.close()
+                conn.close()
+                return {"total": 0, "page": 1, "limit": limit, "total_pages": 0, "dados": []}
+
+            # Se o form está totalmente vazio → retorna todos (respeitando limit).
+            cur.execute("SELECT COUNT(*) AS total FROM pacientes;")
+            total_real = cur.fetchone()["total"]
+            total_pages = (total_real + limit - 1) // limit if total_real > 0 else 0
+
+            cur.execute("""
+                SELECT id, prontuario, nome, data_nascimento, nome_mae
+                FROM pacientes
+                ORDER BY nome LIMIT %s OFFSET %s;
+            """, (limit, offset))
+            pacientes = cur.fetchall()
+            cur.close()
+            conn.close()
+            return {"total": total_real, "page": page, "limit": limit, "total_pages": total_pages, "dados": pacientes}
+
+        query = """
+            SELECT id, prontuario, nome, data_nascimento, nome_mae
+            FROM pacientes
+            WHERE """ + " OR ".join(conditions) + """
+            ORDER BY nome LIMIT %s OFFSET %s;
+        """
+
+        # COUNT real com os mesmos filtros (sem LIMIT)
+        count_query = "SELECT COUNT(*) AS total FROM pacientes WHERE " + " OR ".join(conditions) + ";"
+        cur.execute(count_query, params)
+        total_real = cur.fetchone()["total"]
+        total_pages = (total_real + limit - 1) // limit if total_real > 0 else 0
+
+        params.extend([limit, offset])
+        cur.execute(query, params)
+        pacientes = cur.fetchall()
+        cur.close()
+        conn.close()
+
+        return {"total": total_real, "page": page, "limit": limit, "total_pages": total_pages, "dados": pacientes}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+# 1.2. FICHA COMPLETA DO PACIENTE (por ID)
+# Inclui estado_civil via JOIN com a tabela estados_civis
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+# 1.6. VERIFICAR DUPLICIDADE DE PACIENTE (GET)
+# Consulta por nome + data de nascimento e retorna possíveis
+# duplicatas. Usa pg_trgm para similaridade de nomes.
+#
+# Regras:
+#   - alerta_forte = true quando:
+#       * data_nascimento é igual à informada (qualquer nome), OU
+#       * similaridade do nome > 0.7
+#   - alerta_forte = false quando:
+#       * similaridade entre 0.4 e 0.7 (possível coincidência)
+#   - Ignora nomes com similaridade < 0.4 e data diferente
+# ------------------------------------------------------------
+@app.get("/cadastros/pacientes/verificar-duplicidade", tags=["Cadastros"])
+def verificar_duplicidade_paciente(
+    current_user: dict = Depends(get_current_user),
+    nome: str = Query(..., description="Nome a verificar (mínimo 3 caracteres)"),
+    data_nascimento: date = Query(..., description="Data de nascimento (AAAA-MM-DD)")
+):
+    try:
+        nome_limpo = (nome or '').strip()
+        if len(nome_limpo) < 3:
+            raise HTTPException(
+                status_code=400,
+                detail="Informe ao menos 3 caracteres no nome."
+            )
+
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        cur.execute("""
+            SELECT
+                p.id AS paciente_id,
+                p.prontuario,
+                p.nome,
+                p.data_nascimento,
+                similarity(unaccent(p.nome), unaccent(%s)) AS score
+            FROM pacientes p
+            WHERE p.data_nascimento = %s
+               OR similarity(unaccent(p.nome), unaccent(%s)) >= 0.4
+            ORDER BY
+                (p.data_nascimento = %s) DESC,
+                similarity(unaccent(p.nome), unaccent(%s)) DESC
+            LIMIT 20
+        """, (nome_limpo, data_nascimento, nome_limpo, data_nascimento, nome_limpo))
+        rows = cur.fetchall()
+
+        similares = []
+        for r in rows:
+            score = float(r["score"]) if r["score"] is not None else 0.0
+            data_igual = (r["data_nascimento"] == data_nascimento)
+
+            if data_igual:
+                motivo = "data_nascimento_igual"
+                alerta_forte = True
+            elif score > 0.7:
+                motivo = "nome_muito_similar"
+                alerta_forte = True
+            else:
+                motivo = "nome_similar"
+                alerta_forte = False
+
+            similares.append({
+                "paciente_id": r["paciente_id"],
+                "prontuario": r["prontuario"],
+                "nome": r["nome"],
+                "data_nascimento": r["data_nascimento"].isoformat() if r["data_nascimento"] else None,
+                "score_similaridade": round(score, 3),
+                "motivo": motivo,
+                "alerta_forte": alerta_forte,
+            })
+
+        cur.close()
+        conn.close()
+
+        return {
+            "similares": similares,
+            "total": len(similares),
+            "regra_aplicada": {
+                "similaridade_minima": 0.4,
+                "similaridade_alerta_forte": 0.7,
+            },
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+
+@app.get("/cadastros/pacientes/verificar-hc", tags=["Cadastros"])
+def verificar_hc_paciente(
+    current_user: dict = Depends(get_current_user),
+    numero: int = Query(..., description="Número do Prontuário HC a verificar"),
+    excluir_id: Optional[int] = Query(None, description="ID do paciente sendo editado (para excluir da checagem)")
+):
+    """
+    Verifica se um Prontuário HC já está em uso por outro paciente.
+    Retorna {conflito: bool, dados: {paciente_id, nome, prontuario} | null}.
+    Usado no frontend para alertar antes do submit (onBlur).
+    """
+    try:
+        if numero <= 0:
+            raise HTTPException(status_code=400, detail="Número do Prontuário HC deve ser maior que 0.")
+
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        if excluir_id is not None:
+            cur.execute("""
+                SELECT id, nome, prontuario FROM pacientes
+                WHERE prontuario_hc = %s AND id <> %s
+                LIMIT 1
+            """, (numero, excluir_id))
+        else:
+            cur.execute("""
+                SELECT id, nome, prontuario FROM pacientes
+                WHERE prontuario_hc = %s
+                LIMIT 1
+            """, (numero,))
+        conflito = cur.fetchone()
+        cur.close()
+        conn.close()
+
+        if not conflito:
+            return {"conflito": False, "dados": None}
+
+        return {
+            "conflito": True,
+            "dados": {
+                "paciente_id": conflito["id"],
+                "nome": conflito["nome"],
+                "prontuario": conflito["prontuario"],
+            },
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+
+@app.get("/cadastros/pacientes/{paciente_id}", tags=["Cadastros"])
+def cadastros_obter_paciente(
+    paciente_id: int,
+    current_user: dict = Depends(get_current_user)
+):
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        query = """
+            SELECT 
+                p.id,
+                p.prontuario,
+                p.prontuario_hc,
+                p.nome,
+                p.sexo,
+                p.telefone,
+                p.data_nascimento,
+                p.cidade_nascimento,
+                p.estado_nascimento,
+                p.nacionalidade,
+                p.estado_civil_id,
+                ec.descricao AS estado_civil,
+                p.nome_conjuge,
+                p.profissao,
+                p.nome_pai,
+                p.nome_mae,
+                p.endereco,
+                p.bairro,
+                p.municipio,
+                p.estado,
+                p.observacoes,
+                p.data_inclusao
+            FROM pacientes p
+            LEFT JOIN estados_civis ec ON p.estado_civil_id = ec.id
+            WHERE p.id = %s;
+        """
+        cur.execute(query, (paciente_id,))
+        paciente = cur.fetchone()
+        cur.close()
+        conn.close()
+        
+        if not paciente:
+            raise HTTPException(status_code=404, detail="Paciente não encontrado")
+            
+        return paciente
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+        
+# ------------------------------------------------------------
+# 1.3. TABELAS AUXILIARES — Estados (UF) e Estados Civis
+# Alimentam os dropdowns do formulário de edição de paciente.
+# ------------------------------------------------------------
+
+@app.get("/cadastros/estados", tags=["Cadastros"])
+def listar_estados(current_user: dict = Depends(get_current_user)):
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT codigo, descricao FROM estados ORDER BY codigo")
+        estados = cur.fetchall()
+        cur.close()
+        conn.close()
+        return {"total": len(estados), "dados": estados}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+
+@app.get("/cadastros/estados-civis", tags=["Cadastros"])
+def listar_estados_civis(current_user: dict = Depends(get_current_user)):
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT id, descricao FROM estados_civis ORDER BY descricao")
+        estados = cur.fetchall()
+        cur.close()
+        conn.close()
+        return {"total": len(estados), "dados": estados}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+
+# ------------------------------------------------------------
+# 1.4. ATUALIZAR CADASTRO DE PACIENTE (PATCH)
+# Recebe todos os campos editáveis. Valida antes de gravar.
+# Regra de duplicação do Prontuário HC: se o valor não foi
+# alterado, mantém (mesmo que já esteja duplicado no banco).
+# Se foi alterado, bloqueia se já existir em outro paciente.
+# ------------------------------------------------------------
+
+class PacienteUpdate(BaseModel):
+    nome: str
+    sexo: Optional[str] = None
+    data_nascimento: Optional[date] = None
+    cidade_nascimento: Optional[str] = None
+    estado_nascimento: Optional[str] = None
+    nacionalidade: Optional[str] = None
+    estado_civil_id: Optional[int] = None
+    nome_conjuge: Optional[str] = None
+    profissao: Optional[str] = None
+    nome_pai: Optional[str] = None
+    nome_mae: Optional[str] = None
+    endereco: Optional[str] = None
+    bairro: Optional[str] = None
+    municipio: Optional[str] = None
+    estado: Optional[str] = None
+    telefone: Optional[str] = None
+    observacoes: Optional[str] = None
+    prontuario_hc: Optional[int] = None
+    data_inclusao: Optional[date] = None
+
+
+@app.patch("/cadastros/pacientes/{paciente_id}", tags=["Cadastros"])
+def atualizar_paciente(
+    paciente_id: int,
+    dados: PacienteUpdate,
+    current_user: dict = Depends(get_current_user)
+):
+    conn = None
+    try:
+        def norm(v):
+            if isinstance(v, str):
+                v = v.strip()

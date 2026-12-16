@@ -1,0 +1,209 @@
+ia
+Os trabalhos de 06 de outubro de 2026 foram iniciados a partir do planejamento estabelecido no encerramento do dia anterior. Duas frentes estavam previstas: o bloco E5, referente ao agendamento regular, e o bloco E6, referente ao registro de frequência. O E6 foi escolhido para ser desenvolvido primeiro, por possuir escopo mais contido e, principalmente, por completar um ciclo operacional que até então estava incompleto: os acolhimentos podiam ser criados, mas ainda não havia o processamento sistemático da frequência.
+O desenho inicialmente previsto para o E6 contemplava duas formas de lançamento da frequência. Para atendimentos individuais e familiares, deveriam estar disponíveis as modalidades Auto e Manual; para atendimentos de grupo e grupo-família, apenas a modalidade Manual. O acesso ao recurso deveria ocorrer pelo badge da coluna de status na Agenda do Dia.
+Antes de qualquer alteração no sistema novo, entretanto, foi tomada uma decisão metodológica fundamental: não seria apropriado inferir o funcionamento do legado apenas a partir da estrutura das tabelas. A gravação da frequência envolvia várias relações entre AGENDA, AGENDAPRIMEIROATENDIMENTO, ATENDIMENTO, ATENDIMENTOAGENDA, PACIENTE e RESPONSAVEL, e havia dúvidas concretas sobre a persistência dessas informações antes e depois da conversão de um paciente. Por isso, optou-se por uma investigação empírica, reproduzindo operações reais em um conjunto isolado de testes.
+
+30.2. Especificação inicial do E6 antes da implementação
+Antes da experimentação, as regras funcionais do módulo de frequência foram consolidadas.
+A frequência seria individualizada por paciente e por responsável, enquanto o supervisor não participaria do lançamento. A conversão do acolhido em paciente formal continuaria sendo uma ação separada, denominada Relacionar Paciente ao Prontuário, mas poderia ser executada antes ou depois da frequência. A reedição da frequência seria permitida e, nesse caso, os valores já gravados deveriam ser reapresentados ao operador.
+Na aba Auto, foram definidos quatro comandos:
+    • Todos Compareceram: COMP para todos os envolvidos;
+    • Desmarcado: DESM para todos;
+    • Paciente Não Compareceu: COMP para responsáveis e NC para o paciente;
+    • Paciente Não Compareceu e Não Justificou: COMP para responsáveis e NC/NJ para o paciente.
+Na aba Manual, responsáveis e pacientes seriam apresentados em estruturas independentes, permitindo selecionar a frequência de cada envolvido.
+Também foram consolidadas as restrições:
+    • DESM é uma situação de toda a sessão, atingindo todos os envolvidos;
+    • um único responsável não pode ficar como NC;
+    • havendo mais de um responsável, no máximo um pode ficar como NC;
+    • caso exista um responsável NC, pelo menos outro deve estar como COMP;
+    • se nenhum responsável estiver como COMP, a sessão deverá ser DESM;
+    • paciente não pode ter COMP quando nenhum responsável compareceu.
+A estratégia de interface escolhida foi permitir a montagem da combinação e, havendo incoerência, apresentar o problema e bloquear o salvamento. A intenção era evitar que o operador tivesse de memorizar todas as regras antes de operar a tela.
+
+30.3. Opção pela experimentação controlada
+A principal questão em aberto dizia respeito ao local efetivo de gravação da frequência para pacientes convertidos.
+Havia várias possibilidades: a frequência poderia permanecer apenas em AGENDAPRIMEIROATENDIMENTO, ser transferida apenas para ATENDIMENTOAGENDA, ou existir simultaneamente nos dois registros. Como a hipótese de duplicidade de armazenamento tinha sido levantada pelo próprio comportamento aparente do sistema, decidiu-se não resolvê-la teoricamente.
+Foi criado, portanto, um experimento controlado no próprio Firebird de origem. A proposta consistiu em criar agendamentos de teste com data deliberadamente futura, 01/01/2027, e utilizar exclusivamente nomes de teste, de modo a isolar o experimento do restante da operação. A estratégia foi comparar snapshots antes e depois das conversões e observar exatamente quais tabelas, linhas e campos sofreriam alterações.
+O experimento foi posteriormente refinado para três casos efetivamente utilizáveis:
+    1. um primeiro atendimento individual que seria convertido;
+    2. outro primeiro atendimento individual que receberia frequência, mas não seria convertido;
+    3. um primeiro atendimento de grupo com oito participantes, dos quais quatro seriam convertidos e quatro permaneceriam não convertidos.
+Um segundo agendamento de grupo havia sido tentado, mas apresentou comportamento anômalo e foi posteriormente desconsiderado como caso de teste.
+
+30.4. Snapshot do Firebird: rejeição da cópia direta do .fdb
+A primeira decisão operacional relevante foi a forma correta de obter uma cópia consistente do banco Firebird de produção.
+A hipótese de simplesmente copiar o arquivo .fdb foi rejeitada. Como o banco estava sob controle do servidor Firebird, uma cópia direta poderia registrar um estado físico intermediário, não equivalendo a um backup lógico consistente. Para o experimento, essa possibilidade era especialmente indesejável, pois qualquer corrupção ou inconsistência poderia ser confundida posteriormente com efeito da operação de frequência ou conversão.
+Foi adotado, portanto, o procedimento gbak, gerando um snapshot lógico consistente. O fluxo definido foi:
+    1. criar os agendamentos de teste;
+    2. gerar o snapshot anterior à conversão;
+    3. restaurá-lo no ambiente Linux;
+    4. fazer o inventário;
+    5. executar as conversões no sistema de origem;
+    6. gerar um segundo snapshot;
+    7. restaurá-lo;
+    8. comparar T1 e T2.
+O comando utilizado no Windows foi:
+"C:\Program Files (x86)\Firebird\Firebird_1_5\bin\gbak.exe" -b -v -user SYSDBA -password masterkey "localhost:D:\CLIPS\bd\bdpsicologia.fdb" "D:\CLIPS\bd\snapshot_A_20261006.fbk"
+O gbak.exe foi inicialmente recusado pelo sistema porque não estava no PATH; sua localização foi então identificada na instalação do Firebird 1.5 e o comando passou a ser executado pelo caminho absoluto. O backup foi produzido com aproximadamente 26 MB.
+
+30.5. Restauração do snapshot e criação do T1
+O primeiro snapshot foi transferido para o ambiente Linux e restaurado para um arquivo independente, snapshotA_20261006.fdb, sem tocar no banco legado já utilizado pelo sistema de migração.
+O procedimento utilizou o mesmo Firebird 3.0 em Docker empregado no projeto, mas apontando para o arquivo de teste. O gbak encerrou normalmente, e o arquivo restaurado passou a ter aproximadamente 51 MB. As permissões foram posteriormente ajustadas para o usuário do ambiente de desenvolvimento. O restore foi, portanto, confirmado como bem-sucedido.
+Na sequência, foi produzido um inventário que abrangia as tabelas relevantes do legado, suas quantidades de linhas e, especialmente, os registros correspondentes aos agendamentos de 01/01/2027.
+
+30.6. Anomalia do segundo agendamento de grupo
+O inventário inicial revelou um problema importante na própria massa de teste.
+Havia quatro AGENDA para 01/01/2027, mas um deles, o AGECODIGO 192765, não apresentava registros correspondentes em AGENDAPRIMEIROATENDIMENTO. O outro grupo, AGECODIGO 192766, concentrava oito participantes.
+A anomalia foi investigada e o segundo grupo acabou reconhecido como uma tentativa malsucedida que havia sido sobrescrita. O 192765 foi então retirado do experimento, sem necessidade de reconstrução do snapshot. O 192766, embora possuísse oito participantes, foi mantido porque ainda permitia a experiência mais importante: observar, dentro de um mesmo grupo, a diferença entre pessoas convertidas e não convertidas.
+Assim, o T1 definitivo ficou estabelecido como:
+Agendamento	Tipo	Situação de teste
+192763	Individual	frequência + conversão
+192764	Individual	frequência sem conversão
+192766	Grupo	frequência nos oito; quatro convertidos e quatro não convertidos
+192765	Grupo	descartado por anomalia de criação
+O ponto metodológico importante foi não “corrigir” artificialmente os dados. O caso defeituoso foi preservado e excluído logicamente da análise, enquanto o restante foi usado exatamente como produzido pelo sistema real.
+
+30.7. Definição do experimento de conversão
+O plano final foi então explicitado:
+    • 192763: converter o participante, utilizando o prontuário 990001;
+    • 192764: registrar frequência, sem conversão;
+    • 192766: registrar frequência para os oito participantes; converter os quatro primeiros, com prontuários 990002 a 990005; manter os quatro restantes sem conversão.
+Os responsáveis e supervisor já estavam definidos e não seriam alterados, o que eliminaria uma variável adicional do experimento. A intenção era observar exclusivamente os efeitos da frequência e da conversão.
+A execução mostrou também que a operação poderia ocorrer em ordens diferentes — frequência antes ou depois da conversão — e que essa liberdade fazia parte do comportamento existente do sistema. Isso se tornou relevante na interpretação dos resultados posteriores.
+
+30.8. Snapshot T2 e comparação estrutural
+Após a execução das operações no sistema de origem, foi gerado o segundo backup, snapshot_B_20261006.fbk, restaurado como snapshotB_20261006.fdb.
+A comparação T1 × T2 revelou imediatamente quais tabelas haviam recebido novas linhas:
+Tabela	T1	T2	Diferença
+PACIENTE	12.411	12.416	+5
+ATENDIMENTO	5.769	5.774	+5
+ATENDIMENTOAGENDA	115.255	115.260	+5
+As demais tabelas relevantes não apresentaram aumento de cardinalidade. AGENDAPRIMEIROATENDIMENTO permaneceu com o mesmo número de registros, embora diversos campos de suas linhas tenham sido modificados. AGENDA também manteve sua quantidade de registros.
+O resultado foi particularmente esclarecedor: cinco conversões produziram cinco pacientes, cinco atendimentos e cinco relações atendimento-agenda.
+
+30.9. Conversão de grupo: a unidade de criação é o paciente
+O caso do grupo foi decisivo para esclarecer a cardinalidade da conversão.
+Os quatro participantes convertidos do grupo 192766 não produziram um único atendimento coletivo. Cada paciente convertido recebeu seu próprio registro em ATENDIMENTO, e cada um desses registros recebeu sua própria relação em ATENDIMENTOAGENDA, todos apontando para o mesmo AGECODIGO.
+A conversão, portanto, é executada por paciente individual, mesmo quando a origem é um único agendamento de grupo.
+Essa constatação eliminou uma hipótese que seria especialmente perigosa para o projeto: a de que um grupo convertido pudesse possuir um único ATENDIMENTO com múltiplos participantes internos.
+O modelo correto passou a ser:
+AGENDA
+  └── agendamento do grupo
+       ├── participante 1 → ATENDIMENTO → ATENDIMENTOAGENDA
+       ├── participante 2 → ATENDIMENTO → ATENDIMENTOAGENDA
+       ├── participante 3 → ATENDIMENTO → ATENDIMENTOAGENDA
+       └── participante 4 → ATENDIMENTO → ATENDIMENTOAGENDA
+
+30.10. Descoberta central: frequência do acolhimento e frequência do atendimento convertido
+A experimentação finalmente respondeu à dúvida que motivara todo o procedimento.
+Para participantes não convertidos, a frequência permanece em:
+AGENDAPRIMEIROATENDIMENTO.TIFCODIGO
+Quando o participante está convertido, existe também o correspondente registro em:
+ATENDIMENTOAGENDA.TIFCODIGO
+No experimento, os valores observados nos participantes convertidos eram iguais nos dois locais. Por exemplo, o primeiro individual apresentava COMP em AGENDAPRIMEIROATENDIMENTO, e o ATENDIMENTOAGENDA criado para ele também possuía COMP. O mesmo ocorreu com os quatro participantes convertidos do grupo.
+Essa constatação confirmou a suspeita levantada no início do dia: o legado pode manter a mesma frequência em dois registros quando a conversão já ocorreu.
+Contudo, essa descoberta exigiu uma segunda etapa de raciocínio para o sistema novo. A observação de dois valores iguais no legado não significava automaticamente que o backend deveria sempre atualizar ambos em todas as situações.
+Isso se mostrou especialmente importante quando a frequência passou a ser reeditada em pacientes que já eram pacientes formais.
+
+30.11. A falha prática que revelou a regra correta de atualização
+Durante o desenvolvimento, surgiu um problema concreto:
+“Paciente ... não encontrado no acolhimento deste agendamento.”
+O erro ocorria porque o backend tentava atualizar AGENDAPRIMEIROATENDIMENTO também para pacientes que já haviam sido convertidos, utilizando o nome como chave.
+Isso era inseguro. O acolhimento conserva o nome original do participante, enquanto o cadastro formal do paciente pode ter sido posteriormente alterado. Assim, o nome atual do paciente não constitui uma chave confiável para reencontrar a linha do acolhimento.
+A lógica foi então corrigida para refletir a natureza das duas situações:
+Situação	Local de atualização
+paciente não convertido	AGENDAPRIMEIROATENDIMENTO
+paciente convertido	ATENDIMENTOAGENDA por paciente_id
+Nesse momento, estabeleceu-se uma distinção importante entre o comportamento observado no legado durante o experimento e a estratégia de atualização adotada no sistema novo. O legado mostrou redundância em determinadas situações, mas o backend novo passou a evitar uma atualização cega pelos dois caminhos, usando a condição objetiva de conversão para determinar o destino da alteração. O resumo final do dia registra explicitamente essa correção como “atualizar pa ou aa, nunca os dois”.
+Essa diferença deve permanecer documentada: ela não foi resultado de desconhecimento do comportamento legado, mas de uma decisão técnica tomada depois da observação empírica e de um erro real de reedição.
+
+30.12. AGESTATUS: frequência registrada é diferente de conversão
+Outro resultado importante foi a separação entre dois conceitos que poderiam facilmente ser confundidos.
+O campo:
+AGENDA.AGESTATUS
+mudou de A para F quando a frequência foi registrada.
+Isso ocorreu inclusive no agendamento individual que recebeu frequência, mas não foi convertido. Portanto:
+AGESTATUS = F
+não significa “paciente convertido”. Significa que o processamento da frequência daquela sessão já ocorreu.
+No experimento:
+    • 192763: A → F;
+    • 192764: A → F, embora não convertido;
+    • 192766: A → F.
+O 192765, descartado por erro de criação, permaneceu intocado.
+Essa distinção passou a ser fundamental para a leitura da Agenda do Dia:
+AGESTATUS
+    A = frequência ainda não processada
+    F = frequência já processada
+e não:
+F = paciente convertido
+
+30.13. AGETIPOATENDIMENTO: o status P/F pertence ao agendamento inteiro
+A investigação do campo AGETIPOATENDIMENTO resolveu outra dúvida estrutural importante.
+Esse campo pertence à tabela AGENDA. Portanto, existe um único valor para cada AGECODIGO; não existe um AGETIPOATENDIMENTO individual por paciente dentro de um mesmo agendamento.
+O teste de grupo foi decisivo:
+    • quatro participantes foram convertidos;
+    • quatro permaneceram sem conversão;
+    • mesmo assim, o agendamento inteiro passou de P para F.
+No individual sem conversão, a frequência foi registrada, mas AGETIPOATENDIMENTO permaneceu P.
+Assim, o comportamento observado foi:
+P = agendamento de primeiro atendimento
+F = agendamento que já possui pelo menos um paciente convertido
+No grupo 192766, a existência de apenas parte dos participantes convertidos foi suficiente para que o agendamento como um todo assumisse F.
+Essa conclusão é especialmente importante porque impede a criação de uma estrutura equivocada no sistema novo, na qual o tipo do agendamento seria recalculado individualmente por participante.
+
+30.14. STACODIGO: por que o paciente muda de “Primeiros Atend.” para “Em andamento”
+A comparação dos registros também esclareceu o comportamento que estava sendo observado visualmente no sistema.
+O AGENDAPRIMEIROATENDIMENTO mantém seu próprio STACODIGO, relacionado à condição de primeiro atendimento. No experimento, esse registro permaneceu associado ao estado inicial mesmo após a conversão.
+A mudança visual ocorre porque a conversão cria um novo ATENDIMENTO, e esse atendimento recebe STACODIGO = 1, correspondente a Em andamento.
+Dessa forma:
+Não convertido
+→ não existe ATENDIMENTO formal correspondente
+→ permanece apresentado como “Primeiros Atend.”
+
+Convertido
+→ passa a existir ATENDIMENTO
+→ ATENDIMENTO.STACODIGO = 1
+→ passa a ser apresentado como “Em andamento”
+O ponto crucial é que o STACODIGO do acolhimento não é transformado em AND. O sistema passa a ter um novo registro de atendimento formal cuja situação atual é AND.
+Isso explica exatamente a mudança observada na interface sem exigir qualquer alteração artificial do registro de acolhimento.
+
+30.15. ATENDIMENTO.ATEDATA: a data descoberta no experimento
+Um dos pontos mais sensíveis do dia foi a descoberta do significado prático de ATENDIMENTO.ATEDATA.
+Nos cinco atendimentos criados pela conversão do experimento, a data registrada foi 06/10/2026, dia da operação, embora os agendamentos de teste estivessem marcados para 01/01/2027.
+Portanto, a data do ATENDIMENTO não representava a data futura da sessão utilizada no experimento. Ela registrava a abertura do atendimento formal no momento da conversão.
+A investigação histórica ampliou essa observação. Comparando ATEDATA com PACDATAINCLUSAO, foram encontrados 5.749 casos classificados da seguinte maneira:
+Faixa	Quantidade
+0 dias — iguais	4.531
+1–30 dias	511
+1–12 meses	190
+mais de 1 ano	254
+ATEDATA anterior à inclusão	166
+paciente sem data de inclusão	97
+A categoria de igualdade representava aproximadamente 79% dos casos. As demais categorias mostravam que, no legado, a data do atendimento formal pode divergir da data de cadastro do paciente e, consequentemente, da data da sessão.
+
+30.16. Interpretação da diferença entre ATEDATA e a sessão
+O experimento com data futura revelou uma característica importante sem, por si só, representar um erro do sistema legado.
+O cenário usado para teste era deliberadamente artificial:
+Data da sessão: 01/01/2027
+Data da conversão: 06/10/2026
+Nesse contexto, era inevitável que ATEDATA fosse anterior à sessão. Em uma operação normal, em que o paciente comparece e é convertido no mesmo dia do primeiro atendimento, os dois eventos tendem a coincidir.
+A investigação histórica, porém, confirmou que conversões também podem ocorrer posteriormente. Assim, ATEDATA deve ser compreendido como a data associada à abertura do atendimento formal, e não como uma segunda forma de armazenar a data da sessão.
+Esse ponto foi importante para não alterar retrospectivamente toda a lógica do projeto. A data da sessão continua vindo do agendamento; ATEDATA pertence ao atendimento formal.
+
+30.17. Efeito sobre os relatórios já construídos
+A investigação também verificou onde ATEDATA é utilizada no sistema novo.
+Foi identificado o seu uso como data_inicio_atendimento na estrutura de situação dos pacientes e em relatórios como:
+    • /relatorio/situacao-pacientes;
+    • /relatorio/detalhamento-atendimentos;
+    • a view vw_situacao_pacientes.
+A análise mostrou que esses recursos usam essa informação para exibição e composição do histórico, mas não utilizam a data como filtro operacional nos pontos examinados. Portanto, a descoberta não obrigou a reconstrução dos relatórios existentes.
+Ao final do dia também foi registrado um ajuste complementar na vw_situacao_pacientes, utilizando a regra:
+COALESCE(data_inclusao, LEAST(ATEDATA, primeira_sessão))
+A alteração foi registrada como ajuste adicional do bloco do dia.
+
+30.18. PACPRONTUARIOHC: campo opcional, não obrigatório
+A experiência de conversão também corrigiu uma simplificação inicial do modelo.
+O prontuário principal do paciente e o eventual número do prontuário HC não são a mesma informação. No fluxo testado:
+PACIENTE.PACPRONTUARIO
+recebeu o prontuário atribuído durante a conve

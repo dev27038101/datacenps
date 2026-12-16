@@ -1,0 +1,459 @@
+às 17:00, de hora em hora)
+        horarios = [f"{h:02d}:00:00" for h in range(8, 18)]
+
+        # Mapa "hora_str" → id, para enriquecer a grade com horario_id
+        cur.execute("SELECT id, to_char(hora_inicio, 'HH24:MI:SS') AS hora_str FROM horarios")
+        mapa_horarios = {r["hora_str"]: r["id"] for r in cur.fetchall()}
+
+        # 3. Buscar ocupações para a data
+        # Inclui agendamentos individuais (atendimento_id),
+        # agendamentos em grupo (via atendimento_agenda) e reservas.
+        cur.execute("""
+            SELECT 
+                a.id AS agendamento_id,
+                a.sala_id,
+                h.hora_inicio,
+                a.tipo_sessao,
+                a.tipo_atendimento,
+                a.atendimento_id,
+                ae.nome AS reserva_nome,
+                (
+                    SELECT string_agg(c.nome, ' · ' ORDER BY c.nome)
+                    FROM (
+                        SELECT a.responsavel_id AS colaborador_id
+                        UNION
+                        SELECT ar.responsavel_id
+                        FROM agenda_responsaveis ar
+                        WHERE ar.agendamento_id = a.id
+                    ) x
+                    INNER JOIN colaboradores c ON c.id = x.colaborador_id
+                    WHERE x.colaborador_id IS NOT NULL
+                ) AS responsaveis
+            FROM vw_agendamento_ocupado a
+            INNER JOIN horarios h ON a.horario_id = h.id
+            LEFT JOIN agenda_externa ae ON a.id = ae.agendamento_id
+            LEFT JOIN atendimento_agenda aa ON a.id = aa.agendamento_id
+            LEFT JOIN agendaprimeiroatendimento pa ON a.id = pa.agendamento_id
+            WHERE a.data = %s
+              AND (
+                  a.atendimento_id IS NOT NULL
+                  OR aa.agendamento_id IS NOT NULL
+                  OR pa.agendamento_id IS NOT NULL
+                  OR a.tipo_sessao = 'Reserva'
+              )
+            ORDER BY a.sala_id, h.hora_inicio
+        """, (data_consulta,))
+        ocupacoes = cur.fetchall()
+
+        # 4. Montar dicionário de ocupações por sala e horário
+        ocupacao_dict = {}
+        for row in ocupacoes:
+            sala_id = row["sala_id"]
+            hora = row["hora_inicio"].strftime("%H:%M")
+            chave = f"{sala_id}_{hora}"
+            if row["tipo_sessao"] == "Reserva":
+                nome = row["reserva_nome"] if row["reserva_nome"] else "Reserva (sem texto)"
+                ocupacao_dict[chave] = {
+                    "tipo": "Reserva",
+                    "texto": nome,
+                    "agendamento_id": row["agendamento_id"],
+                    "tipo_atendimento": None,
+                }
+            else:
+                responsavel = row["responsaveis"] if row["responsaveis"] else "Sem responsável"
+                ocupacao_dict[chave] = {
+                    "tipo": "Atendimento",
+                    "texto": responsavel,
+                    "agendamento_id": row["agendamento_id"],
+                    "tipo_atendimento": row["tipo_atendimento"],
+                }
+
+        # 5. Construir resultado
+        resultado = []
+        for sala in salas:
+            sala_id = sala["id"]
+            sala_numero = sala["numero"]
+            horarios_sala = []
+            for hora in horarios:
+                chave = f"{sala_id}_{hora[:5]}"
+                if chave in ocupacao_dict:
+                    item = ocupacao_dict[chave]
+                    horarios_sala.append({
+                        "horario": hora[:5],
+                        "horario_id": mapa_horarios.get(hora),
+                        "status": item["tipo"],
+                        "descricao": item["texto"],
+                        "agendamento_id": item["agendamento_id"],
+                        "tipo_atendimento": item.get("tipo_atendimento"),
+                    })
+                else:
+                    horarios_sala.append({
+                        "horario": hora[:5],
+                        "horario_id": mapa_horarios.get(hora),
+                        "status": "Livre",
+                        "descricao": None,
+                        "agendamento_id": None,
+                        "tipo_atendimento": None,
+                    })
+            resultado.append({
+                "sala_id": sala_id,
+                "sala": sala_numero,
+                "horarios": horarios_sala
+            })
+
+        cur.close()
+        conn.close()
+
+        return {
+            "data": data_consulta.isoformat(),
+            "salas": resultado
+        }
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+# ============================================================
+# RELATÓRIO: ESTATÍSTICAS MENSAIS
+# Retorna todas as métricas de um mês/ano específico.
+# ============================================================
+
+
+@app.get("/relatorio/estatisticas-mensais", tags=["Relatórios"])
+def relatorio_estatisticas_mensais(
+    current_user: dict = Depends(get_current_user),
+    ano: Optional[int] = Query(None, description="Ano (ex: 2026)"),
+    mes: Optional[int] = Query(None, description="Mês (1 a 12)"),
+    data_inicio: Optional[date] = Query(None, description="Data inicial (AAAA-MM-DD)"),
+    data_fim: Optional[date] = Query(None, description="Data final (AAAA-MM-DD)"),
+    dias_uteis: Optional[int] = Query(None, description="Número de dias úteis no período (para médias). Se não informado, calcula automaticamente (segunda a sexta).")
+):
+    try:
+        # Resolve o período (default: mês atual se nada for informado)
+        data_inicio_calc, data_fim_calc, tipo_relatorio = _resolver_periodo(
+            ano=ano, mes=mes, data_inicio=data_inicio, data_fim=data_fim
+        )
+
+        if tipo_relatorio == "intervalo_datas":
+            ano_resposta = None
+            mes_resposta = None
+        else:
+            ano_resposta = data_inicio_calc.year
+            mes_resposta = data_inicio_calc.month
+
+        data_inicio_resposta = data_inicio_calc.isoformat()
+        data_fim_resposta = data_fim_calc.isoformat()
+
+        # Valida dias_uteis se fornecido
+        # Se não for fornecido, calcula automaticamente (segunda a sexta) no SQL
+        # Não precisamos validar nada aqui, apenas passar o valor ou None
+        dias_uteis_usado = dias_uteis
+
+        # O restante do código permanece igual...
+        # (aqui vai a query SQL e o processamento)
+
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        query = """
+        WITH 
+        -- ============================================================
+        -- PARÂMETROS
+        -- ============================================================
+        params AS (
+            SELECT 
+                %s::date AS data_inicio,
+                %s::date AS data_fim,
+                %s AS dias_uteis_param  -- pode ser NULL
+        ),
+        dias_uteis AS (
+            SELECT COALESCE(
+                (SELECT dias_uteis_param FROM params)::bigint,
+                (SELECT COUNT(*) 
+                 FROM generate_series(
+                     (SELECT data_inicio FROM params),
+                     (SELECT data_fim FROM params),
+                     '1 day'::interval
+                 ) AS dia
+                 WHERE EXTRACT(DOW FROM dia) BETWEEN 1 AND 5)
+            ) AS total
+        ),
+        
+
+        -- ============================================================
+        -- AGENDAMENTOS DO MÊS
+        -- ============================================================
+        agendamentos_mes AS (
+            SELECT 
+                id, 
+                data, 
+                desmarcou,
+                status,
+                supervisor_id, 
+                supervisor_2_id,
+                tipo_sessao
+            FROM agendamentos
+            WHERE data BETWEEN (SELECT data_inicio FROM params) AND (SELECT data_fim FROM params)
+              AND (tipo_sessao IS NULL OR tipo_sessao != 'Reserva')
+        ),
+
+        -- ============================================================
+        -- GRUPO 1: Totais e Realizados
+        -- ============================================================
+        -- Categoria consolidada via view (fonte unica de verdade):
+        -- vw_agendamento_categoria. Regra completa esta no DDL da view.
+        -- Consumida pelos 6 sub-selects abaixo (atendimentos_realizados,
+        -- faltas_desmarcacoes, sem_frequencia, inconsistentes, etc.).
+        classificacao AS (
+            SELECT vc.agendamento_id, vc.categoria
+            FROM vw_agendamento_categoria vc
+            WHERE vc.agendamento_id IN (SELECT id FROM agendamentos_mes)
+        ),
+
+        -- ============================================================
+        -- GRUPO 2: Faltas e Desmarcações
+        -- ============================================================
+        todas_frequencias AS (
+            SELECT aa.agendamento_id, tf.sigla AS freq
+            FROM atendimento_agenda aa
+            JOIN atendimentos at ON aa.atendimento_id = at.id
+            LEFT JOIN tipo_frequencia tf ON aa.tipo_frequencia_id = tf.id
+            WHERE aa.agendamento_id IN (SELECT id FROM agendamentos_mes)
+            UNION ALL
+            SELECT pa.agendamento_id, tf.sigla AS freq
+            FROM agendaprimeiroatendimento pa
+            LEFT JOIN tipo_frequencia tf ON pa.frequencia_id = tf.id
+            WHERE pa.agendamento_id IN (SELECT id FROM agendamentos_mes)
+        ),
+
+        -- ============================================================
+        -- GRUPO 3: Acolhimentos
+        -- ============================================================
+        acolhimentos_agendados AS (
+            SELECT pa.agendamento_id
+            FROM agendaprimeiroatendimento pa
+            WHERE pa.agendamento_id IN (SELECT id FROM agendamentos_mes)
+        ),
+        pacientes_comp_acolhimento AS (
+            SELECT DISTINCT pa.agendamento_id
+            FROM agendaprimeiroatendimento pa
+            LEFT JOIN tipo_frequencia tf ON pa.frequencia_id = tf.id
+            WHERE pa.agendamento_id IN (SELECT id FROM agendamentos_mes)
+              AND tf.sigla = 'COMP'
+              AND pa.virou_paciente = true
+        ),
+        responsaveis_comp_acolhimento AS (
+            SELECT DISTINCT ar.agendamento_id
+            FROM agenda_responsaveis ar
+            LEFT JOIN tipo_frequencia tf ON ar.tipo_frequencia_id = tf.id
+            WHERE ar.agendamento_id IN (SELECT id FROM agendamentos_mes)
+              AND tf.sigla = 'COMP'
+        ),
+        acolhimentos_realizados AS (
+            SELECT pc.agendamento_id
+            FROM pacientes_comp_acolhimento pc
+            INNER JOIN responsaveis_comp_acolhimento rc ON pc.agendamento_id = rc.agendamento_id
+        ),
+
+        -- ============================================================
+        -- GRUPO 4: Pacientes
+        -- ============================================================
+        pacientes_agenda AS (
+            SELECT DISTINCT at.paciente_id AS id
+            FROM atendimento_agenda aa
+            JOIN atendimentos at ON aa.atendimento_id = at.id
+            WHERE aa.agendamento_id IN (SELECT id FROM agendamentos_mes)
+        ),
+        pacientes_primeiro_sem_comp AS (
+            SELECT DISTINCT 
+                a.data, 
+                pa.nome_paciente,
+                pa.agendamento_id
+            FROM agendaprimeiroatendimento pa
+            LEFT JOIN tipo_frequencia tf ON pa.frequencia_id = tf.id
+            JOIN agendamentos_mes a ON pa.agendamento_id = a.id
+            WHERE (tf.sigla IS NULL OR tf.sigla != 'COMP')
+        ),
+        pacientes_primeiro_nao_convertidos AS (
+            SELECT 
+                ppsc.nome_paciente,
+                ppsc.data,
+                ppsc.agendamento_id
+            FROM pacientes_primeiro_sem_comp ppsc
+            LEFT JOIN atendimento_agenda aa ON ppsc.agendamento_id = aa.agendamento_id
+            WHERE aa.agendamento_id IS NULL
+        ),
+        pacientes_atendidos_agenda AS (
+            SELECT DISTINCT at.paciente_id AS id
+            FROM atendimento_agenda aa
+            JOIN atendimentos at ON aa.atendimento_id = at.id
+            LEFT JOIN tipo_frequencia tf ON aa.tipo_frequencia_id = tf.id
+            WHERE aa.agendamento_id IN (SELECT id FROM agendamentos_mes)
+              AND tf.sigla = 'COMP'
+        ),
+        -- Nota: pacientes_atendidos_primeiro foi removido em 23/10/2026.
+        -- Motivo: JOIN com paciente_temp_id (ordinal, nao id) gerava
+        -- 12-13 falsos positivos por mes (confirmado em 3 meses de 2013).
+        -- Decisao registrada no bloco 6.19 do gerar_contexto_ia.sh.
+        -- "Pacientes Atendidos" conta apenas via atendimento_agenda.
+        pacientes_atendidos_mes AS (
+            SELECT id FROM pacientes_atendidos_agenda
+        ),
+
+        -- ============================================================
+        -- GRUPO 5: Status dos Pacientes (movimentação no mês)
+        -- ============================================================
+        status_pacientes AS (
+            SELECT 
+                v.situacao_atendimento,
+                COUNT(*) AS quantidade
+            FROM vw_situacao_pacientes v
+            WHERE v.data_ultima_sessao BETWEEN (SELECT data_inicio FROM params) AND (SELECT data_fim FROM params)
+               OR (v.data_ultima_sessao IS NULL AND v.data_inicio_atendimento BETWEEN (SELECT data_inicio FROM params) AND (SELECT data_fim FROM params))
+            GROUP BY v.situacao_atendimento
+        ),
+
+        -- ============================================================
+        -- GRUPO 6: Sexo
+        -- ============================================================
+        sexo_pacientes AS (
+            SELECT 
+                p.sexo,
+                COUNT(*) AS quantidade
+            FROM pacientes_atendidos_mes pa
+            JOIN pacientes p ON pa.id = p.id
+            WHERE p.sexo IN ('F', 'M')
+            GROUP BY p.sexo
+        ),
+
+        -- ============================================================
+        -- GRUPO 7: Faixa Etária
+        -- ============================================================
+        faixa_etaria AS (
+            -- Idade sempre calculada com base no ÚLTIMO dia do período (data_fim).
+            -- Evita que o mesmo paciente caia em faixas diferentes por ter
+            -- feito aniversário de virada de faixa no meio do mês.
+            SELECT 
+                CASE 
+                    WHEN EXTRACT(YEAR FROM AGE((SELECT data_fim FROM params), p.data_nascimento)) <= 11 THEN 'Infantil'
+                    WHEN EXTRACT(YEAR FROM AGE((SELECT data_fim FROM params), p.data_nascimento)) BETWEEN 12 AND 17 THEN 'Adolescente'
+                    WHEN EXTRACT(YEAR FROM AGE((SELECT data_fim FROM params), p.data_nascimento)) BETWEEN 18 AND 59 THEN 'Adulto'
+                    WHEN EXTRACT(YEAR FROM AGE((SELECT data_fim FROM params), p.data_nascimento)) >= 60 THEN 'Idoso'
+                    ELSE 'Desconhecido'
+                END AS faixa,
+                COUNT(DISTINCT p.id) AS quantidade
+            FROM atendimento_agenda aa
+            JOIN atendimentos at ON aa.atendimento_id = at.id
+            JOIN pacientes p ON at.paciente_id = p.id
+            LEFT JOIN tipo_frequencia tf ON aa.tipo_frequencia_id = tf.id
+            WHERE aa.agendamento_id IN (SELECT id FROM agendamentos_mes)
+              AND tf.sigla = 'COMP'
+            GROUP BY faixa
+        ),
+
+        -- ============================================================
+        -- GRUPO 8: Profissionais
+        -- ============================================================
+        psicologos AS (
+            SELECT COUNT(DISTINCT ar.responsavel_id) AS qtd
+            FROM agenda_responsaveis ar
+            JOIN colaboradores c ON ar.responsavel_id = c.id
+            JOIN funcoes f ON c.funcao_id = f.id
+            LEFT JOIN tipo_frequencia tf ON ar.tipo_frequencia_id = tf.id
+            WHERE ar.agendamento_id IN (SELECT id FROM agendamentos_mes)
+              AND tf.sigla = 'COMP'
+              AND f.descricao = 'Psicólogo'
+        ),
+        estagiarios AS (
+            SELECT COUNT(DISTINCT ar.responsavel_id) AS qtd
+            FROM agenda_responsaveis ar
+            JOIN colaboradores c ON ar.responsavel_id = c.id
+            JOIN funcoes f ON c.funcao_id = f.id
+            LEFT JOIN tipo_frequencia tf ON ar.tipo_frequencia_id = tf.id
+            WHERE ar.agendamento_id IN (SELECT id FROM agendamentos_mes)
+              AND tf.sigla = 'COMP'
+              AND f.descricao = 'Estagiário'
+        ),
+        docentes AS (
+            SELECT COUNT(DISTINCT ar.responsavel_id) AS qtd
+            FROM agenda_responsaveis ar
+            JOIN colaboradores c ON ar.responsavel_id = c.id
+            JOIN funcoes f ON c.funcao_id = f.id
+            LEFT JOIN tipo_frequencia tf ON ar.tipo_frequencia_id = tf.id
+            WHERE ar.agendamento_id IN (SELECT id FROM agendamentos_mes)
+              AND tf.sigla = 'COMP'
+              AND c.supervisor = true
+              AND f.descricao != 'Psicólogo'
+        ),
+        supervisores AS (
+            SELECT COUNT(DISTINCT 
+                CASE 
+                    WHEN a.supervisor_id IS NOT NULL THEN a.supervisor_id
+                    WHEN a.supervisor_2_id IS NOT NULL THEN a.supervisor_2_id
+                END
+            ) AS qtd
+            FROM agendamentos_mes a
+            WHERE a.supervisor_id IS NOT NULL OR a.supervisor_2_id IS NOT NULL
+        ),
+
+        -- ============================================================
+        -- GRUPO 9: Por Supervisor (pacientes, sexo, faixa etária, acolhimentos)
+        -- ============================================================
+        sup_agendamentos AS (
+            SELECT a.id AS agendamento_id, a.data, a.supervisor_id AS sup_id
+            FROM agendamentos_mes a
+            WHERE a.supervisor_id IS NOT NULL
+            UNION
+            SELECT a.id, a.data, a.supervisor_2_id
+            FROM agendamentos_mes a
+            WHERE a.supervisor_2_id IS NOT NULL
+        ),
+        pac_comp_ag AS (
+            SELECT aa.agendamento_id, at.paciente_id
+            FROM atendimento_agenda aa
+            INNER JOIN atendimentos at ON aa.atendimento_id = at.id
+            INNER JOIN tipo_frequencia tf ON aa.tipo_frequencia_id = tf.id
+            WHERE aa.agendamento_id IN (SELECT id FROM agendamentos_mes)
+              AND tf.sigla = 'COMP'
+            UNION
+            SELECT pa.agendamento_id, pa.paciente_temp_id
+            FROM agendaprimeiroatendimento pa
+            INNER JOIN tipo_frequencia tf ON pa.frequencia_id = tf.id
+            WHERE pa.agendamento_id IN (SELECT id FROM agendamentos_mes)
+              AND tf.sigla = 'COMP'
+              AND pa.virou_paciente = true
+              AND pa.paciente_temp_id IS NOT NULL
+        ),
+        sup_pac AS (
+            SELECT 
+                sa.sup_id AS supervisor_id,
+                pc.paciente_id,
+                MAX(sa.data) AS data_ref
+            FROM sup_agendamentos sa
+            INNER JOIN pac_comp_ag pc ON pc.agendamento_id = sa.agendamento_id
+            GROUP BY sa.sup_id, pc.paciente_id
+        ),
+        sup_pac_dados AS (
+            -- Mesma regra do faixa_etaria geral: idade sempre na data_fim do período.
+            SELECT 
+                sp.supervisor_id,
+                sp.paciente_id,
+                p.sexo,
+                (SELECT data_fim FROM params) AS data_ref,
+                CASE 
+                    WHEN EXTRACT(YEAR FROM AGE((SELECT data_fim FROM params), p.data_nascimento)) <= 11 THEN 'Infantil'
+                    WHEN EXTRACT(YEAR FROM AGE((SELECT data_fim FROM params), p.data_nascimento)) BETWEEN 12 AND 17 THEN 'Adolescente'
+                    WHEN EXTRACT(YEAR FROM AGE((SELECT data_fim FROM params), p.data_nascimento)) BETWEEN 18 AND 59 THEN 'Adulto'
+                    WHEN EXTRACT(YEAR FROM AGE((SELECT data_fim FROM params), p.data_nascimento)) >= 60 THEN 'Idoso'
+                    ELSE 'Desconhecido'
+                END AS faixa
+            FROM sup_pac sp
+            INNER JOIN pacientes p ON sp.paciente_id = p.id
+        ),
+        sup_resumo AS (
+            SELECT 
+                supervisor_id,
+                COUNT(*) AS pacientes_atendidos,
+                COUNT(CASE WHEN sexo = 'F' THEN 1 END) AS sexo_f,
+                COUNT(CASE WHEN sexo = 'M' THEN 1 END) AS sexo_m,
+                COUNT(CASE WHEN faixa = 'Infantil' THEN 

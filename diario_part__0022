@@ -1,0 +1,436 @@
+ade permanece sendo a referência principal. As datas adicionais servem apenas para replicar exatamente as mesmas células selecionadas em outros dias.
+Por exemplo:
+Grade: 20/10/2026
+Selecionado: sala 2 às 15:00
+
+Datas adicionais:
+27/10/2026
+03/11/2026
+O mesmo conjunto de células deveria ser reproduzido nas três datas.
+Foi mantida uma regra importante: a exclusão continua restrita à data selecionada na grade. A existência de múltiplas datas para criação não transforma a exclusão em uma operação em lote.
+
+27.6. Redefinição do payload do backend
+A implementação alterou o modelo do endpoint:
+POST /agenda/reservas
+O payload que originalmente recebia uma única data:
+{
+    "data": date,
+    "celulas": [...]
+}
+passou a trabalhar com:
+{
+    "datas": [date, date, ...],
+    "celulas": [...]
+}
+A estrutura foi materializada em main.py por meio de ReservaCriarPayload contendo:
+datas: List[date]
+celulas: List[ReservaCelula]
+Foi criado também um segundo modelo específico para consulta:
+ReservaVerificarPayload
+com a mesma estrutura.
+
+27.7. Regra “tudo ou nada” para gravação
+A regra de gravação foi definida de forma transacional.
+Para cada combinação de:
+(data, célula)
+o backend verifica se a sala e o horário já estão ocupados.
+Se qualquer combinação possuir conflito:
+    • nenhuma reserva é criada;
+    • a operação inteira é abortada;
+    • é realizado rollback;
+    • a resposta é devolvida como erro com os conflitos encontrados.
+Somente quando todas as combinações estiverem disponíveis a inserção é efetivada.
+Essa decisão foi explicitamente confirmada posteriormente pelo usuário. Assim, em uma operação de seis reservas, por exemplo, um único conflito impede as seis gravações; não existe gravação parcial.
+27.8. Criação do endpoint de verificação prévia
+Além da validação já existente no próprio POST /agenda/reservas, foi criado:
+POST /agenda/reservas/verificar
+Esse endpoint não grava nada.
+Ele recebe as mesmas:
+    • datas;
+    • células selecionadas;
+e retorna, para cada data:
+    • se está livre;
+    • quais conflitos existem;
+    • sala;
+    • horário;
+    • tipo da sessão, quando aplicável.
+O retorno foi projetado para informar tanto o estado geral quanto o detalhamento por data.
+A função da nova operação é permitir que o operador faça uma conferência antes de efetivar uma gravação em lote, sem depender de uma tentativa de gravação para descobrir conflitos.
+
+27.9. Alterações em Reservas.tsx
+No frontend, frontend/src/pages/Agenda/Reservas.tsx foi ampliado para trabalhar com múltiplas datas.
+Foram introduzidos, entre outros, estados para:
+datasExtras
+novaData
+verificacaoResultado
+A interface passou a permitir:
+    • selecionar as células normalmente na grade;
+    • adicionar uma nova data;
+    • visualizar as datas adicionais inseridas;
+    • remover uma data adicional;
+    • verificar disponibilidade;
+    • gravar todas as datas de uma vez.
+A data atualmente exibida na grade é automaticamente incluída no conjunto de datas da operação.
+Assim, quando não há data adicional, o sistema continua funcionando como antes, gravando apenas a data atual. Quando existem datas extras, todas são enviadas no mesmo POST.
+
+27.10. Primeiro ciclo de testes das reservas múltiplas
+Após a implementação, foi definido um teste de ponta a ponta.
+O cenário de sucesso previa:
+    1. selecionar duas células;
+    2. inserir o texto da reserva;
+    3. adicionar duas datas extras;
+    4. verificar disponibilidade;
+    5. obter confirmação de que todas estavam livres;
+    6. gravar;
+    7. verificar as reservas nas três datas.
+Para seis combinações, o resultado esperado era:
+6 reserva(s) criada(s) com sucesso
+Também foi definido um teste de conflito, no qual uma das datas já possuía reserva.
+Nesse caso, a verificação deveria apontar os conflitos e a gravação deveria retornar HTTP 400, sem criar qualquer reserva.
+O usuário confirmou que a implementação inicial funcionou, mas levantou imediatamente duas questões importantes:
+    1. confirmar o comportamento “tudo ou nada”;
+    2. garantir que uma mensagem de sucesso fosse apresentada no mesmo local utilizado para mensagens de erro.
+
+27.11. Correção das mensagens de verificação e gravação
+Foi identificado que o backend estava retornando corretamente o sucesso da operação, porém o frontend mantinha na tela a mensagem de verificação anterior.
+O problema era que verificacao continuava preenchida mesmo depois da tentativa de gravação.
+A correção foi acrescentar:
+setVerificacao(null);
+no início de gravarReservas() e também em limparSelecao().
+Com isso:
+    • uma gravação de sucesso substitui a mensagem anterior de disponibilidade;
+    • um erro de gravação substitui o alerta de verificação;
+    • limpar a seleção também elimina mensagens antigas.
+
+27.12. Segundo problema — mensagem de sucesso desaparecia
+Após essa correção, surgiu outro problema.
+A mensagem de sucesso havia sido criada com:
+setMensagem({ ... })
+mas logo depois era executado:
+limparSelecao();
+e limparSelecao() continha:
+setMensagem(null);
+Consequentemente, a mensagem verde era criada e imediatamente eliminada.
+Esse erro foi identificado diretamente no fluxo de execução e corrigido invertendo a ordem:
+limparSelecao()
+        ↓
+setMensagem(sucesso)
+Assim, o último estado aplicado passou a ser a mensagem de sucesso.
+O patch foi aplicado e o comportamento da mensagem de sucesso passou a funcionar.
+
+27.13. Limpeza completa após gravação
+Após resolver a mensagem, o usuário acrescentou outra exigência: a operação deveria limpar não apenas as células e o texto da reserva, mas também as datas extras selecionadas.
+Dessa forma, limparSelecao() passou a limpar:
+celulasSelecionadas
+textoReserva
+mensagem
+verificacao
+datasExtras
+novaData
+Isso evita que uma nova operação de reserva herde inadvertidamente datas da operação anterior.
+27.14. Mensagem de sucesso passou a registrar exatamente o que foi feito
+O usuário determinou que a mensagem de sucesso não deveria ser apenas:
+N reserva(s) criada(s) com sucesso.
+Ela deveria permitir que o operador verificasse rapidamente se havia feito exatamente aquilo que pretendia.
+Foi então criada uma mensagem detalhada contendo:
+    • quantidade de reservas criadas;
+    • salas;
+    • horários;
+    • datas.
+A estrutura adotada foi:
+6 reserva(s) criada(s) com sucesso.
+
+Salas/horários: 25 — 08:00, 09:00 · 26 — 08:00
+Datas: 20/10/2026, 27/10/2026, 03/11/2026
+Para isso:
+    • sala_id é convertido para o número real da sala a partir de ocupacao.salas;
+    • os horários são agrupados por sala;
+    • as datas são ordenadas;
+    • formatarData converte as datas ISO para a apresentação brasileira.
+O Alert passou também a utilizar um <Text> com:
+whiteSpace: 'pre-line'
+para preservar as três linhas da mensagem.
+
+27.15. Testes finais das reservas em múltiplas datas
+Foram realizados testes cobrindo:
+Teste de uma única data
+Selecionaram-se duas células, foi inserido o texto e a reserva foi gravada apenas na data da grade.
+A mensagem passou a mostrar:
+2 reserva(s) criada(s) com sucesso.
+
+Salas/horários: 25 — 08:00, 09:00
+Datas: 20/10/2026
+Após a gravação, a seleção e as datas extras foram limpas.
+Teste de múltiplas datas e salas
+Foram selecionadas duas células em salas diferentes e acrescentadas duas datas adicionais.
+A expectativa era que o alerta agrupasse as salas e mostrasse as três datas, além de limpar as datas adicionais após a gravação.
+Teste de erro
+Foi utilizada uma célula já ocupada.
+Nesse caso:
+    • a gravação deveria falhar;
+    • a mensagem de erro deveria aparecer;
+    • a seleção não deveria ser apagada;
+    • o operador deveria poder corrigir o problema e tentar novamente.
+Após os ajustes, o usuário confirmou:
+“Tudo perfeito.”
+Assim, a funcionalidade de criação de reservas em múltiplas datas foi considerada concluída.
+
+27.16. Revisão da fila de pendências
+Depois dos testes, foi feito um levantamento das pendências acumuladas no projeto.
+Foram revisitados:
+    • padronização visual dos relatórios;
+    • coluna “Tipo de Sessão”;
+    • centralização de componentes;
+    • familiares;
+    • reserva de sala;
+    • frequência;
+    • agendamento;
+    • acolhimento;
+    • histórico/auditoria;
+    • RBAC;
+    • histórico de status;
+    • tarefas já resolvidas.
+O levantamento ainda continha alguns estados históricos que já haviam sido superados. Por isso, foi feita uma segunda consolidação, utilizando os testes e confirmações obtidos durante o próprio trabalho.
+
+27.17. Confirmação da centralização dos componentes de relatórios — D3
+Como havia dúvida sobre se a antiga tarefa D3 realmente havia sido concluída, foi executado um diagnóstico completo.
+Foram verificadas as definições de:
+formatarNumeroBR
+formatarPctBR
+CartaoNumero
+Secao
+em todo o frontend.
+O resultado foi:
+    • uma única definição de cada componente/função;
+    • todas localizadas em frontend/src/utils/relatorios.tsx;
+    • os relatórios ativos importando do módulo compartilhado;
+    • os componentes efetivamente utilizados;
+    • os quatro arquivos-alvo existentes.
+Os arquivos confirmados como consumidores do módulo compartilhado foram:
+    • PrimeirosAtendimentos.tsx;
+    • EstatisticasMensais.tsx;
+    • DetalhamentoAtendimentos.tsx;
+    • Acolhimentos.tsx.
+Com isso, D3 foi oficialmente considerado concluído.
+27.17.1. Exceção deliberada — calcEfetividade
+Foi identificado no DetalhamentoAtendimentos.tsx um cálculo local de efetividade:
+function calcEfetividade(realizados: number, agendados: number): string {
+  if (agendados === 0) return '—';
+  return ((realizados / agendados) * 100).toFixed(1).replace('.', ',') + '%';
+}
+Embora pudesse parecer um candidato a refatoração, foi esclarecido pelo usuário que sua existência é intencional.
+O objetivo é manter um cálculo independente para permitir, no futuro, comparar os dois caminhos e identificar divergências. Se os cálculos produzirem resultados diferentes, isso será um indicador de erro; se nunca divergirem, a redundância permanece deliberadamente.
+Portanto, calcEfetividade não deverá ser centralizado apenas por “limpeza de código”. Trata-se de uma redundância controlada para verificação cruzada.
+
+27.18. Testes da funcionalidade de Familiares — B1
+Com a situação geral mais clara, foi retomada a fila de testes das funcionalidades já existentes.
+O componente analisado foi:
+frontend/src/components/FamiliaresEditor.tsx
+Foi confirmado que ele estava completo e integrado a:
+PacienteEditar.tsx
+enquanto PacienteDetalhe.tsx mantinha apenas a apresentação de familiares em modo de leitura.
+Também foram confirmados os quatro movimentos no backend:
+    • listar;
+    • criar;
+    • editar;
+    • excluir.
+A exclusão do familiar exige senha e possui bloqueio quando há vínculo em atendimento_familiares.
+27.18.1. Roteiro executado
+O teste contemplou:
+    1. listagem dos familiares;
+    2. criação de um familiar de teste;
+    3. edição do registro;
+    4. exclusão de familiar sem vínculo;
+    5. tentativa de exclusão de familiar com vínculo.
+Após a execução, o usuário confirmou:
+“tudo concluído com sucesso”
+Assim, B1 foi considerado validado funcionalmente.
+Também ficou confirmada a separação entre:
+    • PacienteDetalhe → consulta;
+    • PacienteEditar → alteração.
+Essa divisão foi considerada coerente com o caráter de leitura/edição das telas.
+
+27.19. Decisão de design sobre edição de reservas — B2
+Foi esclarecido o significado da anotação anterior “B2 — Edição de reserva de sala”.
+O usuário confirmou que não será criada uma tela de edição de reserva, porque a alteração de uma reserva é uma situação extremamente rara.
+O fluxo intencional passa a ser:
+Excluir a reserva
+        ↓
+Criar novamente com os dados corretos
+Essa é uma decisão de design, e não uma funcionalidade esquecida.
+Consequentemente:
+    • criação de reservas existe;
+    • criação em múltiplas datas foi implementada;
+    • exclusão já existe;
+    • edição direta permanece deliberadamente fora do sistema.
+A decisão foi registrada como encerrada.
+
+27.20. Confirmação da coluna “Tipo de Sessão” — A1
+Também foi finalmente validada a situação de A1 nas páginas de Relatórios.
+Nos dois arquivos:
+frontend/src/pages/Relatorios/AgendaDia.tsx
+frontend/src/pages/Relatorios/AgendaPeriodo.tsx
+foi confirmado:
+    • tipo_sessao: string | null no tipo TypeScript;
+    • <Table.Th w={130}>Tipo de Sessão</Table.Th>;
+    • célula exibindo ouTraco(at.tipo_sessao);
+    • mesma posição nos dois relatórios.
+A coluna aparece entre:
+Supervisor
+Tipo de Sessão
+Prontuário
+Também foi confirmado que os dois endpoints do backend já retornavam a.tipo_sessao em seus respectivos SELECTs.
+Portanto, A1 foi oficialmente considerado concluído, não havendo mais alteração a fazer nesse item.
+
+27.21. Fechamento da fase de preparação e transição para E7
+Com as funcionalidades auxiliares testadas e a fila reorganizada, foi definida a próxima grande etapa:
+E7 — Agendamento de Primeiros Atendimentos (Acolhimento)
+Foi estabelecido que essa será uma operação diferente das reservas de sala.
+No fluxo de acolhimento, o operador deverá informar:
+    • nome completo do paciente;
+    • data;
+    • hora;
+    • sala;
+    • tipo de atendimento.
+Para os primeiros atendimentos, as opções previstas são:
+Individual → 1 nome
+Grupo → vários nomes
+Outros tipos de sessão existem no sistema, mas não fazem parte dessa operação inicial.
+
+27.22. Diferença estrutural entre reserva e acolhimento
+Foi enfatizada uma distinção fundamental.
+Reserva de sala
+A reserva utiliza:
+agenda_externa
+e representa uma ocupação operacional da sala.
+Primeiro atendimento / acolhimento
+O acolhimento não utiliza agenda_externa.
+Ele deverá gravar em:
+agendamentos
+agendaprimeiroatendimento
+A tabela agendaprimeiroatendimento utiliza a chave composta:
+(agendamento_id, nome_paciente)
+Essa chave é precisamente o que permite que um único agendamento represente vários pacientes em um atendimento de grupo.
+Esse ponto foi associado diretamente à correção de migração realizada em 21/09/2026, quando a chave composta recuperou registros de primeiros atendimentos que haviam sido perdidos por uma chave inadequada.
+A mesma estrutura que foi necessária para recuperar corretamente o legado agora será necessária para gravar corretamente os novos dados.
+
+27.23. Estrutura que precisa ser conhecida antes de qualquer gravação
+Antes de implementar E7, foi definida a necessidade de investigar os dados existentes, em vez de presumir valores.
+A tabela agendaprimeiroatendimento foi identificada com os campos principais:
+agendamento_id
+nome_paciente
+status_id
+frequencia_id
+prontuario_hc
+paciente_temp_id
+virou_paciente
+acolhimento_codigo
+acolhimento_ano
+A estrutura já conhecida indicava:
+    • agendamento_id relacionado a agendamentos;
+    • frequencia_id relacionado a tipo_frequencia;
+    • status_id relacionado a status_atendimento;
+    • chave primária composta por agendamento_id + nome_paciente.
+Também foram identificados no agendamento os campos:
+data
+horario_id
+sala_id
+atendimento_id
+responsavel_id
+supervisor_id
+supervisor_2_id
+status
+tipo_sessao
+tipo_atendimento
+aguardar_retorno
+desmarcou
+Esses elementos precisarão ser preenchidos de maneira compatível com os acolhimentos reais existentes no banco.
+
+27.24. Diagnósticos definidos para o início de E7
+Antes de qualquer código de gravação, foram definidos três diagnósticos.
+Diagnóstico 1 — Estrutura real
+Executar:
+docker exec postgres_cenps psql -U postgres -d novo_db_cenps_20260921 -c "\d agendaprimeiroatendimento"
+e consultar as constraints da tabela.
+Objetivo:
+    • confirmar PK;
+    • confirmar FKs;
+    • confirmar defaults;
+    • confirmar a estrutura efetivamente existente no banco vivo.
+Diagnóstico 2 — Como o legado realmente preenche os campos
+Foi preparada uma consulta agrupando os acolhimentos existentes por:
+    • tipo_sessao;
+    • tipo_atendimento;
+    • status;
+    • aguardar_retorno;
+    • presença de responsável;
+    • presença de supervisor;
+    • presença de segundo supervisor;
+    • presença de status_id;
+    • presença de frequencia_id;
+    • virou_paciente.
+O objetivo é descobrir os valores efetivamente usados pelo sistema recuperado, e não inventar defaults de implementação.
+Diagnóstico 3 — Estado atual do frontend
+Foi definido verificar:
+    • tamanho de PrimeiroAtendimento.tsx;
+    • chamadas existentes à API;
+    • handlers;
+    • elementos da interface;
+    • padrão de Reservas.tsx;
+    • componentes de datas;
+    • mecanismos já disponíveis para listar salas e horários.
+O objetivo é reutilizar aquilo que já funciona, em especial a experiência da grade de reservas.
+
+27.25. Encerramento do dia
+Ao final do registro, não houve implementação do E7.
+A decisão foi encerrar o dia depois de:
+    • concluir a expansão das reservas para múltiplas datas;
+    • validar o comportamento transacional das gravações;
+    • corrigir as mensagens de sucesso, erro e verificação;
+    • limpar corretamente as datas extras;
+    • apresentar ao operador exatamente o que foi reservado;
+    • confirmar a conclusão de D3;
+    • validar B1;
+    • consolidar B2 como decisão de design;
+    • confirmar A1;
+    • preparar o levantamento estrutural para E7.
+O próximo trabalho ficou explicitamente reservado para a continuação do projeto, com a etapa:
+E7 — Agendamento de Primeiros Atendimentos (Acolhimento).
+
+27.26. Estado consolidado ao final de 29/09/2026
+Concluído ou validado
+Reservas de sala
+    • criação em múltiplas datas;
+    • endpoint POST /agenda/reservas adaptado para lista de datas;
+    • endpoint POST /agenda/reservas/verificar;
+    • validação de todas as combinações antes da gravação;
+    • comportamento transacional “tudo ou nada”;
+    • exclusão mantida somente para a data selecionada;
+    • limpeza de datas extras;
+    • mensagem de sucesso detalhada;
+    • preservação das quebras de linha;
+    • testes de sucesso e conflito concluídos.
+Relatórios e frontend
+    • A1 — “Tipo de Sessão” confirmado nos dois relatórios;
+    • D3 — centralização de formatarNumeroBR, formatarPctBR, CartaoNumero e Secao confirmada;
+    • calcEfetividade local mantido deliberadamente como cálculo independente de conferência.
+Familiares
+    • B1 validado por testes de listar, criar, editar e excluir;
+    • bloqueio de exclusão de familiar com vínculo confirmado.
+Reservas — decisão de design
+    • B2 — edição direta não será criada;
+    • fluxo deliberado: excluir e recriar.
+Exclusões
+    • exclusão de Paciente e Colaborador considerada resolvida e funcionando;
+    • não foram feitas alterações adicionais nessa funcionalidade durante esta etapa.
+Mantido para etapa posterior
+    • E5 — criação/edição de agendamento;
+    • E6 — registro de frequência;
+    • E7 — criação/conversão de acolhimento;
+    • E9 — histórico/auditoria;
+    • histórico de alterações de status, dependente de evolução estrutural do banco;
+    • padronização visual global dos relatórios.
+O próximo trabalho prioritário ficou definido como E7, precedido pelos três diagnósticos estruturais preparados ao final deste dia.
+27.27. Registro metodológico
+O trabalho de 29/09 consolidou uma característica importante da nova fase do projeto: operações de escrita estão sendo introduzidas somente depois de se compreender o comportamento efetivo do banco existente.
+A implementação das reservas em múltiplas datas demonstro

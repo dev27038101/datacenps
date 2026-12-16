@@ -1,0 +1,298 @@
+inux, a estratégia adotada foi utilizar Docker para executar o Firebird 3.0 sem substituir ou alterar diretamente a organização do sistema operacional.
+O projeto passou a utilizar um container Firebird separado, enquanto os arquivos do banco permaneciam no diretório do projeto.
+Essa organização foi feita por meio de um volume Docker:
+~/projetos/cenps
+        ↕
+/firebird/data
+Assim, o banco poderia ser executado dentro do container, mas os arquivos continuariam acessíveis no sistema de arquivos da máquina.
+
+6. Conversão do banco para Firebird 3.0
+O arquivo de backup foi utilizado para reconstruir um novo banco com a ferramenta gbak de uma imagem Docker contendo Firebird 3.0.
+O comando registrado foi:
+docker run --rm \
+ -v /home/maltos/projetos/cenps:/firebird/data \
+ jacobalberty/firebird:3.0 \
+ gbak -c -v -user SYSDBA -password masterkey \
+ /firebird/data/legado.fbk \
+ /firebird/data/legado_novo.fdb
+O resultado foi:
+legado_novo.fdb
+A documentação identifica explicitamente esta operação como:
+Restauração e conversão de versão
+Firebird 1.5 → Firebird 3.0
+e registra que o arquivo resultante estava em ODS 12.0, correspondente ao ambiente Firebird 3.0 utilizado nessa etapa.
+
+7. Por que o Docker foi utilizado
+A utilização do Docker teve uma função de isolamento.
+Em vez de instalar e reorganizar diretamente os componentes do Firebird no sistema operacional, o projeto passou a utilizar um ambiente separado:
+Sistema operacional
+        ↓
+Docker
+        ↓
+Container Firebird 3.0
+        ↓
+legado_novo.fdb
+Isso permitiu executar uma versão moderna do Firebird preservando os arquivos do projeto em:
+/home/maltos/projetos/cenps/
+A documentação registra também a utilização do volume:
+-v /home/maltos/projetos/cenps:/firebird/data
+para esse compartilhamento entre o host e o container.
+
+8. Conflito de porta
+Durante a implantação do Firebird 3.0 em Docker, surgiu outro problema.
+A porta padrão:
+3050
+já estava ocupada pelo serviço Firebird instalado no sistema.
+Ao tentar utilizar:
+-p 3050:3050
+ocorreu:
+address already in use
+A solução foi não substituir o serviço existente, mas mapear outra porta no sistema operacional.
+Foi adotado:
+3051 → 3050
+ou seja:
+porta externa 3051
+        ↓
+porta interna 3050
+        ↓
+Firebird 3.0 do container
+O container foi então iniciado com:
+docker run -d --name firebird_cenps \
+ -v /home/maltos/projetos/cenps:/firebird/data \
+ -p 3051:3050 \
+ -e ISC_PASSWORD=masterkey \
+ jacobalberty/firebird:3.0
+
+9. Problema de autenticação no Firebird 3.0
+Com o banco em execução no container, surgiu ainda um problema ao tentar conectar pelo DBeaver.
+O erro registrado foi:
+SQLState: 28000
+ISC error code: 335544472
+Your user name and password are not defined
+A investigação relacionou o problema ao mecanismo de autenticação utilizado pelo Firebird 3.0.
+Foi necessário ajustar explicitamente a senha do usuário:
+SYSDBA
+dentro do ambiente do Firebird 3.0.
+
+10. Primeiro comando de correção da autenticação
+A primeira tentativa utilizou:
+docker exec firebird_cenps sh -c "echo \"ALTER USER SYSDBA PASSWORD 'masterkey'; COMMIT;\" | isql-fb /firebird/system/security3.fdb"
+Entretanto, ocorreu:
+sh: 1: isql-fb: not found
+O problema estava no nome do executável dentro da imagem utilizada.
+
+11. Comando de correção efetivamente utilizado
+O comando que funcionou foi:
+docker exec firebird_cenps sh -c "echo \"ALTER USER SYSDBA PASSWORD 'masterkey'; COMMIT;\" | /usr/local/firebird/bin/isql /firebird/system/security3.fdb"
+Depois dessa correção, o acesso pelo DBeaver pôde ser configurado utilizando as credenciais:
+Usuário:
+SYSDBA
+
+Senha:
+masterkey
+
+12. Configuração do DBeaver
+Com o container funcionando, a conexão foi criada no DBeaver com:
+Driver:
+Firebird
+
+Host:
+localhost
+
+Porta:
+3051
+
+Database / Path:
+/firebird/data/legado_novo.fdb
+
+Usuário:
+SYSDBA
+
+Senha:
+masterkey
+O detalhe importante é que:
+localhost:3051
+era o endereço utilizado pela máquina hospedeira.
+Já:
+/firebird/data/legado_novo.fdb
+era o caminho do arquivo dentro do container.
+Essa distinção é necessária porque o DBeaver não acessava diretamente o arquivo no sistema de arquivos do host; ele se comunicava com o serviço Firebird executado no container.
+
+13. Resultado final da recuperação
+Ao término desse conjunto de operações, foi possível chegar ao seguinte estado:
+Banco legado original
+Firebird 1.5
+        ↓
+Backup / Restore
+        ↓
+legado.fbk
+        ↓
+Restauração com Firebird 3.0
+        ↓
+legado_novo.fdb
+        ↓
+Container Docker
+        ↓
+localhost:3051
+        ↓
+DBeaver
+O DBeaver passou a permitir a inspeção das tabelas, dados, chaves primárias e estrangeiras e a elaboração de diagramas ER.
+A partir desse ponto, o banco pôde ser estudado estruturalmente e utilizado como fonte para o processo de engenharia reversa e migração para PostgreSQL.
+
+14. Relação com a modernização do sistema
+É importante destacar que essa etapa não representou ainda a migração para PostgreSQL.
+Ela constituiu uma etapa intermediária:
+Sistema antigo
+Firebird 1.5
+        ↓
+recuperação do banco
+        ↓
+Firebird 3.0
+        ↓
+DBeaver
+        ↓
+engenharia reversa
+        ↓
+modelagem do novo banco
+        ↓
+PostgreSQL
+O Firebird 3.0 funcionou, nesse processo, como um ambiente intermediário de recuperação e investigação do legado.
+Somente depois da recuperação e compreensão da estrutura é que os dados passaram a ser utilizados para a construção do novo modelo PostgreSQL.
+
+15. Um segundo problema de compatibilidade identificado posteriormente
+Em etapa posterior da migração, surgiu uma situação diferente.
+O arquivo:
+legado_novo.fdb
+produzido no Firebird 3.0 estava em:
+ODS 12.0
+enquanto uma biblioteca Firebird utilizada posteriormente pelo Python trabalhava com:
+ODS 13.0
+A tentativa de abrir o arquivo diretamente produziu:
+unsupported on-disk structure
+found 12.0, support 13.0
+Foi então proposta uma nova reconstrução utilizando gbak para produzir uma base em ODS 13.0.
+O procedimento sugerido naquela ocasião era:
+gbak -b -v -user SYSDBA -password masterkey \
+/home/maltos/projetos/cenps/legado_novo.fdb \
+/home/maltos/projetos/cenps/legado_novo.fbk
+seguido de:
+rm /home/maltos/projetos/cenps/legado_novo.fdb
+
+gbak -c -v -user SYSDBA -password masterkey \
+/home/maltos/projetos/cenps/legado_novo.fbk \
+/home/maltos/projetos/cenps/legado_novo.fdb
+
+16. Importante: essa segunda conversão não foi adotada
+O histórico registra que essa proposta foi posteriormente contestada porque os dados já haviam sido importados com sucesso anteriormente.
+A investigação concluiu que o problema estava associado ao modo como o banco estava sendo acessado naquele momento.
+O acesso anterior, que funcionara, era feito por meio do serviço Firebird em rede:
+localhost
++
+porta do Firebird
+enquanto a tentativa que produziu o erro utilizava acesso direto/local ao arquivo através da biblioteca Python.
+Portanto, ficou registrado que não se deveria modificar novamente a estrutura física do banco sem necessidade, especialmente porque o mesmo arquivo já havia sido utilizado com sucesso através do serviço Firebird.
+
+17. Distinção entre os dois problemas de versão
+Os dois episódios não devem ser confundidos.
+Primeiro procedimento
+Foi a modernização deliberada:
+Firebird 1.5
+        ↓
+gbak
+        ↓
+Firebird 3.0
+Esse procedimento fez parte da estratégia de recuperação do banco.
+Segundo episódio
+Foi um conflito posterior:
+arquivo ODS 12.0
+        ↓
+tentativa de acesso por ambiente ODS 13.0
+        ↓
+erro de incompatibilidade
+Nesse segundo caso, a solução inicialmente proposta foi reconsiderada porque o acesso via servidor Firebird já havia demonstrado funcionar.
+Essa distinção é importante para evitar registrar como obrigatório um segundo processo de conversão que, na prática do projeto, acabou não sendo necessário.
+
+18. O que efetivamente deve ser preservado como "receita de bolo"
+A sequência historicamente consolidada foi:
+1. Obter uma cópia do banco legado.
+
+2. Utilizar o gbak do Firebird antigo no Windows
+   para realizar o processo de Backup & Restore.
+
+3. Quando a restauração direta produzir
+   "unavailable database", utilizar localhost:
+   no destino.
+
+4. Obter o arquivo .fbk.
+
+5. Levar o .fbk para o ambiente Linux.
+
+6. Utilizar o gbak do Firebird 3.0
+   para reconstruir:
+   legado_novo.fdb
+
+7. Executar o Firebird 3.0 em Docker.
+
+8. Utilizar uma porta externa diferente
+   quando a porta 3050 estiver ocupada.
+
+9. Configurar a autenticação do SYSDBA,
+   quando necessário.
+
+10. Conectar o DBeaver ao Firebird por rede.
+
+11. Utilizar o banco reconstruído
+    para análise estrutural, engenharia reversa
+    e migração para PostgreSQL.
+Essa é a sequência que melhor representa o procedimento efetivamente registrado no projeto.
+
+19. Observação sobre a documentação original
+Há uma limitação importante no registro disponível.
+A documentação preserva claramente o momento em que o arquivo:
+legado.fbk
+já estava disponível e mostra detalhadamente sua restauração para:
+legado_limpo.fdb
+no Windows.
+Ela também registra detalhadamente a utilização desse .fbk para gerar:
+legado_novo.fdb
+no Firebird 3.0.
+Entretanto, o material localizado não registra de forma inequívoca o comando original utilizado para gerar o primeiro legado.fbk a partir do .fdb original.
+Portanto, esse comando específico não deve ser reconstruído por suposição.
+O que está documentalmente estabelecido é o procedimento a partir do .fbk, sua restauração no Windows, sua posterior utilização no Firebird 3.0 e a configuração do ambiente necessário para disponibilizar o banco à análise.
+
+20. Síntese visual do processo completo
+                   BANCO LEGADO
+                   Firebird 1.5
+                        │
+                        ▼
+              Backup / Restore
+                  com gbak
+                   no Windows
+                        │
+                        ▼
+                   legado.fbk
+                        │
+                        │
+                        ▼
+              transferência para Linux
+                        │
+                        ▼
+             Docker / Firebird 3.0
+                        │
+                        ▼
+              gbak -c → legado_novo.fdb
+                        │
+                        ▼
+              Serviço Firebird 3.0
+                  localhost:3051
+                        │
+                        ▼
+                     DBeaver
+                        │
+                        ▼
+            Engenharia reversa do legado
+                        │
+                        ▼
+              Migração para PostgreSQL
+O procedimento deve ser entendido como uma cadeia de recuperação e modernização controlada, na qual o banco original é preservado e novas cópias reconstruídas são utilizadas para análise e migração.
+

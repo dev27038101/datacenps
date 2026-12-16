@@ -1,0 +1,336 @@
+a na view vw_agendamento_categoria, e o frontend consome o resultado.
+51.2.4. Badges de frequência individual
+Foi identificada uma distinção importante entre categoria do agendamento e frequência individual.
+Nos arquivos Relatorios/AgendaDia.tsx e Relatorios/AgendaPeriodo.tsx, os badges de frequência individual mostram:
+<Badge color="cenps" variant="light">
+  {pac.frequencia}
+</Badge>
+Esses badges representam a frequência de cada paciente — COMP, NC, NC/NJ ou DESM — e não a categoria geral do agendamento.
+Por isso, uma frequência individual DESM pode aparecer em azul institucional. Isso não representa erro de classificação: a categoria DESM e a frequência individual são informações distintas.
+A auditoria concluiu que não havia correção necessária nesse comportamento.
+51.2.5. Resultado da auditoria
+<text> </text>
+Frente verificada	Resultado
+Badges dos três relatórios de atendimentos	Correto
+Badge do Detalhamento	Correto
+Filtro “Atendimento Realizado?”	Correto
+Propriedade desmarcado	Não há cálculo concorrente no frontend
+Badges de frequência individual	Comportamento intencional, distinto da categoria
+DESM nos relatórios ativos	Sem correção adicional necessária
+O Item 8 foi considerado encerrado também quanto à auditoria final dos relatórios.
+A constatação foi registrada na seção 6.39: DESM prevalece corretamente nos relatórios ativos, e não havia necessidade de modificar seus badges ou filtros.
+51.3. Início do Item 5 — investigação da tabela ATENDIMENTO
+Com a auditoria de DESM concluída, iniciou-se o Item 5.
+O objetivo era compreender a origem, a utilização e a distribuição dos registros da tabela atendimentos, comparando o PostgreSQL com o Firebird original.
+A investigação deveria responder a cinco questões:
+    1. Em quais operações são criados registros na tabela atendimentos?
+    2. O PostgreSQL mantém o mesmo padrão do Firebird?
+    3. Os oito pacientes com dois atendimentos já apresentavam essa duplicidade no legado?
+    4. Por que 5.586 registros não possuem responsável nem supervisor, enquanto 183 possuem ambos?
+    5. Os campos peso e altura são utilizados pelo sistema?
+Também foi incluída uma verificação adicional: identificar a distribuição dos atendimentos que não possuem vínculo em atendimento_agenda.
+A investigação foi conduzida com consultas somente de leitura, sem alteração dos registros do banco.
+51.4. Estado da tabela ATENDIMENTO no PostgreSQL
+51.4.1. Quantidade e distribuição por status
+A consulta à base novo_db_cenps_20260921 identificou:
+Total: 5.813 atendimentos.
+Status	Quantidade
+CAN	2.501
+ALT	1.537
+AND	1.210
+ENO	318
+ENF	247
+Total	5.813
+51.4.2. Preenchimento de responsável e supervisor
+A distribuição do preenchimento dos vínculos confirmou o padrão já observado na seção 6.16:
+Padrão	PostgreSQL
+responsavel_id=NULL e supervisor_id=NULL	5.630
+Ambos preenchidos	183
+Somente responsável	0
+Somente supervisor	0
+Total	5.813
+A diferença entre os dois grupos é histórica e não representa falha da migração.
+Os 183 registros com os dois campos preenchidos pertencem a 2006–2007, período final do fluxo original. Os demais registros seguem o padrão de criação com ambos os vínculos nulos.
+51.4.3. Campos peso e altura
+A consulta encontrou:
+Campo	Registros preenchidos
+peso	0
+altura	0
+Pelo menos um dos dois	0
+Total examinado	5.813
+Além disso, a busca no main.py não identificou leituras desses campos.
+A investigação dos comandos INSERT e UPDATE também não encontrou operações que os preencham.
+Conclusão: peso e altura são colunas residuais, provavelmente herdadas de alguma funcionalidade de avaliação física do Firebird 1.5, que não chegou a ser utilizada na prática.
+Foi decidido não removê-las. Permanecem no banco por fidelidade estrutural ao legado, podendo ser documentadas como campos sem uso operacional conhecido.
+51.5. Comparação PostgreSQL × Firebird
+A comparação foi realizada diretamente com a tabela LEG_ATENDIMENTO da base legado_clips_20260921.
+51.5.1. Quantidade total
+Base	Atendimentos
+Firebird original	5.769
+PostgreSQL antes dos acréscimos do sistema novo	5.769
+PostgreSQL no momento da investigação	5.813
+Diferença atual	+44
+A diferença de 44 registros não representa perda ou distorção da migração. Os 5.769 registros históricos foram preservados, e os 44 adicionais têm origem em operações legítimas do sistema novo.
+51.5.2. Comparação do preenchimento de responsável e supervisor
+Padrão	Firebird	PostgreSQL (base histórica)
+NULL/NULL	5.586	5.586
+Ambos preenchidos	183	183
+Total	5.769	5.769
+O resultado confirmou integralmente a seção 6.16.
+Os 44 registros adicionais do PostgreSQL também possuem os vínculos de responsável e supervisor nulos. Isso é coerente com os novos fluxos de criação identificados no código.
+51.5.3. Diferença de 44 registros
+A análise da distribuição anual permitiu decompor a diferença:
+Origem	Quantidade aproximada	Período de referência
+Resgates de pacientes sem atendimento anterior	22	Registros cuja data original de inclusão está entre 1990 e 2006
+Testes manuais do sistema novo	22	2022 e 2026
+Total	44	—
+Os testes explicam a diferença de 2022 (+1) e 2026 (+21).
+Os outros 22 registros aparecem em anos antigos porque o fluxo de resgate cria o atendimento utilizando a data de inclusão original do paciente como data_inicio.
+Assim, um atendimento criado recentemente para resgatar um paciente antigo pode aparecer estatisticamente em 1990, 1994 ou 2001, por exemplo.
+A diferença de 44 registros foi, portanto, considerada legítima, e não um defeito de migração.
+51.5.4. Anos atípicos
+A comparação também mostrou anos atípicos na distribuição de data_inicio, incluindo valores como:
+    • 7;
+    • 13;
+    • 201;
+    • 1974;
+    • 2207;
+    • 
+        3007. 
+Essas ocorrências estão presentes nas duas bases, com o mesmo padrão quantitativo.
+Não são consequência da migração para PostgreSQL. Constituem anomalias históricas do conjunto original, preservadas na conversão.
+51.6. Investigação dos oito pacientes com atendimentos duplicados
+A consulta identificou novamente os oito pacientes que possuem dois registros em atendimentos.
+A comparação com o Firebird confirmou que todas as duplicidades já existiam na base original.
+Paciente	Registros de atendimento	Referência temporal
+1983	1634 e 912	2004 e 2008
+469	309 e 357	2007, quatro dias de diferença
+5557	1323 e 1542	2009 e 2010
+559	404 e 408	2007, mesmo dia
+9343	2685 e 3019	2014, um dos registros sem data
+9632	2882 e 2984	2014 e 2015
+9806	3161 e 3163	2015, mesmo dia
+9807	3160 e 3164	2015, mesmo dia
+A investigação confirmou a conclusão da seção 6.29.
+Essas duplicidades são resíduos históricos do mecanismo de limpeza do Firebird 1.5, que falhou em determinados casos e não conseguiu atuar em outros.
+Não são duplicidades introduzidas pela migração para PostgreSQL.
+A regra 1:1 implementada anteriormente para a leitura dos registros permanece sendo a solução adequada: escolher um atendimento oficial por paciente para exibição, preservando os registros históricos originais no banco.
+51.7. Os 249 atendimentos sem vínculo em atendimento_agenda
+Um resultado adicional chamou a atenção: dos 5.813 atendimentos, 249 não possuem vínculo em atendimento_agenda, aproximadamente 4,3% do total.
+A primeira hipótese era que poderiam ser registros recém-criados sem sessão associada. Para esclarecer o fenômeno, foi executada uma consulta por ano de data_inicio.
+A distribuição mostrou:
+Ano	Sem vínculo em AA
+2026	11
+2025	8
+2024	6
+2023	5
+2022	26
+2021	89
+2020	16
+2019	3
+2018	7
+2017	4
+2016	2
+2015	1
+2014	1
+2013	4
+2012	4
+2011	1
+2010	1
+2009	2
+2008	1
+2007	39
+2006	1
+2005	1
+2004	1
+2003	1
+2001	1
+2000	3
+1999	2
+1997	1
+1996	2
+1994	1
+1993	1
+1990	1
+1974	1
+Data não informada	1
+Total	249
+O principal resultado foi a concentração no período de 2020–2022:
+    • 2020: 16;
+    • 2021: 89;
+    • 2022: 26;
+    • Total: 131 registros, cerca de 52% dos 249.
+Também se destacou o grupo de 39 registros de 2007, período inicial do sistema.
+51.7.1. Interpretação
+A distribuição é compatível com o fenômeno já documentado na seção 6.19: o chamado padrão “prontuário-only”.
+Nesse fluxo, um agendamento temporário era utilizado para viabilizar o cadastramento de um paciente. Posteriormente, o agendamento podia ser removido, enquanto o registro formal em atendimentos permanecia.
+Como o vínculo de atendimento_agenda dependia do agendamento, sua remoção podia eliminar o vínculo com a sessão, sem apagar o atendimento formal.
+A concentração entre 2020 e 2022 coincide com o período da pandemia, quando esse tipo de procedimento ocorreu com maior frequência.
+A investigação concluiu que os 249 registros são compatíveis com um padrão histórico já conhecido, não devendo ser tratados automaticamente como erro.
+Não foi realizada, nessa sessão, uma rastreabilidade individual de cada um dos 249 registros até sua operação de origem. A conclusão é sobre o padrão geral e sua coerência com o fenômeno prontuário-only documentado anteriormente.
+51.8. Onde a tabela atendimentos é escrita e atualizada
+A inspeção do main.py localizou apenas dois pontos de criação de registros na tabela atendimentos.
+51.8.1. INSERTs identificados
+Linha	Operação	Finalidade
+4451	converter_paciente	Converter um Primeiro Atendimento em paciente formal
+5448	criar_novo_agendamento	Criar um atendimento para paciente que ainda não possuía um, no fluxo de resgate
+Não foi identificado um endpoint de abertura manual independente de atendimento.
+Portanto, os registros novos surgem de duas operações:
+    1. Conversão PA → paciente;
+    2. Resgate de paciente sem atendimento no primeiro agendamento pelo sistema novo.
+51.8.2. UPDATEs identificados
+Linha	Operação	Alteração
+2134	Reatribuição de vínculos	Atualiza responsavel_id
+2140	Reatribuição de vínculos	Atualiza supervisor_id
+2691	Alteração de situação	Atualiza status_id
+5542	Fluxo de resgate	Força o status AND nos IDs resgatados
+Os comandos examinados não atualizam peso nem altura.
+51.8.3. Lacuna E4
+A investigação confirmou uma lacuna já identificada no backlog: ainda não existe uma operação independente para abrir manualmente um vínculo de atendimento.
+Hoje, o registro nasce por conversão ou pelo resgate automático no fluxo de novo agendamento.
+Se um paciente precisar de um atendimento formal sem passar por PA ou pelo resgate automático, não há ainda um fluxo específico de abertura manual.
+O E4 permanece, portanto, como pendência de funcionalidade, embora não tenha sido objeto de implementação neste dia.
+51.9. Respostas consolidadas do Item 5
+Nº	Pergunta	Conclusão
+1	Quando atendimentos é criada?	Em dois pontos: conversão PA→paciente e resgate no novo agendamento
+2	O PostgreSQL mantém o padrão Firebird?	Sim. Os 5.769 registros históricos preservam o padrão original
+3	As oito duplicidades são erro da migração?	Não. Todas já existem no Firebird e são resíduos históricos
+4	Por que 5.586 são NULL/NULL e 183 preenchidos?	Os 183 pertencem ao fluxo antigo de 2006–2007; o restante segue o padrão posterior
+5	peso e altura são usados?	Não há registros preenchidos nem leituras identificadas no main.py
+Adicional	Por que há 249 atendimentos sem AA?	A distribuição é compatível com o fenômeno prontuário-only, concentrado especialmente em 2020–2022
+O Item 5 foi considerado encerrado em 13/11/2026.
+51.10. Documentação da investigação — seção 6.40
+Depois das conclusões, foi preparada e inserida a nova seção:
+6.40. Investigação da tabela ATENDIMENTO — Item 5 fechado (13/11/2026)
+A seção foi adicionada ao gerar_contexto_ia.sh, antes da seção 7 — Árvore do Projeto.
+O conteúdo registra:
+    • Os dois pontos de criação de registros em atendimentos;
+    • A comparação PostgreSQL × Firebird;
+    • Os 5.769 registros históricos e os 44 acréscimos legítimos;
+    • Os oito pacientes com dois atendimentos;
+    • A distribuição NULL/NULL e preench/preench;
+    • A ausência de uso dos campos peso e altura;
+    • Os 249 atendimentos sem vínculo em atendimento_agenda;
+    • O enquadramento desse conjunto no fenômeno prontuário-only;
+    • O encerramento do Item 5.
+A validação bash -n gerar_contexto_ia.sh foi aprovada:
+OK - secao 6.40 inserida antes da secao 7
+OK - bash -n
+Em seguida, o contexto foi regenerado:
+Verificação	Resultado
+Arquivo	IA_CONTEXT_ATUAL.txt
+Tamanho	948 KB
+Linhas	24.435
+Seção 6.40	Uma ocorrência
+Localização da seção 6.40	Linha 2533
+O log registrou a geração em 13/11/2026 às 11:46:05.
+51.10.1. Situação do backup
+O usuário informou expressamente que o backup já havia sido realizado antes das consultas daquela sessão e que não precisava ser repetido naquele momento.
+Por isso, não foi executado novo backup de nível 3 após a inserção da seção 6.40 e a regeneração do contexto.
+O registro deve preservar essa distinção: o backup anterior existia, mas não há comprovação nesta sessão de que ele contenha as atualizações documentais posteriores.
+51.11. A nova proposta estética: Visão do Desenvolvedor
+Concluída a investigação de ATENDIMENTO, a discussão avançou para o Item 13 — limpeza estética do frontend.
+A proposta inicial era remover das telas os textos que exibiam diretamente o endpoint consumido e o bloco de JSON bruto.
+O usuário observou, entretanto, que essas informações continuariam úteis para desenvolvimento e manutenção. O problema não era a existência dos dados, mas sua exposição permanente ao operador.
+A proposta apresentada foi:
+    • Remover o endpoint do subtítulo da tela;
+    • Colocá-lo dentro do mesmo bloco do JSON bruto, acima dele;
+    • Ocultar integralmente esse bloco por padrão;
+    • Permitir sua exibição por meio de uma opção no menu superior do usuário;
+    • Utilizar um ícone de olho para a opção de ativação;
+    • Manter um padrão visual idêntico em todas as telas;
+    • Documentar que toda tela nova que consome API deve seguir esse padrão.
+A proposta foi aprovada conceitualmente e passou a ser tratada como uma infraestrutura transversal, não como uma simples retirada de elementos visuais.
+A nova funcionalidade recebeu o nome Visão do Desenvolvedor.
+51.12. Auditoria das telas e definição do escopo
+Antes de modificar os arquivos, foi realizada uma auditoria para descobrir onde existiam:
+    • Subtítulos “Endpoint:”;
+    • Componentes <JsonViewer>;
+    • Chamadas useApiQuery;
+    • Chamadas diretas por api.get, api.post, api.patch ou api.delete;
+    • Componentes compartilhados e modais que já eram cobertos por suas telas hospedeiras.
+A auditoria revelou que as telas não possuíam um padrão uniforme. Algumas mostravam endpoint e JSON, outras apenas JSON, outras tinham múltiplos endpoints e algumas consumiam dados sem exibir informações de desenvolvimento.
+O usuário decidiu ampliar o escopo: queria a aplicação do padrão em todas as telas relevantes, mesmo nas menos utilizadas, para eliminar o julgamento caso a caso.
+A partir dessa decisão, foi organizado um mapa de migração em grupos.
+51.12.1. Grupo 1 — Relatórios, agenda e cadastros
+O primeiro grupo contemplava dezesseis telas, incluindo a tela piloto e as migrações seguintes.
+Foram consideradas:
+    • Agenda/AgendaDia.tsx;
+    • Agenda/HistoricoPaciente.tsx;
+    • Agenda/Disponibilidade.tsx;
+    • Relatorios/AgendaDia.tsx;
+    • Relatorios/AgendaPeriodo.tsx;
+    • Relatorios/EstatisticasMensais.tsx;
+    • Relatorios/PrimeirosAtendimentos.tsx;
+    • Relatorios/Acolhimentos.tsx;
+    • Relatorios/AtendimentosPaciente.tsx;
+    • Relatorios/AtendimentosResponsavel.tsx;
+    • Relatorios/AtendimentosSupervisor.tsx;
+    • Relatorios/DetalhamentoAtendimentos.tsx;
+    • Relatorios/SituacaoPacientes.tsx;
+    • Cadastros/Pacientes.tsx;
+    • Cadastros/Colaboradores.tsx;
+    • Cadastros/Atendimentos.tsx.
+A tela Relatorios/Ocupacao.tsx foi excluída desse grupo por possuir cabeçalho explícito de arquivo obsoleto, com instrução de não edição e previsão de exclusão em 20/11/2026.
+51.12.2. Grupo 2 — JSON sem endpoint no subtítulo
+Foram identificadas seis telas com JSON, mas sem endpoint apresentado no subtítulo:
+Tela	Particularidade
+Etiquetas/CartaoRetorno.tsx	Busca de paciente e geração da etiqueta
+Etiquetas/Prontuario.tsx	Busca de paciente e geração do prontuário
+Agenda/Reservas.tsx	Múltiplas chamadas relacionadas a reservas e ocupação
+Agenda/PrimeiroAtendimento.tsx	Primeiro atendimento e ocupação
+Agenda/NovoAgendamento.tsx	Ocupação e novo agendamento
+Cadastros/ColaboradorDetalhe.tsx	Consulta, exclusão, reatribuição e confirmação de senha
+A auditoria dos cabeçalhos identificou que Agenda/NovoAgendamento.tsx possuía instrução explícita de obsolescência. A mesma condição foi constatada em Reservas.tsx e PrimeiroAtendimento.tsx.
+Esses três arquivos foram retirados do escopo de migração da Visão do Desenvolvedor.
+Os três arquivos restantes foram migrados.
+51.12.3. Grupo 3 — Telas de detalhe, diagnóstico e formulários
+A auditoria identificou mais treze unidades independentes que precisariam receber o padrão:
+Subgrupo	Arquivos	Critério
+Legado com rota	Diagnostico.tsx e BuscaGeral.tsx	Endpoints da tela
+Seções do Diagnóstico	Cinco arquivos Secao*.tsx	Cada card possui endpoint próprio
+Detalhes	PacienteDetalhe.tsx e AtendimentoDetalhe.tsx	Endpoints e JSON
+Formulários	PacienteEditar.tsx, ColaboradorEditar.tsx, ColaboradorNovo.tsx	Somente endpoints
+Hub da agenda	GradeOcupacao.tsx	Endpoints consumidos
+O usuário confirmou três decisões que passaram a orientar a arquitetura:
+1. Componentes embedded
+A Visão do Desenvolvedor deve ser colocada nas telas hospedeiras com rota própria. Modais, componentes reutilizáveis e formulários embedded não devem receber um segundo bloco independente, pois já estão cobertos pela tela que os apresenta.
+2. Formulários de edição e inclusão
+Devem apresentar os endpoints utilizados, mas não o JSON bruto dos dados do formulário. O objetivo é manter a uniformidade sem transformar informações de preenchimento em ruído visual.
+3. Seções do Diagnóstico do Legado
+Cada uma das cinco seções independentes deve possuir seu próprio bloco, pois cada card representa uma consulta distinta. O painel principal não substitui a informação específica de cada seção.
+Essas três decisões foram aprovadas pelo usuário e deveriam ser documentadas como regras permanentes.
+51.13. Implementação da infraestrutura da Visão do Desenvolvedor
+51.13.1. Contexto global
+Foi criado o arquivo:
+frontend/src/contexts/DevModeContext.tsx
+O componente centraliza o estado da Visão do Desenvolvedor.
+A persistência utiliza:
+localStorage('cenps_dev_mode')
+Assim, a opção permanece ativa depois de recarregar o navegador, até que o usuário a desligue.
+O contexto oferece:
+    • Estado devMode;
+    • Função toggleDevMode;
+    • Hook useDevMode;
+    • Provider global.
+51.13.2. Componente visual reutilizável
+Foi criado:
+frontend/src/components/DevInfo.tsx
+O componente reúne os endpoints e, quando disponível, o JSON bruto.
+O padrão visual utiliza um Paper com borda e título “Informações do Desenvolvedor”.
+A API do componente foi planejada para aceitar:
+    • endpoints?: string[];
+    • children?: ReactNode.
+Isso permite exibir um endpoint ou vários e, quando houver dados úteis, incluir o JsonViewer dentro do mesmo bloco.
+51.13.3. Integração global
+Foram alterados:
+    • frontend/src/main.tsx — o aplicativo passou a ser envolvido por DevModeProvider;
+    • frontend/src/components/Layout.tsx — foi acrescentada a opção no menu do usuário.
+A nova estrutura do menu ficou:
+    • Sessão;
+        ◦ Alterar Senha;
+    • Ferramentas;
+        ◦ Visão do Desenvolvedor;
+    • Sair.
+51.13.4. Correção da lógica e posição do ícone
+O primeiro teste do menu 

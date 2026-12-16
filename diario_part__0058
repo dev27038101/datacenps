@@ -1,0 +1,187 @@
+ completa ag.responsaveis
+As três funções repetiam as regras básicas:
+    1. Paciente com frequência COMP sem prontuário.
+    2. Paciente com frequência COMP, mas sem nenhum responsável com frequência COMP.
+A repetição, porém, não era completamente idêntica. Foram identificadas diferenças:
+    • A função utilizada na extração de linhas não incluía a sala na mensagem.
+    • Essa mesma função recebia apenas um booleano e, portanto, não tinha acesso à lista de responsáveis para examinar a composição do agendamento.
+    • As outras duas funções recebiam a lista completa de responsáveis.
+    • A função classificarAgendamento também tratava estados adicionais, como NOFREQ e PENDENTE, com regras próprias de classificação visual.
+    • Havia diferenças nos critérios de utilização de sessaoIniciada e do status do agendamento como proteção contra falsos positivos em sessões futuras.
+Essa duplicação criava risco de divergência: uma alteração futura na regra precisaria ser repetida em diversos lugares, podendo produzir mensagens ou resultados diferentes para o mesmo fenômeno.
+49.4.5. Extração do helper _detectarBasicas
+A decisão foi otimizar o que já existia sem alterar a regra de negócio.
+Foi criado o helper privado _detectarBasicas, que passou a concentrar a detecção das regras básicas. As três funções públicas passaram a delegar a ele a parte comum da classificação.
+A função classificarAgendamento manteve seu tratamento complementar de NOFREQ e PENDENTE. As diferenças necessárias de contexto e de dados disponíveis foram preservadas, sem forçar artificialmente todas as funções a receberem o mesmo formato de entrada.
+A consolidação também corrigiu a ausência de informação de sala nas mensagens dos relatórios de Atendimentos por Responsável e por Supervisor. Para isso, os endpoints correspondentes passaram a enviar a sala no payload.
+Resultado:
+    • As regras básicas no frontend passaram a ter uma fonte comum.
+    • As três funções públicas foram mantidas, mas delegam ao helper.
+    • A sala passou a integrar também as mensagens dos relatórios de Responsável e Supervisor.
+    • A classificação INCONS permaneceu única para os cenários A e B.
+A alteração foi documentada na seção 6.35 — Consolidação das regras de inconsistência no frontend.
+A dívida técnica mais ampla, envolvendo a implementação do backend e a view SQL, permaneceu em aberto e passou a constituir o item 8 do backlog atualizado.
+49.5. Item 2 — Detecção de sobreposição da mesma pessoa em horários coincidentes
+Esta foi a frente funcional mais extensa do dia. O objetivo era impedir que o sistema deixasse passar despercebida a presença simultânea da mesma pessoa em atendimentos diferentes, sem transformar a detecção em bloqueio absoluto de agendamento.
+A regra foi implementada em quatro fases, abrangendo backend, criação de agendamentos regulares, criação de Primeiros Atendimentos e operações de frequência.
+49.5.1. Regra de negócio
+O sistema deve identificar quando um paciente ou responsável aparece em outro agendamento no mesmo dia e horário.
+A identificação depende da natureza do envolvido:
+    • Paciente convertido: identificação por paciente_id.
+    • Paciente de Primeiro Atendimento ainda não convertido: identificação pelo nome registrado no PA, após normalização.
+    • Responsável: identificação por ID.
+A sobreposição não é proibida de forma absoluta. O sistema informa o conflito e exige que o operador confirme sua ciência mediante senha, permitindo prosseguir quando houver justificativa.
+A regra foi concebida como proteção contra duplicação inadvertida, não como mecanismo para impedir situações excepcionais e justificadas.
+49.5.2. Definição de agendamento ativo — regra AND
+Um ponto central da implementação foi definir quando um agendamento coincidente deve ser ignorado na detecção.
+A regra adotada é mais conservadora que a lógica de ocupação anteriormente registrada na seção 6.22.
+Um agendamento somente é ignorado quando as três condições são satisfeitas simultaneamente:
+    1. desmarcou = true;
+    2. Todos os responsáveis possuem frequência DESM, ou não há responsáveis;
+    3. Todos os pacientes possuem frequência DESM, ou não há pacientes.
+Portanto, a exclusão exige a conjunção das condições. Se qualquer uma delas não for satisfeita, o agendamento continua sendo considerado ativo para a detecção de sobreposição.
+Essa escolha é mais rigorosa porque prefere gerar um alerta adicional a deixar passar um conflito real. Não se deve confundir essa regra com a regra anterior de ocupação de sala, que utiliza outro critério.
+49.5.3. Fase A — Backend: helper, endpoints e proteção das operações
+Foi criado em main.py o helper _detectar_conflitos_pessoa, responsável por concentrar a regra de detecção.
+O helper recebe os identificadores de pacientes convertidos, nomes de pacientes de PA e identificadores de responsáveis. O retorno contém a natureza do conflito, nome, sala, horário e identificador do agendamento correspondente.
+Foram disponibilizados dois endpoints de consulta, sem alteração de dados:
+Endpoint	Finalidade
+POST /agenda/verificar-sobreposicao	Pré-verificação para os formulários de criação de agendamento e PA
+GET /agenda/verificar-sobreposicao-agendamento/{id}	Pré-verificação a partir de um agendamento já existente, utilizada pelos modais de frequência
+Os modelos de entrada FrequenciaPayload, PrimeiroAtendimentoPayload e NovoAgendamentoPayload receberam o campo opcional senha_confirmacao.
+A verificação foi incorporada a três operações:
+POST /agenda/novo-agendamento
+A sobreposição é verificada antes da inclusão. Se houver conflito e não houver senha, o backend retorna erro HTTP 400. Com senha válida, a operação pode prosseguir.
+POST /agenda/primeiro-atendimento
+A lógica é equivalente, mas o paciente é identificado pelo nome, pois o PA ainda não possui paciente_id.
+POST /agenda/frequencia
+A verificação é acionada na reversão de DESM para um estado ativo (current_inactive and new_active). A proteção complementa a regra 6.24, que já tratava da ocupação da sala, mas não abrangia a duplicação da mesma pessoa em outro atendimento.
+A implementação preservou a validação de senha no backend, de forma que a proteção não dependesse exclusivamente da apresentação visual do frontend.
+49.5.4. Fase B — FormNovoAgendamento
+O formulário de agendamento regular passou a realizar pré-verificação quando os dados relevantes são alterados.
+A consulta utiliza os identificadores dos pacientes e dos responsáveis, enviando os envolvidos ao endpoint POST /agenda/verificar-sobreposicao.
+Quando há conflito, o formulário apresenta o alerta antes da abertura do modal de confirmação.
+O modal também apresenta os conflitos e contém o campo de senha. A operação somente pode ser confirmada quando a senha é informada.
+O botão de confirmação passou a funcionar dentro de um <form onSubmit>, fazendo com que a tecla Enter execute a confirmação.
+O payload enviado ao backend incorpora senha_confirmacao.
+Sem sobreposição, o fluxo permanece como antes, sem exigir senha adicional.
+49.5.5. Fase C — FormPrimeiroAtendimento
+A análise do fluxo de PA revelou uma lacuna semelhante à que já havia sido corrigida em outros componentes: o backend já conseguia detectar a sobreposição e rejeitar uma operação sem senha, mas o formulário não oferecia ao operador o campo necessário para prosseguir após tomar ciência do conflito.
+O problema era especialmente relevante porque o PA ainda não possui paciente_id. A verificação precisa utilizar os nomes dos pacientes e os IDs dos responsáveis.
+O FormPrimeiroAtendimento.tsx foi atualizado para:
+    • Importar PasswordInput;
+    • Adicionar os estados sobreposicao e senhaConfirmacao;
+    • Executar um useEffect de pré-verificação;
+    • Enviar nomes_pacientes a partir dos nomes preenchidos no formulário;
+    • Enviar responsaveis_ids a partir dos responsáveis selecionados;
+    • Apresentar o alerta de sobreposição na tela do formulário;
+    • Limpar a senha anterior quando o modal de confirmação é aberto;
+    • Incluir senha_confirmacao no payload;
+    • Apresentar o alerta novamente dentro do modal, acompanhado do campo de senha;
+    • Desabilitar a confirmação enquanto houver sobreposição e a senha não tiver sido preenchida;
+    • Envolver a confirmação em <form onSubmit>, permitindo confirmar com Enter.
+A alteração preservou o comportamento normal quando não há conflito.
+A limitação de identificação por nome foi considerada explicitamente. O backend normaliza o texto com LOWER(TRIM(nome_paciente)), de modo que diferenças de caixa e espaços externos não impedem a identificação. Entretanto, nomes semelhantes, mas não idênticos, como “Maria Silva” e “Maria S.”, não são reconhecidos como a mesma pessoa. Homônimos podem produzir alerta indevido. Essa limitação decorre do fato de o PA não convertido ainda não dispor de um identificador individual confiável para esse cruzamento.
+A compilação TypeScript foi aprovada com npx tsc --noEmit. Os testes funcionais realizados posteriormente foram confirmados pelo usuário como satisfatórios.
+49.5.6. Fase D — ModalFrequencia e ModalLimparFrequencia
+A última fase levou a detecção para os modais de operação de frequência.
+ModalFrequencia
+Quando o operador tenta salvar uma alteração de frequência e o backend retorna um conflito de sobreposição, o componente identifica o erro e busca os detalhes estruturados pelo endpoint GET /agenda/verificar-sobreposicao-agendamento/{id}.
+O modal passa a apresentar o alerta de risco de duplicação e o campo de senha. O botão Salvar permanece desabilitado até que a senha seja preenchida.
+O comportamento é particularmente relevante na reversão de DESM para um estado ativo, que é o momento protegido pelo backend.
+ModalLimparFrequencia
+Foi incorporada uma pré-verificação ao abrir o modal. Havendo conflito, o operador recebe o alerta antes de executar a operação de limpeza.
+A senha continua obrigatória para a limpeza, e o alerta permite que o operador tenha ciência da sobreposição antes de prosseguir.
+Uma distinção importante foi preservada: o endpoint de limpeza não passou a implementar a mesma validação de sobreposição de pessoa do endpoint de alteração de frequência. No caso da limpeza, a detecção é feita antecipadamente pela interface e o alerta é informativo, associado à operação protegida pela senha já exigida.
+49.5.7. Padronização do alerta nos quatro componentes
+Os quatro componentes envolvidos — FormNovoAgendamento, FormPrimeiroAtendimento, ModalFrequencia e ModalLimparFrequencia — passaram a seguir o mesmo padrão visual.
+O alerta apresenta o título “Atenção — Risco de duplicação” e uma linha para cada conflito, contendo nome, sala e horário.
+A pontuação foi padronizada: cada linha intermediária termina com ponto e vírgula e a última termina com ponto final. O texto é apresentado em preto, mantendo legibilidade dentro do alerta amarelo.
+Nos formulários, o alerta informa que o agendamento pode ser realizado, mas que será solicitada confirmação por senha no momento de confirmar. Nos modais, o alerta é acompanhado da declaração de ciência e do campo PasswordInput.
+O texto de confirmação estabelece que, ao prosseguir, o operador declara ter ciência do conflito e que existe motivo para realizar a operação.
+49.5.8. Correção identificada durante os testes: PAs não convertidos invisíveis no alerta
+Durante a validação, foi identificada uma falha na consulta utilizada pelos modais de frequência.
+O endpoint GET /agenda/verificar-sobreposicao-agendamento/{id} inicialmente identificava pacientes convertidos por meio da relação atendimento_agenda e dos registros de atendimento. Essa abordagem não encontrava PAs ainda não convertidos, pois eles não possuem paciente_id.
+O resultado era inadequado: em alguns conflitos, o alerta apresentava apenas o responsável, embora também existisse um paciente de PA envolvido. Em outros casos, o modal de Limpar Frequência não apresentava o conflito do PA.
+Foi feita uma análise separando três situações:
+    • Na reversão de DESM pelo ModalFrequencia, o backend já conseguia detectar o PA pelo nome na operação de gravação, mas a consulta GET utilizada para buscar os detalhes não trazia esse nome.
+    • No controle normal de frequência, o POST rejeitava corretamente o conflito, mas a busca posterior de detalhes não conseguia identificá-lo.
+    • No ModalLimparFrequencia, a pré-verificação também não encontrava os PAs, porque dependia do mesmo endpoint GET.
+A correção foi feita no endpoint de consulta. Além dos pacientes convertidos e dos responsáveis, ele passou a consultar agendaprimeiroatendimento.nome_paciente para os PAs do agendamento que ainda não foram convertidos (virou_paciente=false).
+Os nomes encontrados são encaminhados ao helper _detectar_conflitos_pessoa, que aplica a mesma regra de comparação normalizada.
+Depois da correção, o alerta passou a considerar também os PAs não convertidos nos modais de frequência e limpeza.
+A validação técnica do backend foi aprovada com python3 -m py_compile main.py. Os testes dos modais foram realizados, e o usuário confirmou o resultado como satisfatório.
+49.5.9. Resultado da implementação do Item 2
+O Item 2 foi concluído nas quatro fases.
+Fase	Componente ou área	Resultado
+A	Backend	Helper único, endpoints de pré-verificação e validação nos três POSTs protegidos
+B	FormNovoAgendamento	Alerta antecipado, senha no modal e envio ao backend
+C	FormPrimeiroAtendimento	Alerta por nome de PA e por ID de responsável, senha no modal e confirmação por Enter
+D	ModalFrequencia e ModalLimparFrequencia	Pré-verificação, apresentação de conflitos e confirmação protegida
+A implementação não impede toda sobreposição: ela torna o conflito visível, exige senha e registra a ciência do operador por meio do fluxo de confirmação.
+As limitações de identificação de PAs por nome normalizado permanecem conhecidas e documentadas.
+A implementação foi registrada na seção 6.38 — Sobreposição de pessoa + ajustes de frequência.
+49.6. Ajuste da funcionalidade Ag. Retorno: edição do campo aguardar_retorno
+Durante o trabalho do dia, foi implementada uma funcionalidade que não estava inicialmente prevista como item autônomo do backlog: a edição do campo Ag. Retorno diretamente na Agenda do Dia.
+49.6.1. Situação anterior
+O campo aguardar_retorno podia ser definido na criação do agendamento, por meio de POST /agenda/novo-agendamento, mas não havia operação específica para alterá-lo posteriormente.
+Na Agenda do Dia, o badge “Ag. Retorno” tinha função apenas informativa. O operador conseguia visualizar o valor, mas não alterá-lo diretamente.
+A limitação era operacional: uma decisão sobre aguardar orientação do responsável poderia mudar, mas o sistema não oferecia uma forma direta de atualizar o indicador.
+49.6.2. Semântica definida
+O significado dos valores foi explicitado:
+    • Sim: o operador aguarda orientação do responsável para decidir sobre o retorno; não é necessário agendar imediatamente.
+    • Não: há necessidade de agendar o retorno. É o valor padrão.
+O campo permite distinguir uma situação em que o retorno está pendente de uma situação em que o operador deliberadamente aguarda uma orientação antes de agendar.
+49.6.3. Backend
+Foi criado o endpoint:
+PATCH /agenda/agendamentos/{id}/aguardar-retorno
+O corpo da requisição recebe aguardar_retorno com valor Sim ou Não.
+O endpoint valida a existência do agendamento, o valor recebido e o tipo de atendimento. Reservas (tipo_atendimento='R') não utilizam essa funcionalidade e são rejeitadas.
+Não foi criado bloqueio por status: os estados A e F são permitidos, pois o campo é informativo e não deve depender de o atendimento já ter sido realizado.
+Quando o valor enviado já corresponde ao valor atual, o endpoint retorna no_op=true, evitando uma atualização desnecessária.
+49.6.4. Frontend e decisões de UX
+Foi criado o componente ModalAguardarRetorno.tsx, com duas opções em Radio.Group.
+O badge “Ag. Retorno” da Agenda do Dia passou a ser clicável e abre o modal de edição. Após a gravação, a tela é atualizada por refetch().
+Duas decisões de interface foram registradas:
+Pré-seleção invertida
+O modal abre com o valor oposto ao atual. Se o badge está em “Sim”, a opção inicialmente selecionada é “Não”; se está em “Não”, abre com “Sim”.
+A justificativa é que, ao abrir o modal, a ação mais provável é alterar o estado existente, e não simplesmente gravar novamente o mesmo valor.
+Cores
+O badge passou a utilizar verde para “Sim” e vermelho para “Não”, substituindo a combinação anterior de cinza/laranja.
+A mudança foi adotada para alinhar a semântica visual ao restante do sistema: verde representa a condição considerada adequada; vermelho sinaliza uma ação ainda necessária.
+O modal utiliza <form onSubmit>, fazendo com que Enter execute a gravação.
+A funcionalidade foi documentada na seção 6.37 — Ag. Retorno editável.
+49.7. Correção de limpar_frequencia: remoção da guarda de conversão
+Durante os testes operacionais, o usuário informou que não conseguia limpar a frequência de um paciente convertido.
+A investigação mostrou que o endpoint de limpeza bloqueava a operação quando agendaprimeiroatendimento.virou_paciente = true, utilizando a mensagem de que a conversão não poderia ser desfeita por aquela tela.
+A guarda confundia duas operações distintas: desfazer a conversão de um PA e limpar as frequências de um agendamento.
+A limpeza não desfaz a conversão. Ela apenas retorna os registros de frequência ao estado inicial, permitindo que a operação de frequência seja refeita.
+49.7.1. Campos alterados pela limpeza
+A operação de limpar frequência restaura:
+Campo	Alteração
+agendamentos.status	F → A
+agendamentos.desmarcou	true → false
+agenda_responsaveis.tipo_frequencia_id	→ 1 (COMP)
+atendimento_agenda.tipo_frequencia_id	→ 1 (COMP)
+agendaprimeiroatendimento.frequencia_id	→ 1 (COMP)
+49.7.2. Dados preservados
+A limpeza não altera:
+    • agendaprimeiroatendimento.virou_paciente;
+    • Os registros da tabela atendimentos;
+    • Os registros da tabela pacientes;
+    • O vínculo existente em atendimento_agenda.
+No caso de atendimento_agenda, somente a frequência é restaurada para COMP; o vínculo não é removido.
+49.7.3. Decisão e proteções mantidas
+A guarda baseada em virou_paciente foi removida porque a conversão não é desfeita pela limpeza.
+As demais proteções foram mantidas:
+    1. Senha do operador;
+    2. Verificação de outro agendamento ativo no mesmo horário/sala;
+    3. Proteção contra vínculo corrompido do responsável, conforme os 50 casos históricos documentados na seção 6.17.
+O texto do modal também foi ajustado para comunicar de maneira mais clara a condição de frequência Não, isto é, a situação de frequência ainda não registrada.
+A justificativa e o alcance da alteração foram documentados na parte B da seção 6.38.
+49.8. N3 — Correção em PacienteDetalhe.tsx: seção Observações sempre visível
+O card 4 havia deixado registrada uma pendência referente à tela PacienteDetalhe.tsx.
+O problema estava na condição utilizada para renderizar a seção Observações. A estrutura anterior só apresentava a seção quando paciente.observacoes tinha conteúdo. Se o campo fosse null, undefined ou string vazia, o título e a seção desapareciam completamente.
+O usuário decidiu executar a correção.
+A alteração consistiu em retirar a condição que envolvia toda a seção e manter o componente SecaoDetalhe sempre presente.
+Quando o paciente possui observações, o texto continua sendo exibido normalmente. Quando o campo está vazio, a seção permanece visí

@@ -1,0 +1,207 @@
+indo os associados à senha de exclusão, à senha da primeira etapa, à busca do colaborador de destino e à senha do conferente.
+A decisão foi, portanto, corrigir o handler que não funcionava, sem refatorar os demais comportamentos que já atendiam à finalidade prevista.
+46.5. Atualização do contexto técnico do projeto
+Concluídas as atividades de implementação e investigação, foi retomada a documentação do estado atual do sistema.
+O diagnóstico do gerar_contexto_ia.sh revelou que a seção 6.28 — Ajustes do dia 05/11/2026 já existia e continha os blocos A a E. Esses registros anteriores foram preservados.
+Em vez de substituir a seção ou criar uma duplicata, foi preparada uma extensão, acrescentando os blocos F a L:
+    • F) Grupo 4: componente FormularioEnterTab.tsx e formalização dos três padrões de Enter;
+    • G) Grupo 5: cinco decisões explícitas de não aplicação do comportamento Enter=Tab;
+    • H) Bloco A: cinco modais de confirmação por senha;
+    • I) Bloco B: foco automático no fluxo multietapas de reatribuição;
+    • J) Grupo 6: padronização da pesquisa nas cinco seções do Legado;
+    • K) Grupo 7: correção do handler defeituoso da matrícula do conferente;
+    • L) Pendência: revisão das fontes, relações, precisão e colunas das cinco seções do painel de diagnóstico.
+Os itens referentes ao Grupo 4, Grupo 5 e Blocos A e B correspondem a trabalhos anteriores, incorporados à documentação consolidada. Os registros do Grupo 6 e Grupo 7 correspondem às frentes desenvolvidas nesta jornada.
+46.5.1. Aplicação e validação da documentação
+A extensão foi inserida por meio de uma substituição controlada, com verificação de unicidade da âncora. O procedimento exigia que o trecho original fosse encontrado exatamente uma vez; caso contrário, a gravação seria interrompida.
+O resultado da aplicação foi confirmado:
+    • Extensão da seção 6.28 com os blocos F a L;
+    • Validação sintática do script por bash -n;
+    • Execução do gerar_contexto_ia.sh;
+    • Regeneração bem-sucedida de IA_CONTEXT_ATUAL.txt.
+O arquivo gerado apresentou as seguintes características:
+Indicador	Resultado
+Tamanho	880 KB
+Linhas	22.784
+Blocos F a L encontrados	Todos
+Ocorrências de FormularioEnterTab	4
+Registro de buscaDestinoRef	1
+A conferência confirmou que os sete blocos acrescentados estavam presentes no contexto regenerado, sem necessidade de substituir os registros anteriores.
+46.6. Pendências e limites do fechamento
+Apesar da conclusão da atualização documental, alguns pontos permaneceram para continuidade.
+1. Revisão das cinco seções de diagnóstico do Legado
+Foi registrada uma investigação posterior sobre as fontes de dados, relações, relevância, precisão e colunas apresentadas pelas cinco seções. A motivação é que algumas informações parecem estranhas, desnecessárias, imprecisas ou incorretas.
+Essa revisão deverá começar pela compreensão dos dados e das consultas que os produzem, e não por ajustes visuais imediatos.
+2. Validação funcional das cinco seções
+O material registra a aplicação do novo padrão e a validação do TypeScript na primeira seção, SecaoCadastroSemPA.tsx. O registro consolidado também relaciona os cinco componentes como migrados.
+Entretanto, não consta no material recebido a confirmação individual dos dez testes funcionais propostos para a primeira seção, nem um resultado de teste independente para cada um dos outros quatro componentes. Por isso, a homologação visual e funcional completa das cinco seções deve permanecer como ponto de conferência, sem ser confundida com a validação de compilação.
+3. Ajuste cronológico da documentação técnica
+A extensão F–L foi inserida dentro da seção 6.28, cujo cabeçalho original identifica os ajustes de 05/11/2026. Entretanto, os trabalhos do Grupo 6 e do Grupo 7 foram realizados em 09/11/2026.
+A extensão técnica foi gerada com sucesso, mas a organização cronológica do arquivo precisa ser revista para que os registros de 09/11 não permaneçam sob um cabeçalho de 05/11. Uma próxima revisão deverá decidir entre transferir os blocos correspondentes para uma nova seção ou reorganizar a divisão atual, preservando os registros históricos.
+4. Backup de nível 3
+Ao final da documentação, foi preparado o procedimento para um novo backup completo, considerando que o backup anterior era anterior às alterações posteriores do frontend e do backend.
+As opções previstas foram:
+    • Nível de verificação 3;
+    • Não incluir Firebird, pois não havia alteração indicada nessa base;
+    • Incluir o frontend;
+    • Incluir o backend.
+O material recebido termina com a orientação para executar bkp_projeto_cenps.sh e apresentar o resumo final. Não há, contudo, saída que confirme a execução, a validação dos dumps ou a criação do arquivo .7z.
+Assim, o backup de nível 3 permanece pendente de confirmação.
+5. Pendência estética
+Permanece anotada a presença de um fechamento </Group> órfão em Colaboradores.tsx, a ser tratado em revisão estética posterior. Não foi alterado nesta jornada.
+46.7. Síntese dos resultados
+Frente	Resultado em 09/11/2026
+Bloco B — reatribuição de colaborador	Sete testes confirmados pelo usuário
+Grupo 6 — diagnóstico das buscas	Cinco seções identificadas com debounce
+Grupo 6 — decisão de padronização	Remover busca automática e adotar Enter + Buscar
+SecaoCadastroSemPA.tsx	Patch aplicado e TypeScript validado
+Demais quatro seções do Legado	Registradas como migradas no contexto consolidado; conferência funcional individual ainda não demonstrada no material
+Busca Geral	Nenhuma alteração necessária
+Página principal do Diagnóstico	Nenhuma alteração necessária
+Grupo 7 — ColaboradorDetalhe.tsx	Handler de matrícula identificado como defeituoso e remoção registrada
+gerar_contexto_ia.sh	Extensão F–L aplicada e sintaxe validada
+IA_CONTEXT_ATUAL.txt	Regenerado e conferido
+Backup nível 3	Preparado, sem confirmação de execução
+46.8. Conclusão
+O trabalho de 09 de novembro consolidou mais uma etapa da padronização do comportamento de pesquisa e teclado do sistema CENPS.
+A principal decisão de interface foi eliminar a busca automática por digitação nas cinco seções internas do painel de diagnóstico do Legado, substituindo-a por um comportamento explícito, acionado por Enter ou pelo botão Buscar. A mudança aproximou essas telas do padrão já adotado nos cadastros e evitou que filtros diferentes fossem aplicados em momentos distintos, enquanto o operador ainda preenchia a consulta.
+A investigação de ColaboradorDetalhe.tsx também identificou um defeito que permanecia oculto sob um comentário aparentemente correto: o handler tentava navegar dentro de um formulário inexistente. A correção foi pontual, preservando os comportamentos específicos da tela em vez de impor uma refatoração genérica.
+Por fim, o contexto técnico foi ampliado e regenerado com sucesso. O principal cuidado restante é completar a conferência funcional das cinco seções, corrigir a distribuição cronológica dos novos registros no script de contexto e confirmar o backup de nível 3.
+A jornada reforçou uma orientação metodológica importante: a padronização não deve ser conduzida apenas pela aparência de uniformidade do código. É necessário compreender o comportamento efetivo de cada tela, identificar o que faz sentido preservar e corrigir somente aquilo que realmente não funciona ou contraria o padrão deliberadamente adotado pelo sistema.
+
+Capítulo 47 — Continuidade do backlog: familiares no retorno, integridade das operações de frequência e consolidação da regra 1:1 por paciente
+Data: 09/11/2026
+47.1. Continuidade dos trabalhos e organização das frentes
+A jornada deu continuidade às atividades de desenvolvimento do sistema CENPS, retomando itens do backlog que haviam sido identificados e organizados na etapa anterior.
+O trabalho avançou sobre cinco frentes principais:
+    1. Familiares no retorno: ampliação da lista de familiares apresentada no formulário de retorno, preservando a pré-seleção dos familiares vinculados à sessão original;
+    2. Limpar Frequência: proteção contra a execução da operação em registros com vínculos corrompidos;
+    3. Colaboradores: correção e normalização de um trecho estruturalmente confuso no componente Colaboradores.tsx;
+    4. Mensagem INCONS: investigação da necessidade de distinguir duas situações diferentes de ausência de frequência dos responsáveis, seguida de decisão de não implementar uma alteração redundante;
+    5. Tabela ATENDIMENTO: investigação de duplicidades históricas e implementação de uma regra de leitura que assegura a apresentação de um único atendimento por paciente nas telas pertinentes.
+Ao final, também foi acrescentada a seção 6.29 ao gerar_contexto_ia.sh, documentando a regra de seleção do atendimento oficial e os registros históricos envolvidos.
+47.2. Item 1 — Familiares no retorno
+47.2.1. Problema identificado
+O fluxo de retorno da Agenda do Dia abre o formulário de novo agendamento com os dados da sessão anterior preenchidos.
+Durante a análise, foi identificado que o componente FormNovoAgendamento.tsx apresentava uma limitação: no retorno, a lista de familiares disponíveis continha somente aqueles que estavam vinculados ao atendimento original.
+O comportamento esperado era diferente. Deveriam aparecer todos os familiares cadastrados para o paciente, mas somente os que participaram da sessão original deveriam aparecer inicialmente selecionados.
+A distinção é importante porque a nova sessão pode incluir familiares que não estavam presentes na sessão anterior. O operador precisa ter acesso à relação completa, sem perder a referência dos participantes originais.
+A investigação identificou que o mesmo componente FormNovoAgendamento.tsx atende tanto ao formulário de agendamento regular quanto ao fluxo de retorno. Portanto, não era necessário criar ou modificar um componente separado.
+Também foi constatado que o fluxo de adição manual de pacientes já buscava todos os familiares cadastrados por meio do endpoint /cadastros/pacientes/{id}/familiares. O problema estava restrito à maneira como os dados do retorno eram obtidos e preparados.
+47.2.2. Alteração no backend — main.py
+O código anterior montava familiares_por_paciente consultando a tabela atendimento_familiares com INNER JOIN para familiares.
+Essa consulta retornava exclusivamente os familiares vinculados ao par de atendimento e agendamento da sessão original. Consequentemente, familiares cadastrados para o paciente, mas ausentes daquela sessão, não chegavam ao frontend.
+A consulta foi substituída por uma estrutura que considera a relação de familiares do próprio paciente como ponto de partida.
+A nova lógica passou a trabalhar com três situações:
+A) Paciente com atendimento vinculado
+A consulta utiliza LEFT JOIN entre familiares e atendimento_familiares, preservando todos os familiares cadastrados para o paciente.
+O cruzamento considera simultaneamente:
+    • familiar_id;
+    • atendimento_id;
+    • agendamento_id.
+Foi acrescentado o campo calculado estava_original, definido pela existência ou não de correspondência na tabela atendimento_familiares.
+Dessa forma, cada familiar passa a ser apresentado com a informação necessária para identificar se estava ou não na sessão original.
+B) Paciente sem atendimento vinculado
+Foi acrescentado um tratamento específico para essa situação. A consulta retorna todos os familiares do paciente, atribuindo false ao campo estava_original, pois não há atendimento original que permita estabelecer a pré-seleção.
+C) Registro sem paciente_id
+Quando não existe identificação de paciente, o processamento é interrompido para aquele registro. Não há cadastro de familiares a ser consultado.
+A estrutura final do objeto retornado passou a incluir:
+    • familiar_id;
+    • nome;
+    • grau_parentesco;
+    • prontuario_hc;
+    • estava_original.
+47.2.3. Alteração no frontend — FormNovoAgendamento.tsx
+No tipo RetornoInfo, a estrutura de familiares_por_paciente recebeu a nova propriedade:
+estava_original: boolean
+No processamento de pendingRetorno, a lista de familiares disponíveis continuou sendo formada a partir de todos os elementos recebidos do backend.
+A alteração propriamente dita ocorreu na montagem de familiaresIds, que passou a considerar somente os familiares com estava_original verdadeiro:
+fams.filter((f) => f.estava_original).map((f) => f.familiar_id)
+Assim, a lista completa fica disponível para seleção, mas a pré-seleção reproduz exclusivamente a participação na sessão anterior.
+O JSX responsável pela exibição dos checkboxes não precisou ser alterado. Ele já utilizava familiaresIds.includes(f.id) para determinar o estado de cada checkbox, além de possuir a função de alternância entre marcado e desmarcado.
+O fluxo de adição manual de pacientes também permaneceu inalterado: todos os familiares continuam disponíveis e nenhum é pré-selecionado automaticamente nesse cenário.
+47.2.4. Aplicação e validação
+O patch foi aplicado simultaneamente nos dois arquivos, com verificação de unicidade das âncoras antes da gravação.
+Os resultados registrados foram:
+Verificação	Resultado
+Bloco de familiares em main.py	Alterado com sucesso
+Tipo RetornoInfo	Atualizado
+Pré-seleção por estava_original	Implementada
+python3 -m py_compile main.py	Aprovado
+npx tsc --noEmit	Aprovado
+Testes no navegador	Confirmados pelo usuário como OK
+Os testes funcionais confirmaram o comportamento esperado: todos os familiares do paciente aparecem no retorno, somente os participantes da sessão original vêm pré-selecionados, e as operações de marcar e desmarcar continuam funcionando.
+Também foi confirmada a preservação do fluxo de agendamento regular com adição manual de pacientes.
+Resultado: Item 1 do backlog concluído.
+47.3. Item 9 — Normalização estrutural de Colaboradores.tsx
+47.3.1. Retomada da pendência
+A seção 6.28 E havia registrado a existência de um fechamento </Group> aparentemente órfão em frontend/src/pages/Cadastros/Colaboradores.tsx, próximo à linha 119.
+A primeira etapa foi examinar o trecho real do componente, sem assumir que a anotação histórica ainda correspondia ao código atual.
+A inspeção mostrou que o fechamento não estava efetivamente órfão: havia um <Group justify="flex-end" mb="sm"> correspondente, responsável por agrupar o botão + Novo Colaborador.
+Portanto, a pendência original estava desatualizada quanto à natureza do problema.
+47.3.2. Problemas encontrados no trecho
+Embora a estrutura JSX estivesse correta, o código apresentava problemas de organização:
+    • A abertura do <Group> estava deslocada para 12 espaços de indentação, embora fosse filha direta do <Stack>;
+    • Os elementos internos apresentavam indentação inconsistente;
+    • Havia linhas em branco duplicadas entre os elementos;
+    • O fechamento </Group> e a abertura de <Paper> estavam escritos na mesma linha.
+Não se tratava de um defeito funcional, mas de uma estrutura visualmente confusa e difícil de manter.
+47.3.3. Opção completa de normalização
+Foram apresentadas duas possibilidades: uma correção mínima, que apenas separaria </Group><Paper>, ou uma correção completa, que também reorganizaria a indentação e eliminaria as linhas vazias duplicadas.
+Foi escolhida a opção completa.
+O bloco foi reorganizado para refletir corretamente a hierarquia dos componentes:
+    • <Group> e <Paper> passaram a ocupar o nível de indentação dos demais filhos de <Stack>;
+    • <Button> passou a aparecer no nível interno de <Group>;
+    • O texto + Novo Colaborador ficou corretamente aninhado no botão;
+    • </Group> e <Paper> passaram a ocupar linhas distintas;
+    • As linhas em branco duplicadas foram removidas.
+A estrutura normalizada passou a seguir este formato:
+      <Group justify="flex-end" mb="sm">
+        <Button onClick={() => navigate('/cadastros/colaboradores/novo')}>
+          + Novo Colaborador
+        </Button>
+      </Group>
+
+      <Paper withBorder p="md">
+47.3.4. Aplicação e validação
+O arquivo recebeu backup individual antes da alteração. O patch utilizou uma âncora que exigia correspondência única do bloco original.
+O resultado registrado confirmou:
+    • Normalização do bloco Group/Button/Paper;
+    • Separação do fechamento de Group e abertura de Paper;
+    • Correção da indentação;
+    • Remoção das linhas vazias duplicadas;
+    • Gravação de Colaboradores.tsx;
+    • Validação do frontend com npx tsc --noEmit.
+O usuário também apresentou a saída de sed -n '105,120p', confirmando que o trecho final estava organizado conforme esperado.
+Resultado: Item 9 concluído. A anotação de fechamento órfão foi resolvida; a situação real era de formatação inconsistente, agora normalizada.
+47.4. Item 3 — Avaliação da mensagem INCONS
+47.4.1. Problema inicialmente considerado
+O item 3 do backlog previa melhorar a mensagem relacionada à classificação INCONS, distinguindo duas situações:
+Cenário A — Responsável não registrado no agendamento
+Existem casos históricos em que AGENDA.responsavel_id está preenchido, mas não há uma linha correspondente em RESPONSAVEL no Firebird, posteriormente representada em agenda_responsaveis no PostgreSQL.
+A ausência do vínculo impede que o sistema identifique um responsável efetivamente registrado naquele agendamento.
+Cenário B — Responsável registrado, mas sem comparecimento
+Nesse caso, existe um ou mais responsáveis vinculados ao agendamento, porém nenhum apresenta frequência de comparecimento (COMP).
+A mensagem existente poderia confundir esses dois fenômenos ao afirmar genericamente que nenhum responsável tinha frequência de comparecimento registrada.
+47.4.2. Investigação da origem da mensagem
+A investigação indicou que o texto é produzido no frontend, por meio de frontend/src/utils/inconsistencias.ts, particularmente nas funções de detecção de inconsistências.
+A view vw_agendamento_categoria classifica o agendamento como INCONS, mas não produz diretamente a mensagem textual apresentada ao operador.
+A proposta inicial seria diferenciar os dois casos pela quantidade de responsáveis recebidos:
+    • Lista responsaveis vazia: ausência de responsável registrado;
+    • Lista com um ou mais responsáveis, mas sem frequência COMP: nenhum dos responsáveis registrados compareceu.
+47.4.3. Decisão de não implementar alteração
+Ao final da avaliação, a mudança deixou de ser necessária.
+O encerramento da conversa registra que a mensagem genérica considerada não era apresentada ao operador no fluxo relevante e que o próprio modal de frequência já contemplava a situação com seus mecanismos de validação e feedback.
+Assim, não foi aplicado patch em inconsistencias.ts nem alteração na view ou nos endpoints do backend.
+Resultado: Item 3 considerado superado, sem implementação de alteração textual. A decisão evita introduzir uma mudança de interface sem benefício operacional comprovado.
+47.5. Item 5 — Investigação da tabela ATENDIMENTO e implementação da regra 1:1 na leitura
+47.5.1. Problema identificado
+A investigação sobre a tabela ATENDIMENTO levou à identificação de uma particularidade histórica na base migrada.
+Na prática, a estrutura operacional esperada era de um registro de atendimento por paciente. Entretanto, oito pacientes legados possuíam dois registros cada.
+A duplicidade provocava efeitos na leitura:
+    • A view vw_situacao_pacientes apresentava duas linhas para os pacientes envolvidos;
+    • A busca /cadastros/atendimentos/busca também podia apresentar dois atendimentos para um mesmo paciente;
+    • As telas que consumiam essas informações herdavam a duplicidade.
+O problema exigiu investigação da origem dos registros, não apenas uma correção mecânica do JOIN.
+47.5.2. Causa histórica identificada
+A

@@ -1,0 +1,263 @@
+entrou-se em quatro frentes principais.
+Primeira frente — interpretação e documentação dos números.
+Foram retomadas e estruturadas as legendas da tela Estatísticas Mensais, com preferência por linguagem humana e contextualização do significado dos números. Também foram refinadas as explicações específicas de Profissionais e de Acolhimentos.
+Segunda frente — semântica dos relatórios.
+Foi identificado de maneira explícita que a “Situação dos Pacientes” não é historicamente reconstruída pelo período, pois o banco atual armazena apenas o status corrente. A decisão foi não tentar corrigir artificialmente esse comportamento na fase de replicação e, em seu lugar, documentar a limitação.
+Terceira frente — escrita controlada.
+Foi testado e consolidado o fluxo de alteração da situação de atendimento, incluindo a regra de bloqueio por sessões futuras e a análise dos efeitos de status = 'C' e desmarcou = true. A mensagem de bloqueio foi revisada para refletir a regra de maneira inequívoca.
+Quarta frente — padronização de interface.
+Além das legendas, o campo “Data de nascimento” do cadastro de pacientes foi migrado para DateInputBR, mantendo a compatibilidade com os parâmetros existentes e com o backend. O usuário confirmou o funcionamento.
+
+25.16. Estado do projeto ao final de 28/09/2026
+Concluído ou confirmado
+    • revisão da fila de pendências;
+    • definição das legendas de Estatísticas Mensais;
+    • tratamento específico da semântica de Situação dos Pacientes;
+    • definição da legenda explicativa da tela específica de Situação;
+    • reposicionamento dessa legenda para os cards;
+    • revisão da legenda de Profissionais que Atuaram;
+    • revisão da explicação de Acolhimentos Realizados;
+    • teste funcional da regra de bloqueio de alteração de situação;
+    • esclarecimento dos efeitos de status = 'C' e desmarcou = true;
+    • manutenção deliberada da regra atual de bloqueio;
+    • atualização da mensagem de bloqueio;
+    • reversão concluída da condição temporária CURRENT_DATE - 10 para CURRENT_DATE;
+    • fechamento do primeiro fluxo de escrita;
+    • migração de “Data de nascimento” para DateInputBR, com confirmação positiva do usuário.
+Mantido para etapa posterior
+    • padronização visual global dos relatórios;
+    • inclusão de “Tipo de Sessão” em AgendaDia.tsx e AgendaPeriodo.tsx;
+    • histórico de alterações de status, que depende de evolução estrutural do banco;
+    • demais blocos da fase de escrita E1–E9.
+Próxima etapa prevista — 29/09/2026
+    • exclusão de Pacientes, condicionada à ausência de vínculos;
+    • exclusão de Colaboradores, também condicionada à ausência de vínculos;
+    • definição das verificações, mensagens e confirmação das exclusões antes da implementação definitiva.
+
+25.17. Registro metodológico
+O dia reforçou três princípios que devem permanecer válidos nas próximas etapas:
+    1. Primeiro verificar o estado real do arquivo; depois construir o patch.
+    2. Não substituir limitação estrutural do banco por uma “correção” baseada em suposição.
+    3. Na fase primária, reproduzir o comportamento efetivo do sistema legado; melhorias que exijam novos dados ou novos fluxos de escrita devem ser reservadas à fase posterior.
+Essa abordagem permitiu avançar para a escrita sem abandonar a preocupação central do projeto: preservar a fidelidade do sistema recuperado e, simultaneamente, deixar documentado onde termina aquilo que pode ser reproduzido com os dados existentes.
+
+Capítulo 26 — Início da fase de exclusão de cadastros e definição das regras de integridade para Pacientes e Colaboradores
+Data: 29/09/2026
+26.1. Reinício dos trabalhos
+O registro do dia 29/09/2026 foi iniciado com a retomada formal do projeto após o encerramento do capítulo anterior. O objetivo inicial foi recuperar a agenda definida ao final de 28/09 e estabelecer a primeira frente de trabalho da nova etapa.
+A agenda estabelecida para o dia concentrou-se na continuidade da fase de escrita, iniciada anteriormente com a implementação da alteração de situação dos atendimentos. O primeiro conjunto de operações de escrita previsto passou a ser a exclusão controlada de cadastros.
+
+26.2. Prioridade do dia — exclusão de cadastros
+A prioridade definida para 29/09 foi a criação de duas operações:
+    1. Excluir Paciente;
+    2. Excluir Colaborador.
+Embora sejam duas funcionalidades distintas, ambas devem obedecer à mesma regra fundamental: o cadastro somente poderá ser excluído quando não possuir vínculos com outras tabelas do sistema.
+A decisão é importante porque a exclusão, ao contrário das operações de simples consulta, pode afetar diretamente a integridade do banco de dados. Portanto, não foi tratada como um simples DELETE, mas como uma operação que deverá primeiro verificar todas as dependências existentes.
+
+26.3. Exclusão de Pacientes
+A primeira operação planejada é a exclusão de um paciente.
+A regra estabelecida foi:
+Um paciente somente poderá ser excluído se não possuir qualquer vínculo com outras tabelas.
+Entre os relacionamentos explicitamente citados estão:
+    • agendamentos;
+    • atendimentos;
+    • familiares;
+    • demais referências existentes no modelo.
+Assim, a existência de qualquer relação deverá impedir a exclusão.
+Essa decisão preserva a integridade do histórico clínico e operacional do sistema. O cadastro de paciente não será tratado como uma entidade isolada cuja remoção possa ocorrer apenas porque seu registro principal foi localizado.
+
+26.4. Exclusão de Colaboradores
+A segunda operação prevista é a exclusão de um colaborador.
+A regra é equivalente:
+Um colaborador somente poderá ser excluído quando não possuir referências em outras estruturas do banco.
+Entre os exemplos já identificados estão:
+    • agendamentos;
+    • agenda_responsaveis;
+    • atendimentos;
+    • demais relações aplicáveis ao colaborador.
+A operação deverá, portanto, fazer uma verificação semelhante à do paciente, mas considerando as diferentes formas pelas quais um colaborador pode estar ligado ao sistema.
+
+26.5. Regra comum de integridade
+Foi estabelecida uma regra única para as duas operações:
+Se houver qualquer referência ao cadastro, a exclusão deverá ser recusada.
+A recusa não deverá ser silenciosa. O sistema deverá apresentar uma mensagem clara indicando o que está impedindo a exclusão.
+Também foi registrada a necessidade de que a mensagem possa informar quantidade e tipo dos vínculos, permitindo ao operador compreender por que a exclusão não pode ser realizada.
+Foi utilizado como exemplo:
+“Não é possível excluir: este paciente possui 3 agendamentos e 1 atendimento ativo.”
+A intenção é evitar mensagens genéricas como “registro possui vínculos”, que obrigariam o usuário a investigar manualmente o motivo da recusa.
+
+26.6. Localização da ação de exclusão
+Ainda não foi definida a posição definitiva do comando de exclusão na interface.
+A hipótese registrada foi a inclusão de um botão “Excluir” diretamente na ficha do paciente e na ficha do colaborador. Entretanto, essa localização ainda deveria ser confirmada antes da implementação.
+Isso significa que, nesta etapa do registro, a funcionalidade foi definida conceitualmente, mas sua materialização visual ainda não havia sido codificada.
+
+26.7. Confirmação da exclusão
+Também ficou em aberto a forma de confirmação da operação.
+Foram consideradas duas possibilidades:
+    • modal com “Sim, excluir” / “Cancelar”;
+    • mecanismo de confirmação mais forte, como exigir alguma digitação antes da exclusão.
+Nenhuma dessas opções foi escolhida definitivamente no trecho registrado. A decisão foi mantida para o momento de implementação.
+A existência dessa confirmação foi considerada necessária porque a operação é destrutiva, ao contrário das ações de consulta e edição já predominantes no sistema.
+
+26.8. Principal risco técnico — ON DELETE CASCADE
+Foi identificado como principal ponto de atenção técnico o fato de existirem várias chaves estrangeiras com:
+ON DELETE CASCADE
+Isso significa que um DELETE executado diretamente sobre um registro pai pode, dependendo da estrutura de cada relação, provocar a eliminação automática de registros dependentes.
+Por esse motivo, foi estabelecida uma exigência clara:
+A verificação de vínculos deverá ocorrer antes do DELETE.
+O sistema não deverá simplesmente enviar a exclusão ao banco e esperar que as restrições ou cascatas determinem o resultado. A aplicação deverá primeiro consultar as dependências e bloquear explicitamente a operação quando houver qualquer vínculo.
+Esse ponto foi identificado como o de maior risco da tarefa, justamente porque uma implementação descuidada poderia produzir exclusões em cascata que não fossem apresentadas adequadamente ao operador.
+
+26.9. Ausência de alteração de DDL
+Apesar de a operação de exclusão envolver diversas relações, foi mantida a política utilizada até então para esta etapa:
+Não haverá alteração de DDL.
+A tarefa foi considerada inicialmente como uma implementação de código sobre a estrutura existente do banco. Portanto, a abordagem prevista é trabalhar com as tabelas e relacionamentos já disponíveis, acrescentando as verificações e os novos endpoints necessários.
+Essa decisão também preserva o protocolo já estabelecido de não modificar estruturalmente o banco sem necessidade comprovada.
+
+26.10. Endpoints previstos
+Embora o trecho registrado ainda não contenha a implementação, ficou estabelecido que as novas operações deverão ser disponibilizadas por novos endpoints DELETE, acompanhados da verificação prévia dos vínculos.
+A estrutura lógica prevista é, portanto:
+requisição de exclusão
+        ↓
+identificação do cadastro
+        ↓
+verificação dos vínculos
+        ↓
+há referências?
+   ↙           ↘
+ SIM            NÃO
+  ↓              ↓
+recusar       excluir
+  ↓              ↓
+informar      confirmar
+vínculos      operação
+Esse fluxo sintetiza a regra definida para a nova etapa, sem antecipar detalhes de implementação que ainda não haviam sido registrados.
+
+26.11. Relação com a fase de escrita
+O trabalho planejado para 29/09 representa a continuidade natural da mudança de caráter do projeto.
+Até a fase anterior, a maior parte das atividades havia sido dedicada à recuperação, validação e reprodução das funcionalidades existentes por meio de consultas e relatórios. A partir da implementação do PATCH de alteração de situação, o projeto passou formalmente a incorporar operações de escrita.
+A exclusão de Pacientes e Colaboradores constitui o passo seguinte dessa evolução, introduzindo uma operação destrutiva que exige verificação de integridade antes da gravação.
+Assim, a etapa atual não consiste apenas em “adicionar um botão excluir”, mas em estabelecer um mecanismo controlado de remoção que respeite as relações existentes no modelo de dados.
+
+26.12. Fila posterior da fase de escrita
+Depois das duas operações de exclusão, permaneceu registrada a continuidade da fila da fase de escrita.
+No trecho apresentado, o próximo item explicitamente mencionado foi:
+    • Cadastro/edição de familiares do paciente.
+Esse item permanece como etapa posterior e não foi iniciado no registro fornecido para 29/09.
+O arquivo contém, em seguida, um trecho de interface referente a opções de sintaxe de código (javascript, typescript, bash, python, json, sql etc.). Esse conteúdo é um artefato da interface da conversa e não representa uma decisão técnica adicional do projeto, portanto não foi incorporado como atividade do capítulo.
+
+26.13. Estado do trabalho em 29/09/2026
+Definido para implementação
+Exclusão de Paciente
+    • impedir exclusão se houver qualquer vínculo;
+    • verificar agendamentos;
+    • verificar atendimentos;
+    • verificar familiares;
+    • considerar demais relações existentes;
+    • informar os vínculos que impedem a operação.
+Exclusão de Colaborador
+    • impedir exclusão se houver qualquer vínculo;
+    • verificar agendamentos;
+    • verificar agenda_responsaveis;
+    • verificar atendimentos;
+    • considerar demais relações existentes;
+    • informar os vínculos que impedem a operação.
+Regra técnica comum
+    • verificar dependências antes do DELETE;
+    • proteger a operação contra efeitos indesejados de ON DELETE CASCADE;
+    • utilizar novos endpoints DELETE;
+    • não alterar DDL nessa etapa.
+Ainda em definição
+    • localização do botão “Excluir”;
+    • forma da confirmação;
+    • formato final das mensagens de bloqueio;
+    • detalhamento exato das consultas de dependência.
+Próximo item posterior
+    • cadastro/edição de familiares do paciente.
+
+26.14. Registro metodológico
+O dia 29/09 marcou menos uma etapa de codificação do que uma definição cuidadosa das regras que deverão orientar a próxima implementação.
+A característica central dessa etapa foi não tratar a exclusão como uma operação simples. Antes de qualquer código ser produzido, ficaram estabelecidos:
+    1. os dois cadastros que serão excluídos;
+    2. a regra de inexistência de vínculos;
+    3. os tipos de relações já identificados;
+    4. a necessidade de informar o motivo da recusa;
+    5. a obrigatoriedade de verificar dependências antes do DELETE;
+    6. o risco adicional provocado pelas relações com ON DELETE CASCADE;
+    7. a manutenção da estrutura atual do banco, sem DDL.
+Desse modo, o registro de 29/09 estabelece a base conceitual para a primeira operação destrutiva do sistema, preservando a preocupação que vem orientando toda a fase de escrita: nenhuma alteração deve comprometer dados relacionados sem que isso seja explicitamente verificado e controlado pela aplicação.
+
+Capítulo 27 — Expansão das reservas para múltiplas datas, validações da camada atual e preparação do agendamento de primeiros atendimentos
+Data: 30/09/2026
+27.1. Retomada dos trabalhos
+O registro deste capítulo corresponde à continuidade dos trabalhos de 29/09/2026, após a etapa inicial de definição das regras de exclusão de Pacientes e Colaboradores e do levantamento das dependências existentes no banco.
+A etapa anterior havia estabelecido como princípio que a exclusão de cadastros somente deveria ocorrer quando não houvesse referências em outras tabelas, com verificação explícita dos vínculos antes do DELETE, especialmente em razão de relações com ON DELETE CASCADE.
+Durante a continuidade dos trabalhos, algumas dessas questões ainda foram investigadas para compreender melhor a relação entre pacientes, acolhimentos e atendimentos, mas a exclusão propriamente dita não voltou a ser alterada, pois posteriormente foi confirmada como já implementada e funcionando corretamente.
+27.2. Investigação do campo agendaprimeiroatendimento.paciente_temp_id
+Uma das questões que permaneceu durante a análise das exclusões foi o significado do campo:
+agendaprimeiroatendimento.paciente_temp_id
+A investigação revelou que o campo estava presente na estrutura, mas não possuía uma FOREIGN KEY para pacientes. Inicialmente chegou-se a considerar a possibilidade de que ele representasse uma ligação entre um acolhimento e o paciente posteriormente convertido. Por essa razão, foram realizadas consultas específicas para identificar sua utilização real.
+A primeira consulta retornou:
+Indicador	Resultado
+Total de acolhimentos	15.906
+Com paciente_temp_id preenchido	15.900
+Com virou_paciente definido	15.906
+virou_paciente = true	3.539
+O campo, portanto, aparentava estar amplamente preenchido.
+Entretanto, ao solicitar os registros mais recentes — conforme a preferência estabelecida para investigações posteriores — foi constatado que paciente_temp_id aparecia sempre com o valor 0, tanto para registros com virou_paciente = true quanto para registros com virou_paciente = false.
+No cruzamento com pacientes, o resultado foi igualmente esclarecedor: existe_em_pacientes permaneceu NULL para todos os registros analisados. A contagem apontou 10.863 casos que, pela consulta, pareciam ser “órfãos”.
+27.2.1. Conclusão sobre o campo
+A interpretação foi corrigida: os 10.863 casos não eram referências órfãs propriamente ditas, mas simplesmente registros contendo 0 em um campo que não estava sendo utilizado como ligação efetiva com pacientes.
+Com isso, paciente_temp_id foi considerado um campo sem função prática na relação atual entre acolhimento e paciente e deixou de ser candidato à checagem de dependências da exclusão.
+Foi mantida, porém, a informação de que o significado histórico desse campo poderá merecer registro futuro, caso se queira estudar a origem da estrutura legada.
+
+27.3. Reconstrução do fluxo real de conversão de acolhimento em paciente
+Durante a análise, o usuário esclareceu também o funcionamento operacional do sistema atual.
+O fluxo real é:
+    1. o primeiro atendimento é agendado;
+    2. a sessão precisa existir para que o sistema disponibilize a tela de frequência;
+    3. quando o paciente comparece, o número de prontuário pode ser atribuído nessa etapa;
+    4. posteriormente, o cadastro do paciente é completado.
+A situação virou_paciente = false, portanto, não representa simplesmente um cadastro que ainda não foi convertido: na maioria dos casos trata-se de primeiro atendimento que não chegou a se realizar, por qualquer motivo.
+Também foi registrado um caso operacional importante: alguns pacientes são cadastrados para atendimento online ou home care. Nesses casos, cria-se o atendimento/agendamento necessário para viabilizar o cadastro no sistema atual e, posteriormente, esse registro é excluído, porque não haverá atendimento presencial registrado no sistema.
+Essa informação explicou por que existem pacientes cadastrados sem registros correspondentes em atendimentos.
+Uma consulta realizada mostrou:
+Situação	Quantidade
+Total de pacientes	12.417
+Sem atendimento	6.648
+Com atendimento	5.769
+O volume elevado de pacientes sem atendimento também foi explicado pela existência de muitos cadastros antigos, anteriores ao sistema atual.
+
+27.4. Identificação de uma possível ligação entre acolhimento e paciente
+Embora paciente_temp_id tenha sido descartado como elo efetivo, surgiu uma hipótese mais promissora: a possibilidade de identificar a origem de um paciente a partir do mesmo agendamento_id.
+A triangulação estudada foi:
+agendaprimeiroatendimento.agendamento_id
+        ↓
+atendimento_agenda.agendamento_id
+        ↓
+atendimento_agenda.atendimento_id
+        ↓
+atendimentos.paciente_id
+        ↓
+pacientes.id
+Foi executada uma consulta com:
+    • agendaprimeiroatendimento;
+    • atendimento_agenda;
+    • atendimentos;
+    • pacientes;
+restringindo-se a virou_paciente = true e ordenando pelos agendamentos mais recentes.
+O resultado confirmou que essa triangulação efetivamente encontra pacientes associados aos acolhimentos.
+A consulta complementar retornou:
+pacientes_que_vieram_de_acolhimento = 3458
+Ou seja, havia 3.458 pacientes identificáveis por essa cadeia de relações.
+Esse achado foi importante para o entendimento do banco, ainda que não tenha provocado nova alteração na lógica da exclusão naquele momento.
+
+27.5. Evolução das reservas de sala para múltiplas datas
+Com a questão das exclusões temporariamente encerrada, o trabalho avançou para uma melhoria da funcionalidade de Reservas de Sala.
+A necessidade identificada foi permitir que o operador:
+    • selecione as células de sala/horário apenas uma vez na grade;
+    • informe o texto da reserva;
+    • acrescente outras datas;
+    • verifique a disponibilidade dessas mesmas células em todas as datas;
+    • grave todas as reservas em lote.
+A data visualizada na gr

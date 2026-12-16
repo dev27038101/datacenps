@@ -1,0 +1,140 @@
+os componentes.
+O resultado funcional foi positivo nos cenários de frontend efetivamente testados. Permanecem, contudo, o refinamento cosmético da rolagem do histórico, a necessidade de preservar evidência completa para a bateria A2 e o conjunto de melhorias de segurança, auditoria, desempenho e produção já registrado no backlog.
+O encerramento formal do ciclo depende agora do backup de nível 3 e da atualização do contexto. A continuidade deverá partir desse estado consolidado, preservando as alterações validadas e evitando reabrir pontos já resolvidos sem uma evidência concreta de regressão.
+
+Capítulo 40 — Padronização dos títulos, correções nos campos de data e evolução das validações de cadastro — 22/10/2026
+1. Continuidade dos trabalhos e escopo do dia
+A jornada de 22 de outubro de 2026 deu continuidade às atividades de manutenção e consolidação do sistema CENPS. O trabalho concentrou-se em três frentes principais: padronização visual dos títulos das telas, resolução do comportamento inconsistente dos campos de data no cadastro de pacientes e implementação das verificações de duplicidade de pacientes e colaboradores no backend.
+Também foram retomados os itens pendentes relativos à tabela de histórico de atendimentos. A revisão do código confirmou que parte desse trabalho já havia sido incorporada a um componente compartilhado, não devendo continuar figurando como pendência independente.
+O usuário informou que o backup havia sido realizado antes do início das alterações do dia.
+2. Padronização dos títulos das telas
+2.1. Renomeação do módulo principal
+A primeira alteração consistiu na substituição do rótulo “Grade de Ocupação” por “Agendamento”, tanto no menu lateral quanto no título principal da tela.
+No arquivo src/components/Layout.tsx, o rótulo do menu foi alterado, preservando-se a rota /agenda/grade-ocupacao. No arquivo src/pages/Agenda/GradeOcupacao.tsx, o título passou a utilizar o mesmo nome novo.
+A data e o dia da semana continuaram presentes no título da tela. A alteração foi aplicada com backup dos arquivos envolvidos e validada por meio da execução de npx tsc --noEmit, que terminou sem erros.
+2.2. Criação de um componente reutilizável
+Durante a ampliação da padronização, foi criado o componente src/components/TituloComData.tsx.
+O componente estabelece uma apresentação comum para títulos acompanhados de datas ou períodos: o texto principal conserva a hierarquia visual e o tamanho do título original, enquanto a informação complementar aparece entre parênteses, em cinza, com fonte menor e sem negrito.
+A separação visual evita que título e data concorram pela mesma ênfase e permite reaplicar o padrão sem reproduzir a mesma estrutura em cada tela.
+A implementação foi validada pelo compilador TypeScript.
+2.3. Telas contempladas pela padronização
+O padrão foi aplicado a onze telas ativas, em duas etapas.
+Primeira etapa — quatro telas:
+    • src/pages/Agenda/GradeOcupacao.tsx: título “Agendamento”, acompanhado da data e do dia da semana.
+    • src/pages/Relatorios/AgendaDia.tsx: título “Folha de Registro do dia”, acompanhado da data.
+    • src/pages/Relatorios/AgendaPeriodo.tsx: título “Folha de Registro Diário do Período”, acompanhado do intervalo consultado.
+    • src/pages/Relatorios/EstatisticasMensais.tsx: título “Estatísticas Mensais”, acompanhado do intervalo correspondente.
+A criação do componente e sua aplicação nessas quatro telas foram concluídas, com validação TypeScript bem-sucedida.
+Segunda etapa — sete telas adicionais:
+    • src/pages/Relatorios/DetalhamentoAtendimentos.tsx;
+    • src/pages/Relatorios/PrimeirosAtendimentos.tsx;
+    • src/pages/Relatorios/Acolhimentos.tsx;
+    • src/pages/Relatorios/SituacaoPacientes.tsx;
+    • src/pages/Relatorios/AtendimentosSupervisor.tsx;
+    • src/pages/Relatorios/AtendimentosResponsavel.tsx;
+    • src/pages/Agenda/AgendaDia.tsx.
+O segundo conjunto também foi alterado e passou pela validação TypeScript.
+Nos relatórios de atendimentos do supervisor e do responsável, a primeira versão do ajuste produziu títulos com o intervalo vazio, exibido como “— a —”. A causa identificada foi o uso de dados.data_inicio e dados.data_fim, campos que não estavam presentes no retorno desses endpoints. A implementação foi corrigida para utilizar as variáveis locais dataInicio e dataFim, correspondentes ao período selecionado pelo operador. O ajuste também passou pela validação TypeScript.
+O usuário informou que o restante das telas parecia estar correto. Entretanto, o registro não contém uma nova confirmação visual específica dos dois títulos corrigidos após a última alteração.
+2.4. Tela obsoleta excluída do escopo
+A tela src/pages/Relatorios/Ocupacao.tsx não foi modificada. A inspeção confirmou que ela possui marcação explícita de arquivo obsoleto, foi retirada do menu e havia sido substituída pela grade unificada de ocupação, agora denominada “Agendamento”.
+Sua exclusão permanecia prevista para 20/11/2026. A decisão foi evitar alterações desnecessárias em uma tela que deverá ser removida.
+2.5. Ponto pendente: período efetivamente aplicado à Situação dos Pacientes
+A tela SituacaoPacientes.tsx passou a exibir uma indicação de período no título. Quando não há datas informadas, a implementação utiliza “Desde o início”.
+Durante a verificação visual, o usuário observou que essa indicação pode estar incorreta. A consulta sem datas explícitas pode ser interpretada pelo backend com um período padrão, possivelmente o mês corrente, em vez de abranger todo o histórico.
+A questão foi registrada para investigação posterior. Ainda é necessário verificar o comportamento real do endpoint GET /relatorio/situacao-pacientes quando as datas não são enviadas, confrontando-o com a resolução de períodos implementada no backend. Até que isso seja esclarecido, a indicação “Desde o início” não deve ser considerada validada.
+3. Correção do comportamento dos campos de data
+3.1. Diagnóstico no cadastro de pacientes
+A análise do componente DateInputBR.tsx identificou uma restrição na função brParaISO: anos inferiores a 1900 ou superiores a 2100 eram descartados silenciosamente.
+Esse comportamento impedia que datas como 01/01/1800 ou 15/12/2222 fossem propagadas ao formulário que utiliza o componente. Como o valor do formulário não era atualizado, as validações do cadastro não eram reavaliadas adequadamente e o botão de salvar podia permanecer desabilitado sem apresentar uma explicação clara ao operador.
+O diagnóstico permitiu localizar a origem do problema, em vez de atribuí-lo exclusivamente às validações do formulário de edição.
+3.2. Alterações e simplificação
+O componente foi ajustado durante a investigação para permitir que datas com anos de quatro dígitos fossem propagadas ao formulário, deixando a validação das regras de negócio a cargo do componente consumidor. Também foi introduzido tratamento para datas estruturalmente inválidas, como uma combinação inexistente de dia e mês.
+A execução do npx tsc --noEmit confirmou a validade TypeScript de uma dessas versões. Em seguida, houve uma discussão sobre a complexidade da solução e o comportamento desejado para o operador. O usuário rejeitou o excesso de validação antecipada e reafirmou o fluxo de uso pretendido: o dado inválido deve ser bloqueado, o motivo precisa ser apresentado e o operador deve poder corrigi-lo.
+Após essa revisão, o usuário declarou que a questão das datas estava resolvida. Portanto, o problema foi considerado encerrado para fins do plano de trabalho. O registro, contudo, não contém uma bateria final de testes visuais que permita afirmar que todos os casos de data foram novamente verificados após a simplificação.
+3.3. Limite de caracteres no formulário de reserva
+A verificação do item referente ao limite de caracteres da reserva confirmou que o maxLength={100} já estava implementado no formulário FormNovoAgendamento.
+Nenhuma alteração adicional foi necessária. O item foi mantido como concluído, sem reabrir uma implementação existente.
+4. Implementação das verificações de cadastro no backend
+4.1. Alterações em main.py
+Após a consolidação do plano de trabalho e das decisões relativas à duplicidade de cadastros, foi aplicado um conjunto de alterações em main.py.
+O patch contemplou os seguintes pontos:
+    1. Identificação do usuário autenticado: o endpoint de login passou a retornar também o identificador do colaborador.
+    2. Mensagem de conflito de Prontuário HC: o texto da validação foi alterado para esclarecer que o número só poderá ser utilizado após sua remoção do outro paciente.
+    3. Nome de colaborador no POST: foi removido o bloqueio de nome duplicado na criação de colaboradores.
+    4. Nome de colaborador no PATCH: foi removido o bloqueio correspondente na edição.
+    5. Verificação de Prontuário HC: foi criado GET /cadastros/pacientes/verificar-hc, com suporte a numero e excluir_id.
+    6. Verificação de nome: foi criado GET /cadastros/colaboradores/verificar-nome, com retorno dos dados do colaborador encontrado, incluindo identificador, nome, matrícula, função e situação de atividade.
+    7. Verificação de matrícula: foi criado GET /cadastros/colaboradores/verificar-matricula, para verificar se a matrícula está em uso e identificar o respectivo colaborador.
+Os novos endpoints foram inseridos antes da rota parametrizada de obtenção de colaborador por identificador, evitando que os caminhos específicos de verificação fossem interpretados como valores de colaborador_id.
+A saída registrada confirmou a aplicação de todos os blocos do patch, a gravação do arquivo e a execução bem-sucedida de python3 -m py_compile main.py.
+4.2. Propagação do identificador para o frontend
+No arquivo src/auth/AuthContext.tsx, o tipo UsuarioLogado passou a incluir o campo id, e a atualização do usuário autenticado passou a utilizar data.id, além do nome.
+A alteração foi aplicada com cópia de segurança e validada por npx tsc --noEmit, sem erros.
+Essa mudança fornece ao frontend o identificador necessário para implementar a regra de interface que impede determinadas alterações no cadastro do próprio usuário. A inclusão do identificador foi concluída; a lógica de bloqueio dos controles ainda não havia sido implementada no registro do dia.
+5. Testes realizados e resultados efetivamente registrados
+5.1. Login e identificação do usuário
+O teste do login retornou uma resposta contendo access_token, token_type, id e nome. O campo id foi retornado com o valor esperado para o usuário autenticado.
+Resultado: confirmado.
+5.2. Verificação de Prontuário HC
+As consultas ao endpoint GET /cadastros/pacientes/verificar-hc demonstraram os seguintes comportamentos:
+    • Para um número livre, a resposta foi conflito: false, com dados: null.
+    • Para o HC 922077, já utilizado por um paciente, a resposta foi conflito: true e apresentou os dados do paciente encontrado.
+    • Ao informar excluir_id correspondente ao próprio paciente, a resposta passou a ser conflito: false, com dados: null.
+Resultado: os cenários de consulta livre, consulta ocupada e exclusão do próprio registro foram demonstrados.
+A mensagem específica de bloqueio no PATCH, entretanto, não foi validada de forma conclusiva. Uma tentativa inicial utilizou literalmente o marcador <PAC_ID_OUTRO> na URL e retornou erro 422, por identificador inválido. Outra tentativa utilizou o paciente que já possuía o mesmo HC, não acionando a condição de conflito. Mais adiante, o comando foi novamente executado com <ID_ENCONTRADO> literal, produzindo outro erro 422.
+A consulta SQL destinada a localizar outro paciente sem esse HC foi apresentada, mas não há resultado registrado que permita confirmar a repetição correta do PATCH.
+Situação: o endpoint de consulta está funcional; falta concluir o teste específico da mensagem de bloqueio ao tentar atribuir o HC duplicado a outro paciente.
+5.3. Verificação de nome de colaborador
+A primeira consulta, com um nome de teste inexistente, retornou corretamente conflito: false.
+As tentativas iniciais com um nome existente não produziram JSON válido. O diagnóstico posterior identificou a necessidade de fazer a consulta com codificação adequada do parâmetro, utilizando --data-urlencode.
+Com o ajuste, as três chamadas retornaram HTTP 200:
+    • Nome de teste inexistente: conflito: false, dados: null.
+    • Nome já cadastrado: conflito: true, com os dados do colaborador encontrado.
+    • Mesmo nome com excluir_id=980: conflito: true, identificando outro registro homônimo, de ID 1825.
+O terceiro resultado foi corretamente explicado pela existência do segundo cadastro de teste com o mesmo nome. A exclusão de um identificador na busca não elimina outros registros homônimos da consulta.
+O usuário confirmou expressamente que verificar-nome estava funcionando perfeitamente.
+Resultado: confirmado. O endpoint responde corretamente nos cenários de nome livre, duplicado e duplicado com exclusão de um identificador específico.
+5.4. Verificação de matrícula
+Os testes retornaram:
+    • Matrícula de teste livre: conflito: false, dados: null.
+    • Matrícula já cadastrada: conflito: true, com os dados do colaborador correspondente.
+Resultado: confirmado para os casos livre e ocupado.
+5.5. Criação de colaborador homônimo e dados de teste
+O teste do POST criou um segundo cadastro com o mesmo nome de um colaborador existente. A resposta confirmou a criação do registro ID 1825, usando inicialmente a matrícula de teste 999888777 e funcao_id: null.
+Posteriormente, o usuário informou que havia atribuído uma função ao registro, o que explica a presença desse dado no retorno da busca de homônimos. O comportamento do endpoint de nome foi, portanto, confirmado com dois registros de mesmo nome.
+A remoção do registro de teste foi sugerida, mas não há confirmação de que a exclusão tenha sido realizada. O cadastro ID 1825 deve continuar sendo tratado como registro de teste até que sua situação seja verificada.
+5.6. Obrigatoriedade de funcao_id
+A inspeção de ColaboradorNovo.tsx e ColaboradorEditar.tsx mostrou que os campos explicitamente validados como obrigatórios no frontend são o nome e a matrícula na criação, e o nome na edição. funcao_id não aparece nas validações que foram localizadas; no backend, a função é validada quando informada, mas a ausência dela é aceita.
+Assim, o teste com funcao_id: null revelou que o backend aceita criar um colaborador sem função. O código examinado, porém, indica que o próprio frontend também não obriga esse preenchimento atualmente.
+A questão permanece em aberto porque o usuário sinalizou preocupação com a criação de cadastros sem os campos que deveriam ser obrigatórios. É preciso decidir se a função deve continuar opcional, conforme o comportamento atual do frontend, ou se passará a ser obrigatória — o que exigiria alteração explícita da regra de cadastro e alinhamento entre frontend e backend.
+5.7. Teste funcional ainda pendente para a mensagem de HC
+A mensagem alterada para o conflito de Prontuário HC foi aplicada no backend e a sintaxe foi validada. No entanto, como os testes de PATCH feitos até o encerramento do registro não utilizaram corretamente outro paciente, a mensagem específica ainda não foi confirmada por uma resposta HTTP 400 em um cenário real de conflito.
+Por isso, o patch de mensagem está aplicado, mas sua verificação funcional permanece incompleta.
+6. Revisão da tabela de histórico de atendimentos
+Na revisão final do backlog, foi confirmado que o item H1 não deveria permanecer listado como pendência.
+O componente TabelaHistoricoPaciente.tsx já concentra o padrão visual da tabela de histórico, incluindo centralização das colunas de hora e sala, quebra de linha no campo de tipo, tratamento visual para atendimentos desmarcados e centralização das ações.
+O mesmo componente é utilizado em dois contextos: por meio de HistoricoPacienteSecao.tsx, associado ao formulário de novo agendamento, e diretamente em ModalGerenciarAtendimento.tsx.
+A estrutura compartilhada já consolida o trabalho que havia sido tratado anteriormente como H1, H2 e H3. Essa revisão não correspondeu a uma nova refatoração realizada em 22/10, mas a uma confirmação do estado existente e à retirada de H1 da lista de pendências.
+7. Pendências ao final do registro
+7.1. Concluir as verificações do backend
+    • P1b — Mensagem de conflito de HC: localizar um paciente diferente daquele que já possui o número e executar o PATCH com um identificador real, confirmando a resposta HTTP 400 e o texto atualizado.
+    • P1d — Nome duplicado no PATCH de colaborador: o bloco de bloqueio foi removido, mas não há teste funcional específico registrado para a edição de um colaborador com nome já utilizado.
+    • Obrigatoriedade de funcao_id: decidir se o campo continua opcional ou se passa a ser obrigatório; depois, alinhar e testar a regra nos pontos correspondentes do frontend e do backend.
+    • Cadastro de teste ID 1825: verificar se foi excluído. A remoção foi sugerida, mas não há confirmação no registro.
+Os endpoints de verificação de HC, nome e matrícula passaram por testes funcionais nos cenários descritos. O conjunto P1, contudo, não deve ser considerado integralmente validado enquanto os testes acima e as decisões pendentes não forem resolvidos.
+7.2. Continuar a integração no frontend
+As etapas seguintes do plano ainda não aparecem como implementadas no registro:
+    • P2 — Alertas de verificação: incorporar as verificações nos campos do frontend, com acionamento no onBlur e alertas que apresentem os dados dos conflitos de HC, nome e matrícula.
+    • P3 — Confirmação de homônimo: implementar o modal que solicita a confirmação do operador antes de prosseguir com o cadastro de um colaborador que tenha nome igual ao de outro cadastro.
+    • P6 — Autobloqueio da própria conta: desabilitar os controles de situação e administração na edição do próprio cadastro, usando o identificador agora disponível no AuthContext.
+    • P7 — Atualização da documentação operacional: ajustar gerar_contexto_ia.sh e o trecho correspondente do contexto do projeto para refletir a mudança na regra de unicidade do nome de colaborador.
+Esses itens dependem, em parte, das alterações de backend e da inclusão do identificador no contexto de autenticação já concluídas.
+7.3. Investigações e backlog relacionado
+Permanece necessário esclarecer qual período o endpoint de Situação dos Pacientes aplica quando a consulta é realizada sem datas explícitas, para que o título informe o intervalo efetivamente utilizado.
+Também permanecem no backlog anterior, sem execução registrada nesta jornada, a mini-tabela de retorno no hub de agendamento (F2) e a evolução do histórico/auditoria de operações de agenda (E9).
+7.4. Encerramento diário
+O backup anterior ao início do trabalho foi confirmado pelo usuário. A conversa terminou sem registro de execução de um novo backup de encerramento e da atualização final do contexto do projeto. Esses passos devem ser tratados como não confirmados, e não como concluídos.
+8. Síntese do dia
+Em 22/10/2026, foram realizadas a renomeação do hub para “Agendamento”, a criação de um componente reutilizável para títulos com datas e a padronização de onze telas ativas. O trabalho também localizou e tratou o problema de propagação de datas no cadastro de pacientes, considerado resolvido pelo usuário.
+No backend, foram implementadas as verificações de duplicidade de HC, nome e matrícula, alterada a política de bloqueio por nome de colaborador e acrescentado o identificador do usuário autenticado à resposta do login e ao contexto de autenticação do frontend. A sintaxe do backend e a compilação TypeScript foram validadas nos patches correspondentes. Os testes

@@ -1,0 +1,516 @@
+Afetados += agendamentosComProblema.size;
+        total += motivos.length;
+        agendamentosPendentes += agPend.size;
+        totalPendentes += motivosPendentes.length;
+      }
+    }
+    return {
+      porResponsavel,
+      total,
+      agendamentosAfetados,
+      totalPendentes,
+      agendamentosPendentes,
+    };
+  }, [dados]);
+
+  const analiseFiltrada = useMemo(() => {
+    const out: Array<{ resp: ResponsavelItem; linhas: LinhaInconsistencia[] }> = [];
+    let totalLinhas = 0;
+    for (const { resp, linhas } of analise.porResponsavel) {
+      const ls = filtro === 'todos'
+        ? linhas
+        : linhas.filter((l) => {
+            if (filtro === 'realizados') return l.categoria === 'OK';
+            if (filtro === 'pendentes') return l.categoria === 'NOFREQ';
+            if (filtro === 'inconsistentes') return l.categoria === 'INCONS';
+            return true;
+          });
+      if (ls.length > 0) {
+        out.push({ resp, linhas: ls });
+        totalLinhas += ls.length;
+      }
+    }
+    return { porResponsavel: out, totalLinhas };
+  }, [analise, filtro]);
+
+  const opcoesSupervisor = supervisores.map((s) => ({
+    value: String(s.id),
+    label: s.ativo === false ? `${s.nome} (inativo)` : s.nome,
+  }));
+
+  const opcoesResponsavel = responsaveisLista.map((r) => ({
+    value: String(r.id),
+    label: r.ativo === false ? `${r.nome} (inativo)` : r.nome,
+  }));
+
+  return (
+    <Stack gap="md">
+      {dados && filtrosAplicados ? (
+        <Breadcrumb
+          items={[
+            { label: 'Atendimentos por Supervisor', onClick: limpar },
+            { label: dados.supervisor.nome },
+            ...(filtrosAplicados.responsavelNome
+              ? [{ label: filtrosAplicados.responsavelNome }]
+              : []),
+            {
+              label: formatarIntervalo(
+                filtrosAplicados.inicio,
+                filtrosAplicados.fim,
+              ),
+            },
+          ]}
+        />
+      ) : (
+        <Breadcrumb items={[{ label: 'Atendimentos por Supervisor' }]} />
+      )}
+      <Grid gap="md">
+        <Grid.Col span={{ base: 12, md: 6 }}>
+          <Paper withBorder p="md" h="100%">
+            <form onSubmit={(e) => { e.preventDefault(); buscar(); }}>
+              <Stack gap="sm">
+                <Group align="flex-end" wrap="nowrap" gap="md">
+                  <Select
+                    label="Supervisor"
+                    placeholder="Selecione..."
+                    data={opcoesSupervisor}
+                    value={supervisorId}
+                    onChange={setSupervisorId}
+                    searchable
+                    clearable
+                    withAsterisk
+                    style={{ flex: 1 }}
+                  />
+                  <Select
+                    label="Responsável (opcional)"
+                    placeholder={supervisorId ? 'Todos' : 'Supervisor primeiro'}
+                    data={opcoesResponsavel}
+                    value={responsavelId}
+                    onChange={setResponsavelId}
+                    searchable
+                    clearable
+                    disabled={!supervisorId}
+                    style={{ flex: 1 }}
+                  />
+                  <DateInputBR
+                    label="Data inicial"
+                    value={dataInicio}
+                    onChange={setDataInicio}
+                    w={150}
+                  />
+                  <DateInputBR
+                    label="Data final"
+                    value={dataFim}
+                    onChange={setDataFim}
+                    w={150}
+                  />
+                </Group>
+
+                <Group>
+                  <Button type="submit" loading={carregando}>Consultar</Button>
+                  <Button type="button" variant="default" onClick={mesAtual}>Mês atual</Button>
+                  <Button type="button" variant="default" onClick={limpar}>Limpar</Button>
+                  <Checkbox
+                    label="Supervisores inativos"
+                    checked={incluirInativosSupervisor}
+                    onChange={(e) => setIncluirInativosSupervisor(e.currentTarget.checked)}
+                  />
+                  <Checkbox
+                    label="Responsáveis inativos"
+                    checked={incluirInativosResponsavel}
+                    onChange={(e) => setIncluirInativosResponsavel(e.currentTarget.checked)}
+                  />
+                </Group>
+              </Stack>
+            </form>
+          </Paper>
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, md: 6 }}>
+          <Alert
+            color="yellow"
+            variant="outline"
+            icon={<span style={{ fontSize: 20 }}>{iconeAlerta('yellow')}</span>}
+            h="100%"
+            styles={{
+              message: { color: 'black' },
+              body: { color: 'black' },
+            }}
+          >
+            <Stack gap={6}>
+              <Text size="sm" c="black" fw={600}>
+                Atenção — abrangência dos dados
+              </Text>
+              <Text size="sm" c="black">
+                Nesta tela, todas as informações são baseadas nos dados que se encontram na
+                <strong> agenda do sistema</strong>. Ou seja, não consideram atendimentos
+                realizados fora do espaço físico do CENPS, como os realizados em modalidade
+                online, Acompanhamento Terapêutico (AT) e outros sem registro na agenda.
+              </Text>
+            </Stack>
+          </Alert>
+        </Grid.Col>
+      </Grid>
+
+      {erroListas && (
+        <Alert icon={<span style={{ fontSize: 20 }}>{iconeAlerta('yellow')}</span>} color="yellow" title="Aviso ao carregar listas">{erroListas}</Alert>
+      )}
+
+      {erroRelatorio && (
+        <Alert icon={<span style={{ fontSize: 20 }}>{iconeAlerta('red')}</span>} color="red" title="Erro na chamada">{erroRelatorio}</Alert>
+      )}
+
+      {carregando && (
+        <Group><Loader size="sm" /><Text size="sm">Consultando o backend…</Text></Group>
+      )}
+
+      {dados && !carregando && (
+        <>
+          <Grid gap="md">
+            <Grid.Col span={{ base: 12, md: 6 }}>
+              <Card withBorder h="100%">
+                <Text size="xs" c="dimmed" tt="uppercase" fw={600}>Supervisor</Text>
+                <Text size="sm" fw={600}>{dados.supervisor.nome}</Text>
+              </Card>
+            </Grid.Col>
+            <Grid.Col span={{ base: 12, md: 2 }}>
+              <Card withBorder h="100%">
+                <Text size="xs" c="dimmed" tt="uppercase" fw={600}>Agendamentos</Text>
+                <Text size="lg" fw={700} c="cenps.8">{dados.total_agendamentos}</Text>
+              </Card>
+            </Grid.Col>
+            <Grid.Col span={{ base: 12, md: 2 }}>
+              <Card withBorder h="100%">
+                <Text size="xs" c="dimmed" tt="uppercase" fw={600}>Responsáveis</Text>
+                <Text size="lg" fw={700} c="cenps.8">{dados.total_responsaveis}</Text>
+              </Card>
+            </Grid.Col>
+            <Grid.Col span={{ base: 12, md: 2 }}>
+              <Card withBorder h="100%">
+                <Text size="xs" c="dimmed" tt="uppercase" fw={600}>Pacientes</Text>
+                <Text size="lg" fw={700} c="cenps.8">{dados.total_pacientes}</Text>
+              </Card>
+            </Grid.Col>
+          </Grid>
+
+          {!consolidar && filtro === 'todos' && (analise.total > 0 || analise.totalPendentes > 0) && (
+            <SimpleGrid cols={(analise.total > 0 && analise.totalPendentes > 0) ? 2 : 1} spacing="md">
+              {analise.totalPendentes > 0 && (
+                <Alert
+                  color="yellow"
+                  icon={<span style={{ fontSize: 20 }}>{iconeAlerta('yellow')}</span>}
+                >
+                  <Text fw={600} c="black">
+                    Atenção — Existem sessões com registro de frequência pendente.
+                  </Text>
+                  <Text size="sm" c="black" mt="xs">
+                    {verboExistir(analise.totalPendentes)} <b>{analise.totalPendentes}</b> {pluralOcorrencia(analise.totalPendentes)} em {analise.agendamentosPendentes} atendimento(s).
+                  </Text>
+                </Alert>
+              )}
+              {analise.total > 0 && (
+                <Alert
+                  color="red"
+                  icon={<span style={{ fontSize: 20 }}>{iconeAlerta('red')}</span>}
+                >
+                  <Text fw={600} c="black">
+                    Atenção — Existem problemas na frequência dos atendimentos destacados!
+                  </Text>
+                  <Text size="sm" c="black" mt="xs">
+                    {verboExistir(analise.total)} <b>{analise.total}</b> {pluralOcorrencia(analise.total)} em {analise.agendamentosAfetados} atendimento(s).
+                  </Text>
+                </Alert>
+              )}
+            </SimpleGrid>
+          )}
+
+          <FiltrosRelatorio
+            consolidar={consolidar}
+            onConsolidarChange={setConsolidar}
+            filtro={filtro}
+            onFiltroChange={setFiltro}
+          />
+
+          {analiseFiltrada.totalLinhas === 0 ? (
+            <Paper withBorder p="xl">
+              <Text c="dimmed" ta="center">
+                {filtro === 'realizados'
+                  ? 'Nenhum atendimento realizado encontrado neste período.'
+                  : filtro === 'pendentes'
+                    ? 'Nenhum atendimento pendente encontrado neste período.'
+                    : filtro === 'inconsistentes'
+                      ? 'Nenhum atendimento inconsistente encontrado neste período.'
+                      : 'Nenhum atendimento encontrado neste período.'}
+              </Text>
+            </Paper>
+          ) : (
+            analiseFiltrada.porResponsavel.map(({ resp, linhas }, respIdx) => {
+              const sufixo = resp.responsavel_ativo === false ? ' (inativo)' : '';
+
+              return (
+                <Paper key={respIdx} p="md">
+                  <Title order={4} mb="sm">
+                    Responsável: {resp.responsavel_nome}{sufixo}
+                  </Title>
+                  <Table className="tabela-padrao" striped highlightOnHover withTableBorder withColumnBorders fz="sm" style={{ tableLayout: 'fixed' }}>
+                    <Table.Thead>
+                      <Table.Tr>
+                        <Table.Th w="7%">Data</Table.Th>
+                        <Table.Th w="4%">Hora</Table.Th>
+                        <Table.Th w="8%">Tipo de Sessão</Table.Th>
+                        {!consolidar && (
+                          <Table.Th w="10%">Freq. Resp.</Table.Th>
+                        )}
+                        {consolidar && (
+                          <Table.Th w="10%">Atendimento Realizado?</Table.Th>
+                        )}
+                        <Table.Th w="6%">Prontuário</Table.Th>
+                        <Table.Th w="calc((100% - 45%))">Nome do Paciente</Table.Th>
+                        <Table.Th w="10%">Freq. Pac.</Table.Th>
+                      </Table.Tr>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {agruparPorAgendamento(linhas).map(({ agendamentoId, items }) => {
+                        const totalPac = items.length;
+                        const cat = items[0].categoria;
+                        const corFundo =
+                          consolidar
+                            ? undefined
+                            : cat === 'INCONS'
+                              ? COR_LINHA_INCONSISTENTE
+                              : cat === 'NOFREQ'
+                                ? COR_LINHA_PENDENTE
+                                : undefined;
+
+                        return items.map((l, i) => (
+                          <Table.Tr
+                            key={`${agendamentoId}-${i}`}
+                            style={{ borderLeft: corFundo ? `6px solid ${corFundo}` : undefined }}
+                          >
+                            {i === 0 && (
+                              <Table.Td rowSpan={totalPac}>{formatarData(l.data)}</Table.Td>
+                            )}
+                            {i === 0 && (
+                              <Table.Td rowSpan={totalPac} ta="center">
+                                {l.hora ? String(l.hora).slice(0, 5) : '—'}
+                              </Table.Td>
+                            )}
+                            {i === 0 && (
+                              <Table.Td rowSpan={totalPac} ta="center">{ouTraco(l.tipoSessao)}</Table.Td>
+                            )}
+                            {i === 0 && !consolidar && (
+                              <Table.Td rowSpan={totalPac} ta="center">
+                                {l.statusAgendamento !== 'A' ? ouTraco(l.freqResp) : null}
+                              </Table.Td>
+                            )}
+                            {i === 0 && consolidar && (
+                              <Table.Td rowSpan={totalPac} ta="center">
+                                {cat === 'OK' && (
+                                  <Badge color="green" variant="light" size="lg">Sim</Badge>
+                                )}
+                                {cat === 'NOFREQ' && (
+                                  <Badge color="yellow" variant="light" size="lg">Sem Freq.</Badge>
+                                )}
+                                {cat === 'INCONS' && (
+                                  <Badge color="red" variant="light" size="lg">Inconsistente</Badge>
+                                )}
+                                {(cat === 'DESM' || cat === 'NC' || cat === 'NJ' || cat === 'FALTA') && (
+                                  <Badge color="red" variant="light" size="lg">Não</Badge>
+                                )}
+                                {!cat && (
+                                  <Badge color="gray" variant="light" size="lg">—</Badge>
+                                )}
+                              </Table.Td>
+                            )}
+
+                            <Table.Td ta="center">{ouTraco(l.prontuario)}</Table.Td>
+                            <Table.Td>{l.nomePaciente}</Table.Td>
+                            <Table.Td ta="center">{l.statusAgendamento !== 'A' ? ouTraco(l.freqPac) : null}</Table.Td>
+
+                          </Table.Tr>
+                        ));
+                      })}
+                    </Table.Tbody>
+                  </Table>
+                </Paper>
+              );
+            })
+          )}
+
+          <DevInfo endpoints={['/relatorio/atendimentos-por-supervisor']}>
+            <JsonViewer dados={dados} titulo="JSON bruto da resposta" alturaMaxima={300} />
+          </DevInfo>
+        </>
+      )}
+    </Stack>
+  );
+}
+
+------------------------------------------------------------
+ ARQUIVO: frontend/pages/Relatorios/DetalhamentoAtendimentos.tsx
+ CAMINHO: /home/maltos/projetos/cenps/frontend/src/pages/Relatorios/DetalhamentoAtendimentos.tsx
+------------------------------------------------------------
+import { useState, useMemo } from 'react';
+import {
+  Paper, Group, Button, Stack, Alert, Loader, Text,
+  NumberInput, Card, SimpleGrid, SegmentedControl,
+  Badge, Table, Grid,
+} from '@mantine/core';
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
+import { formatarNumeroBR, valorOuVazio, valorOuVazioHC, CartaoNumero, Secao } from '../../utils/relatorios';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import type { DataTableSortStatus } from 'mantine-datatable';
+import {
+  COR_LINHA_INCONSISTENTE,
+  COR_LINHA_PENDENTE,
+  ehCompareceu,
+} from '../../utils/inconsistencias';
+import { categoriaLabel } from '../../utils/categoria';
+import { iconeAlerta, verboExistir, pluralAtendimento } from '../../utils/alertas';
+
+// ---------- Formatação ----------
+
+function calcEfetividade(realizados: number, agendados: number): string {
+  if (agendados === 0) return '—';
+  return ((realizados / agendados) * 100).toFixed(1).replace('.', ',') + '%';
+}
+
+// ---------- Tipos ----------
+
+type Paciente = {
+  paciente_id: number | null;
+  prontuario: number | null;
+  prontuario_hc: string | null;
+  nome: string | null;
+  sexo: string | null;
+  data_nascimento: string | null;
+  frequencia: string | null;
+  status_atendimento: string | null;
+  data_primeiro_atendimento: string | null;
+  is_primeiro_atendimento: boolean;
+  tabela_fonte: string;
+};
+
+type Responsavel = { nome: string; funcao: string | null; frequencia: string | null };
+type Supervisor = { nome: string; funcao: string | null };
+
+type Atendimento = {
+  id: number;
+  data: string;
+  hora: string;
+  sala: string;
+  tipo_atendimento: string;
+  status_agendamento: string | null;
+  categoria: string;
+  desmarcado: boolean;
+  responsaveis: Responsavel[];
+  supervisores: Supervisor[];
+  pacientes: Paciente[];
+};
+
+type Resposta = {
+  tipo_relatorio: 'mes_ano' | 'intervalo_datas';
+  data_inicio: string;
+  data_fim: string;
+  resumo: {
+    total_atendimentos: number;
+    atendimentos_realizados: number;
+    faltas_desmarcacoes: number;
+    sem_frequencia: number;
+    inconsistentes: number;
+    categorias_brutas: Record<string, number>;
+    desmarcados: number;
+    atendimentos_por_tipo: Record<string, number>;
+    responsaveis_por_funcao: Record<string, number>;
+    supervisores_por_funcao: Record<string, number>;
+    total_primeiros_atendimentos: number;
+    status_por_tipo: Record<string, number>;
+    total_pacientes_unicos: number;
+  };
+  dados: Atendimento[];
+};
+
+// ---------- Tipos das tabelas auxiliares ----------
+
+type SupervisorItem = {
+  nome: string;
+  funcao: string | null;
+  agendados: Set<number>;
+  realizados: Set<number>;
+};
+
+type ParResponsavelSupervisor = {
+  responsavel_nome: string;
+  responsavel_funcao: string | null;
+  supervisor_nome: string;
+  supervisor_funcao: string | null;
+  agendados: Set<number>;
+  realizados: Set<number>;
+};
+
+// ---------- Auxiliares de UI ----------
+
+function CartoesAgrupamento({ dados }: { dados: Record<string, number> }) {
+  const entradas = Object.entries(dados).sort(([a], [b]) => a.localeCompare(b));
+  if (entradas.length === 0) {
+    return <Text size="sm" c="dimmed">—</Text>;
+  }
+  return (
+    <SimpleGrid cols={{ base: 2, sm: 3, md: 5 }}>
+      {entradas.map(([k, v]) => (
+        <Card key={k} withBorder>
+          <Text size="xs" c="dimmed" fw={600} lineClamp={2} h={32} lh={1.15}>{k}</Text>
+          <Text size="lg" fw={700} c="cenps.8" mt={4}>{formatarNumeroBR(v)}</Text>
+        </Card>
+      ))}
+    </SimpleGrid>
+  );
+}
+
+// ---------- Tela ----------
+
+export function RelatorioDetalhamentoAtendimentos() {
+  const [modo, setModo] = useState<'mes_ano' | 'intervalo_datas'>('mes_ano');
+
+  const [sortSupervisores, setSortSupervisores] = useState<DataTableSortStatus<any>>({ columnAccessor: 'nome', direction: 'asc' });
+  const [sortResponsaveis, setSortResponsaveis] = useState<DataTableSortStatus<any>>({ columnAccessor: 'responsavel_nome', direction: 'asc' });  const hoje = new Date();
+  const [ano, setAno] = useState<number | ''>(hoje.getFullYear());
+  const [mes, setMes] = useState<number | ''>(hoje.getMonth() + 1);
+  const [dataInicio, setDataInicio] = useState<string>('');
+  const [dataFim, setDataFim] = useState<string>('');
+
+  const [consulta, setConsulta] = useState<Record<string, unknown> | null>(null);
+  const [mostrarMais, setMostrarMais] = useState(false);
+
+  const { dados, carregando, erro, refetch } = useApiQuery<Resposta>(
+    consulta ? '/relatorio/detalhamento-atendimentos' : null,
+    consulta ?? undefined
+  );
+
+  function buscar() {
+    const p: Record<string, unknown> = {};
+    if (modo === 'mes_ano') {
+      if (ano !== '') p.ano = ano;
+      if (mes !== '') p.mes = mes;
+    } else {
+      if (dataInicio) p.data_inicio = dataInicio;
+      if (dataFim) p.data_fim = dataFim;
+    }
+    setConsulta(p);
+    refetch();
+  }
+
+  function limpar() {
+    setConsulta(null);
+  }
+
+  // ---------- Atendimento Realizado (v2) ----------
+  // O backend já envia `categoria` em cada atendimento.
+  // "Realizado" = categoria 'OK'. Nada é recalculado aqui.
+  const atendimentosRealizados = useMemo(() => {
+    const mapa = new 

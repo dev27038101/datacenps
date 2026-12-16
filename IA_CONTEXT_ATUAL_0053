@@ -1,0 +1,511 @@
+          </SimpleGrid>
+
+            <Paper withBorder p="sm" mt="sm" bg="gray.0">
+              <Text size="xs" fw={700} tt="uppercase" c="cenps.8" mb={6}>
+                Como ler os números deste bloco
+              </Text>
+              <Stack gap={4}>
+                <Text size="xs">Percentuais sobre os <Text span fw={600}>pacientes atendidos no período</Text>. Cada paciente conta uma vez só, mesmo tendo vindo várias sessões.</Text>
+              </Stack>
+            </Paper>
+          </Secao>
+
+          {/* ---- 7. Faixa Etária ---- */}
+          <Secao titulo="Distribuição por Faixa Etária">
+            <SimpleGrid cols={{ base: 2, sm: 4 }}>
+              <CartaoNumero
+                rotulo="Infantil"
+                valor={dados.faixa_infantil}
+                sufixo={`(${formatarNumeroBR(dados.pct_faixa_infantil)}%)`}
+              />
+              <CartaoNumero
+                rotulo="Adolescente"
+                valor={dados.faixa_adolescente}
+                sufixo={`(${formatarNumeroBR(dados.pct_faixa_adolescente)}%)`}
+              />
+              <CartaoNumero
+                rotulo="Adulto"
+                valor={dados.faixa_adulto}
+                sufixo={`(${formatarNumeroBR(dados.pct_faixa_adulto)}%)`}
+              />
+              <CartaoNumero
+                rotulo="Idoso"
+                valor={dados.faixa_idoso}
+                sufixo={`(${formatarNumeroBR(dados.pct_faixa_idoso)}%)`}
+              />
+            </SimpleGrid>
+
+            <Paper withBorder p="sm" mt="sm" bg="gray.0">
+              <Text size="xs" fw={700} tt="uppercase" c="cenps.8" mb={6}>
+                Como ler os números deste bloco
+              </Text>
+              <Stack gap={4}>
+                <Text size="xs"><Text span fw={600}>Infantil:</Text> até 11 anos · <Text span fw={600}>Adolescente:</Text> 12 a 17 · <Text span fw={600}>Adulto:</Text> 18 a 59 · <Text span fw={600}>Idoso:</Text> 60 ou mais.</Text>
+                <Text size="xs">A idade é a do <Text span fw={600}>último dia do período</Text>, para que o mesmo paciente não apareça em duas faixas.</Text>
+              </Stack>
+            </Paper>
+          </Secao>
+
+          {/* ---- 8. Profissionais ---- */}
+          <Secao titulo="Profissionais que Atuaram">
+            <SimpleGrid cols={{ base: 2, sm: 4 }}>
+              <CartaoNumero
+                rotulo="Psicólogos"
+                valor={dados.psicologos_atenderam}
+              />
+              <CartaoNumero
+                rotulo="Estagiários"
+                valor={dados.estagiarios_atenderam}
+              />
+              <CartaoNumero
+                rotulo="Docentes"
+                valor={dados.docentes_atenderam}
+              />
+              <CartaoNumero
+                rotulo="Supervisores"
+                valor={dados.supervisores_atuaram}
+              />
+            </SimpleGrid>
+
+            <Paper withBorder p="sm" mt="sm" bg="gray.0">
+              <Text size="xs" fw={700} tt="uppercase" c="cenps.8" mb={6}>
+                Como ler os números deste bloco
+              </Text>
+              <Stack gap={4}>
+                <Text size="xs"><Text span fw={600}>Docentes, Psicólogos e Estagiários</Text> — profissionais que realizaram pelo menos um atendimento com frequência registrada no período.</Text>
+                <Text size="xs"><Text span fw={600}>Supervisores</Text> — qualquer supervisor relacionado a atendimentos que foram realizados no período.</Text>
+              </Stack>
+            </Paper>
+          </Secao>
+
+          {/* ---- 9. Por Supervisor ---- */}
+          <Secao titulo="Números por Supervisor(a)">
+            {!dados.por_supervisor || dados.por_supervisor.length === 0 ? (
+              <Text c="dimmed" ta="center">Nenhum supervisor atuou no período.</Text>
+            ) : (
+              <Paper style={{ overflowX: 'auto' }} p={0}>
+                <Table
+                  className="tabela-padrao"
+                  striped
+                  highlightOnHover
+                  withTableBorder
+                  withColumnBorders
+                  fz="sm"
+                >
+                  <Table.Thead>
+                    <Table.Tr>
+                      <Table.Th miw={180} rowSpan={2} style={{ verticalAlign: 'bottom' }}>Supervisor(a)</Table.Th>
+                      <Table.Th miw={130} rowSpan={2} style={{ verticalAlign: 'bottom' }}>Função</Table.Th>
+                      <Table.Th w={110} ta="center" rowSpan={2} style={{ verticalAlign: 'bottom' }}>Pac. Atendidos</Table.Th>
+                      <Table.Th colSpan={2} ta="center">Sexo</Table.Th>
+                      <Table.Th colSpan={4} ta="center">Faixa Etária</Table.Th>
+                      <Table.Th colSpan={4} ta="center">Acolhimentos</Table.Th>
+                    </Table.Tr>
+                    <Table.Tr>
+                      <Table.Th w={80} ta="center">% Fem</Table.Th>
+                      <Table.Th w={80} ta="center">% Masc</Table.Th>
+                      <Table.Th w={80} ta="center">% Infantil</Table.Th>
+                      <Table.Th w={90} ta="center">% Adolesc.</Table.Th>
+                      <Table.Th w={80} ta="center">% Adulto</Table.Th>
+                      <Table.Th w={80} ta="center">% Idoso</Table.Th>
+                      <Table.Th w={110} ta="center">Acolh. Agend.</Table.Th>
+                      <Table.Th w={110} ta="center">Acolh. Realiz.</Table.Th>
+                      <Table.Th w={110} ta="center">Efetividade</Table.Th>
+                      <Table.Th w={110} ta="center">% Acolhidos</Table.Th>
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {dados.por_supervisor.map((s) => (
+                      <Table.Tr key={s.supervisor_id}>
+                        <Table.Td>{s.supervisor_nome}</Table.Td>
+                        <Table.Td>{s.supervisor_funcao ?? '—'}</Table.Td>
+                        <Table.Td ta="center">{formatarNumeroBR(s.pacientes_atendidos)}</Table.Td>
+                        <Table.Td ta="center">{formatarPctBR(s.pct_sexo_feminino)}</Table.Td>
+                        <Table.Td ta="center">{formatarPctBR(s.pct_sexo_masculino)}</Table.Td>
+                        <Table.Td ta="center">{formatarPctBR(s.pct_faixa_infantil)}</Table.Td>
+                        <Table.Td ta="center">{formatarPctBR(s.pct_faixa_adolescente)}</Table.Td>
+                        <Table.Td ta="center">{formatarPctBR(s.pct_faixa_adulto)}</Table.Td>
+                        <Table.Td ta="center">{formatarPctBR(s.pct_faixa_idoso)}</Table.Td>
+                        <Table.Td ta="center">{formatarNumeroBR(s.acolhimentos_agendados)}</Table.Td>
+                        <Table.Td ta="center">{formatarNumeroBR(s.acolhimentos_realizados)}</Table.Td>
+                        <Table.Td ta="center">{formatarPctBR(s.pct_efetividade_acolhimentos)}</Table.Td>
+                        <Table.Td ta="center">{formatarPctBR(s.pct_acolhidos)}</Table.Td>
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              </Paper>
+            )}
+
+            <Paper withBorder p="sm" mt="sm" bg="gray.0">
+              <Text size="xs" fw={700} tt="uppercase" c="cenps.8" mb={6}>
+                Como ler os números desta tabela
+              </Text>
+              <Stack gap={4}>
+                <Text size="xs">
+                  <Text span fw={600}>Pac. Atendidos</Text>
+                  {' — pacientes distintos com pelo menos um comparecimento sob esse supervisor no período (o mesmo paciente conta 1 vez).'}
+                </Text>
+                <Text size="xs">
+                  <Text span fw={600}>Sexo e Faixa Etária</Text>
+                  {' — percentuais calculados sobre os Pacientes Atendidos acima (base = pacientes distintos).'}
+                </Text>
+                <Text size="xs">
+                  <Text span fw={600}>Acolh. Agend.</Text>
+                  {' — primeiros atendimentos agendados para esse supervisor no período, independentemente do resultado.'}
+                </Text>
+                <Text size="xs">
+                  <Text span fw={600}>Acolh. Realiz.</Text>
+                  {' — primeiros atendimentos em que o paciente compareceu e criou-se prontuário em seu nome.'}
+                </Text>
+                <Text size="xs">
+                  <Text span fw={600}>Efetividade</Text>
+                  {' — Acolhimentos Realizados ÷ Acolhimentos Agendados × 100. Mostra a conversão dos acolhimentos agendados em acolhimentos realizados.'}
+                </Text>
+                <Text size="xs">
+                  <Text span fw={600}>% Acolhidos</Text>
+                  {' — Acolhimentos Realizados ÷ Pacientes Atendidos × 100. Mostra quantos dos pacientes atendidos pelo supervisor entraram no serviço via acolhimento neste período.'}
+                </Text>
+              </Stack>
+            </Paper>
+          </Secao>
+
+          {/* ---- Tabela consolidada para cópia em planilha ---- */}
+          <Paper p="sm">
+            <Group mb="sm">
+              <Text fw={700} size="sm" tt="uppercase" c="cenps.8">
+                Tabela Consolidada
+              </Text>
+            </Group>
+            <TabelaPadrao
+              records={linhasTabela}
+              columns={[
+                {
+                  accessor: 'grupo',
+                  title: 'Grupo',
+                  width: '20%',
+                  ...ALINHAR.texto,
+                  render: (l) => l.grupo,
+                },
+                {
+                  accessor: 'metrica',
+                  title: 'Métrica',
+                  width: '60%',
+                  ...ALINHAR.texto,
+                  render: (l) => l.metrica,
+                },
+                {
+                  accessor: 'valor',
+                  title: 'Valor',
+                  width: '20%',
+                  textAlign: 'right',
+                  render: (l) => <Text size="sm">{formatarNumeroBR(l.valor)}</Text>,
+                },
+              ]}
+              noRecordsText="Sem dados no período."
+              minHeight={80}
+            />
+          </Paper>
+
+          <DevInfo endpoints={['/relatorio/estatisticas-mensais']}>
+            <JsonViewer dados={dados} titulo="JSON bruto da resposta" alturaMaxima={400} />
+          </DevInfo>
+        </>
+      )}
+    </Stack>
+  );
+}
+
+------------------------------------------------------------
+ ARQUIVO: frontend/pages/Relatorios/PrimeirosAtendimentos.tsx
+ CAMINHO: /home/maltos/projetos/cenps/frontend/src/pages/Relatorios/PrimeirosAtendimentos.tsx
+------------------------------------------------------------
+import { useState, useMemo } from 'react';
+import type { DataTableSortStatus } from 'mantine-datatable';
+import {
+  Paper, Group, Button, Stack, Alert, Loader, Text,
+  NumberInput, SimpleGrid, SegmentedControl,
+  Badge, Table, Checkbox, Grid,
+} from '@mantine/core';
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import { formatarData, formatarIntervaloComDias } from '../../utils/formatters';
+import { formatarNumeroBR, formatarPctBR, valorOuVazio, CartaoNumero, Secao } from '../../utils/relatorios';
+import { iconeAlerta } from '../../utils/alertas';
+
+// ---------- Formatação ----------
+
+// ---------- Tipos ----------
+
+type StatusPorFaixaRow = {
+  faixa: string;
+  AND: number;
+  ALT: number;
+  CAN: number;
+  ENF: number;
+  ENO: number;
+  total: number;
+};
+
+type DetalheSexoIdade = {
+  faixa: string;
+  Feminino: number;
+  Masculino: number;
+  total: number;
+};
+
+type SupervisorInfo = {
+  supervisor_id: number;
+  supervisor_nome: string | null;
+  supervisor_funcao: string | null;
+  acolhimentos_agendados: number;
+  acolhimentos_realizados: number;
+  taxa_conversao: number | null;
+  pacientes_acolhidos: number;
+  pct_feminino: number | null;
+  pct_masculino: number | null;
+  pct_infantil: number | null;
+  pct_adolescente: number | null;
+  pct_adulto: number | null;
+  pct_idoso: number | null;
+  pacientes_atendidos: number;
+  pct_acolhidos: number | null;
+};
+
+type AcolhidoResponsavel = {
+  responsavel_id: number;
+  responsavel_nome: string | null;
+  responsavel_funcao: string | null;
+  pacientes_atendidos: number;
+  pacientes_acolhidos: number;
+  pct_acolhidos: number | null;
+};
+
+type AcolhidoSupervisor = {
+  supervisor_id: number;
+  supervisor_nome: string | null;
+  pacientes_atendidos: number;
+  pacientes_acolhidos: number;
+  pct_acolhidos: number | null;
+};
+
+type PorDiaSemana = { dia: string; agendados: number; realizados: number };
+type PorHorario = { periodo: string; agendados: number; realizados: number };
+
+type PrimeiroAtendimento = {
+  data: string;
+  nome_paciente: string | null;
+  prontuario_hc: string | null;
+  frequencia_paciente: string | null;
+  virou_paciente: boolean | null;
+  sexo: string | null;
+  idade: number | null;
+  faixa_etaria: string | null;
+  status_atendimento: string | null;
+  responsaveis: { nome: string; frequencia: string | null }[];
+  supervisores: string[];
+  sem_agendamento?: boolean;
+};
+
+type Resposta = {
+  tipo_relatorio: 'mes_ano' | 'intervalo_datas';
+  data_inicio: string;
+  data_fim: string;
+  resumo: {
+    total_agendados: number;
+    total_realizados: number;
+    taxa_conversao: number | null;
+    por_sexo: { Feminino: number; Masculino: number };
+    por_sexo_agendados: { Feminino: number; Masculino: number };
+    por_faixa_etaria: Record<string, number>;
+    por_status_atendimento: Record<string, number>;
+  };
+  detalhamento_sexo_idade: DetalheSexoIdade[];
+  status_por_faixa: {
+    siglas: string[];
+    dados: StatusPorFaixaRow[];
+  };
+  por_supervisor: SupervisorInfo[];
+  por_dia_semana: PorDiaSemana[];
+  por_horario: PorHorario[];
+  acolhidos_por_responsavel: AcolhidoResponsavel[];
+  acolhidos_por_supervisor: AcolhidoSupervisor[];
+  total: number;
+  primeiros_atendimentos: PrimeiroAtendimento[];
+};
+
+// ---------- Constantes ----------
+
+const SIGLAS = ['AND', 'ALT', 'CAN', 'ENF', 'ENO'];
+
+const SIGLA_DESCRICAO: Record<string, string> = {
+  AND: 'Em andamento',
+  ALT: 'Alta',
+  CAN: 'Cancelado',
+  ENF: 'Encam. Fila Espera',
+  ENO: 'Encam. Outro Local',
+};
+
+const FAIXA_COR_BG: Record<string, string> = {
+  Infantil: 'var(--mantine-color-pink-0)',
+  Adolescente: 'var(--mantine-color-teal-0)',
+  Adulto: 'var(--mantine-color-indigo-0)',
+  Idoso: 'var(--mantine-color-yellow-0)',
+};
+
+const SIGLA_COR: Record<string, string> = {
+  AND: 'green.8',
+  ALT: 'blue.8',
+  CAN: 'red.8',
+  ENF: 'yellow.8',
+  ENO: 'grape.8',
+};
+
+const FAIXAS = ['Infantil', 'Adolescente', 'Adulto', 'Idoso'];
+
+const STATUS_CARDS = [
+  'Em andamento',
+  'Encam. Outro Local',
+  'Alta',
+  'Cancelado',
+  'Não Acolhido',
+];
+
+// ---------- Auxiliares de UI ----------
+
+// ---------- Helper de ordenação ----------
+
+function ordenarPor<T>(dados: T[], sortStatus: DataTableSortStatus<T>): T[] {
+  const copia = [...dados];
+  const { columnAccessor, direction } = sortStatus;
+  copia.sort((a, b) => {
+    const av = (a as Record<string, unknown>)[columnAccessor as string];
+    const bv = (b as Record<string, unknown>)[columnAccessor as string];
+    if (av == null && bv == null) return 0;
+    if (av == null) return 1;
+    if (bv == null) return -1;
+    if (typeof av === 'string' && typeof bv === 'string') {
+      return direction === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+    }
+    const an = typeof av === 'number' ? av : Number(av);
+    const bn = typeof bv === 'number' ? bv : Number(bv);
+    return direction === 'asc' ? an - bn : bn - an;
+  });
+  return copia;
+}
+
+// ---------- Tela ----------
+
+export function RelatorioPrimeirosAtendimentos() {
+  const [modo, setModo] = useState<'mes_ano' | 'intervalo_datas'>('mes_ano');
+  const hoje = new Date();
+  const [ano, setAno] = useState<number | ''>(hoje.getFullYear());
+  const [mes, setMes] = useState<number | ''>(hoje.getMonth() + 1);
+  const [dataInicio, setDataInicio] = useState<string>('');
+  const [dataFim, setDataFim] = useState<string>('');
+
+  const [consulta, setConsulta] = useState<Record<string, unknown> | null>(null);
+  const [tabelaCompleta, setTabelaCompleta] = useState(false);
+  const [mostrarMais, setMostrarMais] = useState(false);
+
+  // Sort states
+  const [sortFaixaSexo, setSortFaixaSexo] = useState<DataTableSortStatus<DetalheSexoIdade>>({
+    columnAccessor: 'faixa', direction: 'asc',
+  });
+  const [sortConsolidada, setSortConsolidada] = useState<DataTableSortStatus<{ grupo: string; metrica: string; valor: number | string }>>({
+    columnAccessor: 'grupo', direction: 'asc',
+  });
+
+  const { dados, carregando, erro, refetch } = useApiQuery<Resposta>(
+    consulta ? '/relatorio/primeiros-atendimentos' : null,
+    consulta ?? undefined
+  );
+
+  function buscar() {
+    const p: Record<string, unknown> = {};
+    if (modo === 'mes_ano') {
+      if (ano !== '') p.ano = ano;
+      if (mes !== '') p.mes = mes;
+    } else {
+      if (dataInicio) p.data_inicio = dataInicio;
+      if (dataFim) p.data_fim = dataFim;
+    }
+    p.incluir_sem_agenda = true;
+    setConsulta(p);
+    refetch();
+  }
+
+  function limpar() {
+    setConsulta(null);
+  }
+
+  // ---------- Bases para percentuais ----------
+  const baseSexo = useMemo(() => {
+    if (!dados) return 0;
+    return dados.resumo.por_sexo.Feminino + dados.resumo.por_sexo.Masculino;
+  }, [dados]);
+
+  const baseFaixa = useMemo(() => {
+    if (!dados) return 0;
+    return Object.values(dados.resumo.por_faixa_etaria).reduce((a, b) => a + b, 0);
+  }, [dados]);
+
+  // ---------- Linhas da Tabela Consolidada ----------
+  const linhasConsolidada = useMemo(() => {
+    if (!dados) return [];
+    const out: Array<{ grupo: string; metrica: string; valor: number | string }> = [];
+
+    // Período
+    out.push({ grupo: 'Período', metrica: 'Data inicial', valor: formatarData(dados.data_inicio) });
+    out.push({ grupo: 'Período', metrica: 'Data final', valor: formatarData(dados.data_fim) });
+
+    // Resumo
+    const r = dados.resumo;
+    out.push({ grupo: 'Resumo', metrica: 'Total Agendados', valor: r.total_agendados });
+    out.push({ grupo: 'Resumo', metrica: 'Total Realizados', valor: r.total_realizados });
+    out.push({ grupo: 'Resumo', metrica: 'Taxa de Conversão', valor: formatarPctBR(r.taxa_conversao) });
+
+    const fPct = baseSexo > 0 ? (r.por_sexo.Feminino / baseSexo) * 100 : null;
+    const mPct = baseSexo > 0 ? (r.por_sexo.Masculino / baseSexo) * 100 : null;
+    out.push({ grupo: 'Resumo', metrica: 'Feminino', valor: `${r.por_sexo.Feminino} (${formatarPctBR(fPct)})` });
+    out.push({ grupo: 'Resumo', metrica: 'Masculino', valor: `${r.por_sexo.Masculino} (${formatarPctBR(mPct)})` });
+
+    for (const faixa of FAIXAS) {
+      const n = r.por_faixa_etaria[faixa] ?? 0;
+      const pct = baseFaixa > 0 ? (n / baseFaixa) * 100 : null;
+      out.push({ grupo: 'Resumo', metrica: faixa, valor: `${n} (${formatarPctBR(pct)})` });
+    }
+
+    for (const status of STATUS_CARDS) {
+      out.push({ grupo: 'Resumo', metrica: `Status: ${status}`, valor: r.por_status_atendimento[status] ?? 0 });
+    }
+
+    // Detalhamento Faixa × Sexo
+    for (const d of dados.detalhamento_sexo_idade) {
+      out.push({ grupo: 'Faixa × Sexo', metrica: `${d.faixa} — Feminino`, valor: d.Feminino });
+      out.push({ grupo: 'Faixa × Sexo', metrica: `${d.faixa} — Masculino`, valor: d.Masculino });
+      out.push({ grupo: 'Faixa × Sexo', metrica: `${d.faixa} — Total`, valor: d.total });
+    }
+
+    // Detalhamento Status × Faixa (usando descrição do status, não sigla)
+    for (const row of dados.status_por_faixa.dados) {
+      for (const s of SIGLAS) {
+        const descricao = SIGLA_DESCRICAO[s] ?? s;
+        out.push({
+          grupo: 'Status × Faixa',
+          metrica: `${row.faixa} — ${descricao}`,
+          valor: (row as any)[s] ?? 0,
+        });
+      }
+      out.push({ grupo: 'Status × Faixa', metrica: `${row.faixa} — Total`, valor: row.total });
+    }
+
+    // Acolhimentos por Supervisor
+    for (const s of dados.por_supervisor) {
+      out.push({ grupo: 'Supervisor', metrica: `${s.supervisor_nome} — Agendados`, valor: s.acolhimentos_agendados });
+      out.push({ grup

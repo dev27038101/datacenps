@@ -1,0 +1,514 @@
+categoria === 'INCONS';
+            return true;
+          });
+      if (ls.length > 0) {
+        out.push({ sup, linhas: ls });
+        totalLinhas += ls.length;
+      }
+    }
+    return { porSupervisor: out, totalLinhas };
+  }, [analise, filtro]);
+
+  const opcoesResponsavel = responsaveis.map((r) => ({
+    value: String(r.id),
+    label: r.ativo === false ? `${r.nome} (inativo)` : r.nome,
+  }));
+
+  return (
+    <Stack gap="md">
+      {dados && filtrosAplicados ? (
+        <Breadcrumb
+          items={[
+            { label: 'Atendimentos por Responsável', onClick: limpar },
+            { label: dados.responsavel.nome },
+            {
+              label: formatarIntervalo(
+                filtrosAplicados.inicio,
+                filtrosAplicados.fim,
+              ),
+            },
+          ]}
+        />
+      ) : (
+        <Breadcrumb items={[{ label: 'Atendimentos por Responsável' }]} />
+      )}
+      <Grid gap="md">
+        <Grid.Col span={{ base: 12, md: 6 }}>
+          <Paper withBorder p="md" h="100%">
+            <form onSubmit={(e) => { e.preventDefault(); buscar(); }}>
+              <Stack gap="sm">
+                <Group align="flex-end" wrap="nowrap" gap="md">
+                  <Select
+                    label="Responsável"
+                    placeholder="Selecione..."
+                    data={opcoesResponsavel}
+                    value={responsavelId}
+                    onChange={setResponsavelId}
+                    searchable
+                    clearable
+                    style={{ flex: 1 }}
+                  />
+                  <DateInputBR
+                    label="Data inicial"
+                    value={dataInicio}
+                    onChange={setDataInicio}
+                    w={150}
+                  />
+                  <DateInputBR
+                    label="Data final"
+                    value={dataFim}
+                    onChange={setDataFim}
+                    w={150}
+                  />
+                </Group>
+                <Group>
+                  <Button type="submit" loading={carregando}>Consultar</Button>
+                  <Button type="button" variant="default" onClick={mesAtual}>Mês atual</Button>
+                  <Button type="button" variant="default" onClick={limpar}>Limpar</Button>
+                  <Checkbox
+                    label="Pesquisar também em inativos"
+                    checked={incluirInativos}
+                    onChange={(e) => setIncluirInativos(e.currentTarget.checked)}
+                    ml="auto"
+                    style={{ alignSelf: 'center' }}
+                  />
+                </Group>
+              </Stack>
+            </form>
+          </Paper>
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, md: 6 }}>
+          <Alert
+            color="yellow"
+            variant="outline"
+            icon={<span style={{ fontSize: 20 }}>{iconeAlerta('yellow')}</span>}
+            h="100%"
+            styles={{
+              message: { color: 'black' },
+              body: { color: 'black' },
+            }}
+          >
+            <Stack gap={6}>
+              <Text size="sm" c="black" fw={600}>
+                Atenção — abrangência dos dados
+              </Text>
+              <Text size="sm" c="black">
+                Nesta tela, todas as informações são baseadas nos dados que se encontram na
+                <strong> agenda do sistema</strong>. Ou seja, não consideram atendimentos
+                realizados fora do espaço físico do CENPS, como os realizados em modalidade
+                online, Acompanhamento Terapêutico (AT) e outros sem registro na agenda.
+              </Text>
+            </Stack>
+          </Alert>
+        </Grid.Col>
+      </Grid>
+
+      {erro && <Alert icon={<span style={{ fontSize: 20 }}>{iconeAlerta('red')}</span>} color="red" title="Erro na chamada">{erro}</Alert>}
+
+      {carregando && (
+        <Group><Loader size="sm" /><Text size="sm">Consultando o backend…</Text></Group>
+      )}
+
+      {dados && !carregando && (
+        <>
+          <Grid gap="md">
+            <Grid.Col span={{ base: 12, md: 6 }}>
+              <Card withBorder h="100%">
+                <Text size="xs" c="dimmed" tt="uppercase" fw={600}>Responsável</Text>
+                <Text size="sm" fw={600}>{dados.responsavel.nome}</Text>
+              </Card>
+            </Grid.Col>
+            <Grid.Col span={{ base: 12, md: 2 }}>
+              <Card withBorder h="100%">
+                <Text size="xs" c="dimmed" tt="uppercase" fw={600}>Agendamentos</Text>
+                <Text size="lg" fw={700} c="cenps.8">{dados.total_agendamentos}</Text>
+              </Card>
+            </Grid.Col>
+            <Grid.Col span={{ base: 12, md: 2 }}>
+              <Card withBorder h="100%">
+                <Text size="xs" c="dimmed" tt="uppercase" fw={600}>Supervisores</Text>
+                <Text size="lg" fw={700} c="cenps.8">{dados.total_supervisores}</Text>
+              </Card>
+            </Grid.Col>
+            <Grid.Col span={{ base: 12, md: 2 }}>
+              <Card withBorder h="100%">
+                <Text size="xs" c="dimmed" tt="uppercase" fw={600}>Pacientes</Text>
+                <Text size="lg" fw={700} c="cenps.8">{dados.total_pacientes}</Text>
+              </Card>
+            </Grid.Col>
+          </Grid>
+
+          {!consolidar && filtro === 'todos' && (analise.total > 0 || analise.totalPendentes > 0) && (
+            <SimpleGrid cols={(analise.total > 0 && analise.totalPendentes > 0) ? 2 : 1} spacing="md">
+              {analise.totalPendentes > 0 && (
+                <Alert
+                  color="yellow"
+                  icon={<span style={{ fontSize: 20 }}>{iconeAlerta('yellow')}</span>}
+                >
+                  <Text fw={600} c="black">
+                    Atenção — Existem sessões com registro de frequência pendente.
+                  </Text>
+                  <Text size="sm" c="black" mt="xs">
+                    {verboExistir(analise.totalPendentes)} <b>{analise.totalPendentes}</b> {pluralOcorrencia(analise.totalPendentes)} em {analise.agendamentosPendentes} atendimento(s).
+                  </Text>
+                </Alert>
+              )}
+              {analise.total > 0 && (
+                <Alert
+                  color="red"
+                  icon={<span style={{ fontSize: 20 }}>{iconeAlerta('red')}</span>}
+                >
+                  <Text fw={600} c="black">
+                    Atenção — Existem problemas na frequência dos atendimentos destacados!
+                  </Text>
+                  <Text size="sm" c="black" mt="xs">
+                    {verboExistir(analise.total)} <b>{analise.total}</b> {pluralOcorrencia(analise.total)} em {analise.agendamentosAfetados} atendimento(s).
+                  </Text>
+                </Alert>
+              )}
+            </SimpleGrid>
+          )}
+
+          {/* ---------- Opções de visualização ---------- */}
+          <FiltrosRelatorio
+            consolidar={consolidar}
+            onConsolidarChange={setConsolidar}
+            filtro={filtro}
+            onFiltroChange={setFiltro}
+          />
+
+          {analiseFiltrada.totalLinhas === 0 ? (
+            <Paper withBorder p="xl">
+              <Text c="dimmed" ta="center">
+                {filtro === 'realizados'
+                  ? 'Nenhum atendimento realizado encontrado neste período.'
+                  : filtro === 'pendentes'
+                    ? 'Nenhum atendimento pendente encontrado neste período.'
+                    : filtro === 'inconsistentes'
+                      ? 'Nenhum atendimento inconsistente encontrado neste período.'
+                      : 'Nenhum atendimento encontrado neste período.'}
+              </Text>
+            </Paper>
+          ) : (
+            analiseFiltrada.porSupervisor.map(({ sup, linhas }, supIdx) => (
+              <Paper key={supIdx} p="md">
+                <Title order={4} mb="sm">
+                  Supervisor(a): {sup.supervisor_nome}
+                </Title>
+                <Table className="tabela-padrao" striped highlightOnHover withTableBorder withColumnBorders fz="sm" style={{ tableLayout: 'fixed' }}>
+                  <Table.Thead>
+                    <Table.Tr>
+                      <Table.Th w="7%">Data</Table.Th>
+                      <Table.Th w="4%">Hora</Table.Th>
+                      <Table.Th w="8%">Tipo de Sessão</Table.Th>
+                      {!consolidar && (
+                        <Table.Th w="10%">Freq. Resp.</Table.Th>
+                      )}
+                      {consolidar && (
+                        <Table.Th w="10%">Atendimento Realizado?</Table.Th>
+                      )}
+                      <Table.Th w="6%">Prontuário</Table.Th>
+                      <Table.Th w="calc((100% - 45%))">Nome do Paciente</Table.Th>
+                      <Table.Th w="10%">Freq. Pac.</Table.Th>
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {agruparPorAgendamento(linhas).map(({ agendamentoId, items }) => {
+                      const totalPac = items.length;
+                      const cat = items[0].categoria;
+                      const corFundo =
+                        consolidar
+                          ? undefined
+                          : cat === 'INCONS'
+                            ? COR_LINHA_INCONSISTENTE
+                            : cat === 'NOFREQ'
+                              ? COR_LINHA_PENDENTE
+                              : undefined;
+
+                      return items.map((l, i) => (
+                        <Table.Tr
+                          key={`${agendamentoId}-${i}`}
+                          style={{ borderLeft: corFundo ? `6px solid ${corFundo}` : undefined }}
+                        >
+                          {i === 0 && (
+                            <Table.Td rowSpan={totalPac}>{formatarData(l.data)}</Table.Td>
+                          )}
+                          {i === 0 && (
+                            <Table.Td rowSpan={totalPac} ta="center">
+                              {l.hora ? String(l.hora).slice(0, 5) : '—'}
+                            </Table.Td>
+                          )}
+                          {i === 0 && (
+                            <Table.Td rowSpan={totalPac} ta="center">{ouTraco(l.tipoSessao)}</Table.Td>
+                          )}
+                          {i === 0 && !consolidar && (
+                            <Table.Td rowSpan={totalPac} ta="center">
+                              {l.statusAgendamento !== 'A' ? ouTraco(l.freqResp) : null}
+                            </Table.Td>
+                          )}
+                          {i === 0 && consolidar && (
+                            <Table.Td rowSpan={totalPac} ta="center">
+                              {cat === 'OK' && (
+                                <Badge color="green" variant="light" size="lg">Sim</Badge>
+                              )}
+                              {cat === 'NOFREQ' && (
+                                <Badge color="yellow" variant="light" size="lg">Sem Freq.</Badge>
+                              )}
+                              {cat === 'INCONS' && (
+                                <Badge color="red" variant="light" size="lg">Inconsistente</Badge>
+                              )}
+                              {(cat === 'DESM' || cat === 'NC' || cat === 'NJ' || cat === 'FALTA') && (
+                                <Badge color="red" variant="light" size="lg">Não</Badge>
+                              )}
+                              {!cat && (
+                                <Badge color="gray" variant="light" size="lg">—</Badge>
+                              )}
+                            </Table.Td>
+                          )}
+
+                          <Table.Td ta="center">{ouTraco(l.prontuario)}</Table.Td>
+                          <Table.Td>{l.nomePaciente}</Table.Td>
+                          <Table.Td ta="center">{l.statusAgendamento !== 'A' ? ouTraco(l.freqPac) : null}</Table.Td>
+
+                        </Table.Tr>
+                      ));
+                    })}
+                  </Table.Tbody>
+                </Table>
+              </Paper>
+            ))
+          )}
+
+          <DevInfo endpoints={['/relatorio/atendimentos-responsavel']}>
+            <JsonViewer dados={dados} titulo="JSON bruto da resposta" alturaMaxima={300} />
+          </DevInfo>
+        </>
+      )}
+    </Stack>
+  );
+}
+
+------------------------------------------------------------
+ ARQUIVO: frontend/pages/Relatorios/AtendimentosSupervisor.tsx
+ CAMINHO: /home/maltos/projetos/cenps/frontend/src/pages/Relatorios/AtendimentosSupervisor.tsx
+------------------------------------------------------------
+import { useState, useEffect, useMemo } from 'react';
+import { Paper, Title, Group, Button, Stack, Alert, Loader, Text, Table, Select, Card, Checkbox, Badge, Grid, SimpleGrid } from '@mantine/core';
+import { api } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { FiltrosRelatorio, type FiltroTipo } from '../../components/FiltrosRelatorio';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { formatarData, formatarIntervalo, ouTraco } from '../../utils/formatters';
+import {
+  COR_LINHA_INCONSISTENTE,
+  COR_LINHA_PENDENTE,
+  extrairLinhas,
+  type ItemComDatas,
+  type LinhaInconsistencia,
+} from '../../utils/inconsistencias';
+import { iconeAlerta, verboExistir, pluralOcorrencia } from '../../utils/alertas';
+
+type ResponsavelItem = ItemComDatas & {
+  responsavel_id: number | null;
+  responsavel_nome: string;
+  responsavel_ativo: boolean | null;
+};
+
+type Resposta = {
+  supervisor: { id: number; nome: string; ativo: boolean };
+  total_agendamentos: number;
+  total_responsaveis: number;
+  total_pacientes: number;
+  responsaveis: ResponsavelItem[];
+};
+
+type Colaborador = { id: number; nome: string; ativo?: boolean };
+type RespostaColaboradores = { total: number; dados: Colaborador[] };
+
+function hojeISO(): string {
+  const d = new Date();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}
+
+function primeiroDiaMesISO(): string {
+  const d = new Date();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  return `${d.getFullYear()}-${mm}-01`;
+}
+
+
+// ─────────────────────────────────────────────────────────────
+//  Helper: agrupa linhas por agendamentoId (preserva ordem)
+//  Usado para mesclar células de sessão (rowSpan).
+// ─────────────────────────────────────────────────────────────
+function agruparPorAgendamento(
+  linhas: LinhaInconsistencia[],
+): Array<{ agendamentoId: number; items: LinhaInconsistencia[] }> {
+  const map = new Map<number, LinhaInconsistencia[]>();
+  for (const l of linhas) {
+    if (!map.has(l.agendamentoId)) map.set(l.agendamentoId, []);
+    map.get(l.agendamentoId)!.push(l);
+  }
+  return Array.from(map.entries()).map(([id, items]) => ({ agendamentoId: id, items }));
+}
+
+export function RelatorioAtendimentosSupervisor() {
+  const [supervisores, setSupervisores] = useState<Colaborador[]>([]);
+  const [responsaveisLista, setResponsaveisLista] = useState<Colaborador[]>([]);
+
+  const [supervisorId, setSupervisorId] = useState<string | null>(null);
+  const [responsavelId, setResponsavelId] = useState<string | null>(null);
+  const [dataInicio, setDataInicio] = useState<string>(primeiroDiaMesISO());
+  const [dataFim, setDataFim] = useState<string>(hojeISO());
+
+  // Estado dos filtros efetivamente aplicados (atualizado apenas em buscar()).
+  // O breadcrumb lê daqui, não do draft do formulário.
+  const [filtrosAplicados, setFiltrosAplicados] = useState<{
+    inicio: string;
+    fim: string;
+    responsavelNome: string | null;
+  } | null>(null);
+
+  const [incluirInativosSupervisor, setIncluirInativosSupervisor] = useState<boolean>(false);
+  const [incluirInativosResponsavel, setIncluirInativosResponsavel] = useState<boolean>(false);
+
+  const [consolidar, setConsolidar] = useState<boolean>(false);
+  const [filtro, setFiltro] = useState<FiltroTipo>('todos');
+
+  const [carregando, setCarregando] = useState(false);
+  const [erroListas, setErroListas] = useState<string | null>(null);
+  const [erroRelatorio, setErroRelatorio] = useState<string | null>(null);
+  const [dados, setDados] = useState<Resposta | null>(null);
+
+  useEffect(() => {
+    const params: Record<string, unknown> = {};
+    if (!incluirInativosSupervisor) params.ativo = true;
+
+    api
+      .get<RespostaColaboradores>('/cadastros/colaboradores/supervisores', { params })
+      .then((res) => {
+        setSupervisores(res.data.dados);
+        if (supervisorId) {
+          const aindaExiste = res.data.dados.some((c) => String(c.id) === supervisorId);
+          if (!aindaExiste) setSupervisorId(null);
+        }
+      })
+      .catch((e) => {
+        setSupervisores([]);
+        setErroListas(e instanceof Error ? e.message : String(e));
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incluirInativosSupervisor]);
+
+  useEffect(() => {
+    if (!supervisorId) {
+      setResponsaveisLista([]);
+      setResponsavelId(null);
+      return;
+    }
+
+    const params: Record<string, unknown> = {
+      supervisor_id: Number(supervisorId),
+    };
+    if (!incluirInativosResponsavel) params.ativo = true;
+
+    api
+      .get<RespostaColaboradores>('/cadastros/colaboradores/responsaveis', { params })
+      .then((res) => {
+        setResponsaveisLista(res.data.dados);
+        if (responsavelId) {
+          const aindaExiste = res.data.dados.some((c) => String(c.id) === responsavelId);
+          if (!aindaExiste) setResponsavelId(null);
+        }
+      })
+      .catch((e) => {
+        setResponsaveisLista([]);
+        setErroListas(e instanceof Error ? e.message : String(e));
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [supervisorId, incluirInativosResponsavel]);
+
+  async function buscar(inicio?: string, fim?: string) {
+    if (!supervisorId) {
+      setErroRelatorio('Selecione um supervisor.');
+      return;
+    }
+    setErroRelatorio(null);
+    setCarregando(true);
+
+    const params: Record<string, unknown> = {
+      supervisor_id: Number(supervisorId),
+      data_inicio: inicio ?? dataInicio,
+      data_fim: fim ?? dataFim,
+    };
+    if (responsavelId) params.responsavel_id = Number(responsavelId);
+
+    const nomeResp = responsavelId
+      ? responsaveisLista.find((r) => String(r.id) === responsavelId)?.nome ?? null
+      : null;
+
+    try {
+      const { data } = await api.get<Resposta>(
+        '/relatorio/atendimentos-por-supervisor',
+        { params }
+      );
+      setDados(data);
+      setFiltrosAplicados({
+        inicio: inicio ?? dataInicio,
+        fim: fim ?? dataFim,
+        responsavelNome: nomeResp,
+      });
+    } catch (e) {
+      setErroRelatorio(e instanceof Error ? e.message : String(e));
+      setDados(null);
+      setFiltrosAplicados(null);
+    } finally {
+      setCarregando(false);
+    }
+  }
+
+  function mesAtual() {
+    const inicio = primeiroDiaMesISO();
+    const fim = hojeISO();
+    setDataInicio(inicio);
+    setDataFim(fim);
+    buscar(inicio, fim);
+  }
+
+  function limpar() {
+    setSupervisorId(null);
+    setResponsavelId(null);
+    setDataInicio(primeiroDiaMesISO());
+    setDataFim(hojeISO());
+    setConsolidar(false);
+    setFiltro('todos');
+    setDados(null);
+    setErroListas(null);
+    setErroRelatorio(null);
+    setFiltrosAplicados(null);
+  }
+
+  const analise = useMemo(() => {
+    const porResponsavel: Array<{ resp: ResponsavelItem; linhas: LinhaInconsistencia[] }> = [];
+    let total = 0;
+    let agendamentosAfetados = 0;
+    let totalPendentes = 0;
+    let agendamentosPendentes = 0;
+
+    if (dados) {
+      for (const resp of dados.responsaveis) {
+        const {
+          linhas,
+          agendamentosComProblema,
+          motivos,
+          agendamentosPendentes: agPend,
+          motivosPendentes,
+        } = extrairLinhas(resp);
+        if (linhas.length > 0) {
+          porResponsavel.push({ resp, linhas });
+        }
+        agendamentos

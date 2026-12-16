@@ -1,0 +1,230 @@
+em três telas, mas corresponde a regras distintas:
+    • AtendimentosPaciente: o paciente possui frequência COMP e existe algum responsável com frequência COMP;
+    • AtendimentosResponsavel: o responsável possui frequência COMP e existe algum paciente com frequência COMP;
+    • AtendimentosSupervisor: existe algum paciente com frequência COMP e algum responsável com frequência COMP.
+A diferença foi considerada intencional, e não uma inconsistência que devesse ser eliminada por uniformização.
+O encaminhamento definido foi deixar essa particularidade para uma revisão específica de cada tela. Nessa revisão, pretende-se utilizar um tooltip acionado por hover nas opções correspondentes, com uma explicação breve da regra aplicada e uma possibilidade de consulta mais detalhada, identificada como “mais...”.
+As legendas das telas de responsável e supervisor deverão ser avaliadas em conjunto com essa solução, para que as explicações sejam coerentes com os respectivos filtros.
+2.2. Definição do escopo efetivo do lote 1e
+Para evitar que o trabalho de uniformização se transformasse em uma revisão ampla de particularidades de cada relatório, o escopo foi reduzido.
+A intervenção imediata ficou restrita à tela DetalhamentoAtendimentos, na qual existe uma tabela consolidada que reúne informações e indicadores derivados. Foi considerado que esse seria o local adequado para concentrar as explicações, permitindo que o usuário consulte a legenda quando precisar compreender a origem dos números.
+Também foi decidido retirar uma instrução que não precisava permanecer na interface: “Selecione e copie para a planilha”.
+Assim, o lote 1e passou a compreender duas operações no mesmo arquivo:
+    1. Remover o texto “Selecione e copie para a planilha”.
+    2. Inserir uma legenda explicativa abaixo da tabela consolidada, antes do componente DevInfo.
+2.3. Alterações aplicadas em DetalhamentoAtendimentos.tsx
+O patch foi aplicado em:
+frontend/src/pages/Relatorios/DetalhamentoAtendimentos.tsx
+Antes da gravação, foi criado o backup:
+pages/Relatorios/DetalhamentoAtendimentos.tsx.bak.20261119_160332
+As duas operações foram executadas com sucesso.
+A frase desnecessária foi removida do grupo de título da tabela consolidada. Em seguida, foi inserido um bloco <Paper> com borda, fundo cinza e o título “Como ler os números desta tabela”, utilizando uma estrutura <Stack gap={4}>.
+A legenda passou a explicar oito indicadores:
+    1. Atendimentos Agendados: total de sessões marcadas no período, incluindo aquelas que não aconteceram.
+    2. Atendimentos Realizados: sessões com frequência de comparecimento registrada para paciente e responsável.
+    3. Faltas e Desmarcações: soma das categorias NC, NJ, FALTA e DESM.
+    4. Sem Frequência: agendamentos com status A, cuja frequência ainda não foi processada.
+    5. Inconsistentes: situações em que o paciente compareceu, mas existem dados ausentes, como falta de prontuário ou ausência de responsável com frequência COMP.
+    6. Acolhimento Realizado: situação em que o paciente compareceu e virou_paciente = true.
+    7. Efetividade (%): cálculo realizado pela fórmula (realizados ÷ agendados) × 100.
+    8. Pacientes Atendidos: quantidade de pacientes com vínculo em atendimento_agenda e frequência COMP.
+A localização da legenda foi definida imediatamente depois do fechamento da tabela consolidada, de modo que a explicação permaneça associada aos dados que pretende esclarecer.
+2.4. Verificações do lote 1e
+Após a aplicação do patch, foram realizadas buscas de conferência no arquivo:
+Verificação	Resultado
+Ocorrências residuais de “Selecione e copie”	0
+Ocorrências do título “Como ler os números desta tabela”	1
+Bloco Stack gap={4} na nova legenda	1
+Durante a verificação do TypeScript, constatou-se que o arquivo temporário utilizado como referência de erros anteriores (/tmp/tsc_baseline.txt) não existia mais. Por essa razão, a comparação inicialmente apresentada como delta zero não poderia ser considerada válida.
+O baseline foi então recriado por meio de nova execução de npx tsc -p tsconfig.app.json --noEmit, que registrou 0 erros. A verificação posterior também não apresentou linhas de erro TypeScript.
+A alteração de código, portanto, foi aplicada e passou pelas verificações estruturais e de compilação disponíveis.
+Pendente: o material registra a recomendação de conferir visualmente a tela /relatorios/detalhamento-atendimentos, especialmente a posição da legenda e a retirada do texto antigo. Não há, no registro do dia, confirmação explícita de que essa conferência visual tenha sido concluída.
+2.5. Registro das particularidades adiadas
+Foi tentada a inclusão, no IA_CONTEXT_ATUAL.txt, de uma anotação de backlog para os itens que não seriam tratados no lote 1e:
+    • tooltip nas três telas para explicar a regra própria de “Atendimento Realizado?”;
+    • revisão das legendas de AtendimentosResponsavel e AtendimentosSupervisor, em conjunto com os tooltips.
+A tentativa de alteração foi abortada porque a âncora de texto utilizada não foi encontrada (0x, quando se esperava uma ocorrência). Foi criado um backup do arquivo antes da tentativa:
+IA_CONTEXT_ATUAL.txt.bak.20261119_160342
+Como o patch foi interrompido antes da gravação, não se deve considerar que essas tarefas tenham sido efetivamente incorporadas ao backlog persistente. Elas permanecem como decisões tomadas e pendentes de registro no gerador de contexto.
+3. Verificação da apresentação dos badges de status
+Durante a revisão das telas de atendimentos, foi relatado que os badges coloridos não apareciam conforme o padrão definido em:
+    • /cadastros/atendimentos;
+    • /cadastros/atendimentos/3884.
+A primeira hipótese era a existência de uma diferença entre o código atualizado e o conteúdo efetivamente apresentado pelo navegador. A investigação considerou também a possibilidade de valores de status não reconhecidos pela função corStatusAtendimento() ou de alterações que não tivessem sido aplicadas aos dois componentes.
+Antes de qualquer novo patch, foi solicitada a conferência do código e uma descrição do que estava sendo exibido.
+O problema foi posteriormente esclarecido pelo próprio teste do usuário: o navegador estava carregando uma versão antiga da interface. Após a execução de um hard refresh, a apresentação dos badges foi corrigida.
+Dessa forma, não foi necessária uma nova alteração de código para resolver esse episódio. O problema estava relacionado à versão antiga mantida no navegador, e não a uma falha confirmada na implementação dos badges.
+4. Resolução da preservação do contexto — item E1
+Outra atividade importante do dia foi concluir a correção do problema identificado no mecanismo de geração do IA_CONTEXT_ATUAL.txt.
+4.1. Problema identificado
+O script gerar_contexto_ia.sh utilizava uma gravação com cat > "$OUTPUT", que sobrescrevia o arquivo de contexto a cada execução.
+Isso significava que alterações feitas diretamente no arquivo gerado poderiam desaparecer na próxima regeneração. O problema atingia especialmente os blocos de conteúdo manual acrescentados ao contexto, incluindo a Política 4.4, a seção 5.5 e os registros técnicos 6.41 a 6.46.
+A investigação confirmou que a solução não deveria depender apenas da preservação de uma cópia manual do arquivo gerado. O conteúdo que precisava sobreviver à regeneração deveria estar incorporado ao próprio script gerador.
+4.2. Solução incorporada ao gerador
+O conteúdo estático necessário foi mantido dentro do heredoc principal HEADEREOF de gerar_contexto_ia.sh.
+Dessa forma, a regeneração do contexto passa a reproduzir também as seções que anteriormente dependiam de inserções manuais no arquivo de saída.
+Foi acrescentado, ainda, um aviso no cabeçalho do script, orientando que alterações futuras nesses blocos sejam feitas diretamente em gerar_contexto_ia.sh, e não apenas no IA_CONTEXT_ATUAL.txt gerado.
+A estrutura do script foi examinada para distinguir:
+    • o heredoc principal, que contém as seções estáticas;
+    • os blocos posteriores, que acrescentam conteúdo dinâmico, como árvore do projeto, endpoints, informações do banco e conteúdo de arquivos;
+    • o bloco de rodapé acrescentado ao final.
+Também foi constatado que o script bkp_projeto_cenps.sh não precisava ser modificado para essa correção, pois já possuía a etapa de cópia do IA_CONTEXT_ATUAL.txt para o arquivo de backup.
+4.3. Registro da resolução e inclusão da seção 6.47
+A primeira tentativa de atualizar o item E1 no backlog foi abortada porque a redação exata usada como âncora não existia no script.
+A abordagem foi ajustada: em vez de tentar substituir uma descrição que não estava presente, o novo registro de E1 resolvido foi inserido na posição adequada do bloco de trabalho. Também foi criada a seção 6.47, imediatamente antes da seção 7, documentando o problema e a solução.
+A seção 6.47 passou a registrar:
+    • o comportamento anterior de sobrescrita do arquivo;
+    • a incorporação dos conteúdos manuais ao heredoc principal;
+    • a regra de que futuras modificações desses blocos devem ocorrer no script gerador;
+    • a estrutura geral do mecanismo de geração;
+    • as verificações realizadas em 19/11/2026.
+O backlog passou a identificar o item E1 como RESOLVIDO em 19/11/2026.
+4.4. Validação da regeneração
+Foram executados os testes finais:
+Verificação	Resultado
+bash -n gerar_contexto_ia.sh	OK
+Regeneração do contexto	Concluída
+Tamanho anterior	26.831 linhas
+Tamanho após a inclusão de 6.47	26.865 linhas
+Seção 4.4 atualizada	Presente, uma ocorrência
+Seção 5.5	Presente, uma ocorrência
+Seção 6.41	Presente, uma ocorrência
+Seção 6.46	Presente, uma ocorrência
+Seção 6.47	Presente, uma ocorrência
+E1 identificado como resolvido	Presente, uma ocorrência
+A ordem dos blocos foi conferida:
+    • seção 5.5: linha 558;
+    • seção 6.41: linha 2934;
+    • seção 6.46: linha 3034;
+    • seção 6.47: linha 3061;
+    • seção 7 efetiva: linha 3096.
+A ocorrência da seção 7 na linha 31 corresponde ao índice do documento, não a uma duplicação da seção propriamente dita.
+Resultado: o item E1 foi efetivamente resolvido e documentado. A regeneração confirmou a preservação das seções relevantes, inclusive a Política 4.4 atualizada.
+5. Nova prioridade: padronização universal das tabelas do sistema
+Após a conclusão dos ajustes anteriores, foi introduzida uma nova frente de trabalho, definida como prioridade à frente dos demais lotes de padronização estética.
+O objetivo passou a ser estabelecer regras gerais para a apresentação das tabelas do sistema, com aplicação ampla, mas permitindo exceções justificadas por características específicas de determinadas telas.
+A proposta envolve padronizar, progressivamente:
+    • tamanho das fontes;
+    • cores e estilos de cabeçalho;
+    • linhas alternadas;
+    • destaque de hover;
+    • bordas externas e entre colunas;
+    • largura e alinhamento das colunas;
+    • ordenação de dados;
+    • possibilidade de filtros por coluna.
+O usuário estabeleceu que as regras deveriam partir de um levantamento real do código existente, com identificação das telas e das configurações efetivamente utilizadas, antes da aplicação de mudanças generalizadas.
+5.1. Levantamento inicial das tabelas
+A primeira varredura identificou 32 arquivos TSX contendo o componente <Table> do Mantine e nenhuma utilização anterior do componente DataTable da biblioteca escolhida posteriormente.
+A análise das configurações encontrou aproximadamente 40 instâncias de tabelas examinadas para fins de comparação de propriedades.
+Os dados mais relevantes foram:
+Propriedade	Ocorrências	Frequência
+withTableBorder	40	100%
+withColumnBorders	30	75%
+striped	29	72%
+highlightOnHover	20	50%
+A pesquisa de tamanhos de fonte identificou:
+Tamanho	Ocorrências em tabelas
+12 px	24
+11 px	5
+13 px	1
+Também havia tabelas sem tamanho explícito, que utilizavam o padrão herdado do Mantine, de 14 px.
+A primeira interpretação estatística apontou 12 px como a moda entre os tamanhos explicitamente definidos. Entretanto, os valores de 18 e 22 encontrados em uma das buscas não correspondiam a fontes de tabelas: eram tamanhos de ícones utilizados em componentes Alert.
+A combinação exata mais frequente foi:
+<Table striped withTableBorder withColumnBorders style={{ fontSize: 12 }}>
+Ela apareceu em 12 ocorrências.
+Também foram identificados padrões recorrentes de largura, como w={90}, w={100}, w={130} e w={140}, além de larguras mínimas de 180 e 200 px para campos textuais.
+Esses dados foram utilizados como base para a discussão, mas não foram automaticamente convertidos em regras obrigatórias. As decisões finais foram tomadas considerando também a legibilidade e o padrão visual pretendido para o sistema.
+5.2. Escolha da biblioteca mantine-datatable
+O componente <Table> do Mantine Core é essencialmente uma estrutura de apresentação de tabelas HTML e não oferece, por si só, a experiência de ordenação e filtragem semelhante à de uma planilha.
+Foram avaliadas alternativas para suprir essa necessidade. A opção escolhida foi a biblioteca mantine-datatable, mantida por icflorescu.
+A análise realizada naquele momento considerou:
+    • licença MIT, permitindo utilização e modificação sem impor abertura do código do sistema;
+    • compatibilidade com a versão do Mantine utilizada pelo projeto;
+    • implementação relativamente leve;
+    • integração com o ecossistema Mantine;
+    • suporte à ordenação por coluna;
+    • possibilidade de construção de filtros personalizados.
+Foi identificado, entretanto, um ponto de atenção: a biblioteca oferece filtros de maneira parcial, permitindo associar componentes de filtro às colunas, mas a interface e a lógica específicas do filtro precisam ser construídas pela aplicação.
+A ordenação também é controlada: a biblioteca comunica a alteração do critério selecionado, mas a organização dos registros fica sob responsabilidade do código do sistema.
+Essa arquitetura foi considerada adequada ao projeto, desde que a migração ocorra gradualmente e que a estratégia de ordenação seja escolhida de acordo com o volume de dados de cada tela.
+5.3. Regras iniciais definidas para o padrão universal
+A partir do levantamento e da discussão, foram estabelecidas as seguintes decisões:
+Tamanho da fonte: o padrão geral será 14 px, correspondente ao tamanho sm do Mantine. Embora a maior frequência entre as fontes explicitamente declaradas fosse de 12 px, foi decidido adotar o tamanho padrão do ecossistema, preservando a legibilidade e a uniformidade com o restante da interface.
+Propriedades visuais gerais: serão utilizadas como padrão:
+    • striped;
+    • highlightOnHover;
+    • withTableBorder;
+    • withColumnBorders.
+Essas propriedades serão aplicadas pelo componente compartilhado, mas poderão ser sobrescritas quando uma tabela exigir tratamento específico.
+Cores: a orientação inicial é herdar as cores do tema do sistema, evitando a criação de uma paleta independente para as tabelas.
+Larguras: nenhuma regra geral de largura foi implementada nesta etapa. As larguras existentes foram apenas levantadas.
+Ficou registrada a intenção de estabelecer, posteriormente, dois tipos semânticos de coluna:
+    • short: alinhamento centralizado;
+    • long: alinhamento à esquerda.
+Essa regra foi deliberadamente postergada.
+Exceções: a arquitetura deverá permitir configurações particulares, especialmente em tabelas de impressão, tabelas densas como GradeOcupacao e tabelas utilizadas dentro de modais.
+A decisão foi começar com um padrão sensato e testável, sem exigir perfeição no primeiro momento.
+6. Instalação da biblioteca e criação do componente compartilhado
+6.1. Instalação
+A dependência mantine-datatable foi instalada no frontend.
+A versão registrada no package.json foi:
+"mantine-datatable": "^9.8.1"
+Também foi adicionada ao arquivo frontend/src/main.tsx a importação do CSS da biblioteca:
+import 'mantine-datatable/styles.css';
+Durante a verificação, o caminho físico node_modules/mantine-datatable/styles.css não foi encontrado diretamente na raiz do pacote. A investigação posterior do package.json mostrou que o caminho de importação é resolvido por meio dos campos exports, que direcionam a importação para o arquivo correspondente dentro de dist/.
+Portanto, a ausência do arquivo físico na raiz não exigiu alteração do import utilizado na aplicação.
+6.2. Criação de TabelaPadrao.tsx
+Foi criado o componente compartilhado:
+frontend/src/components/TabelaPadrao.tsx
+O componente encapsula o DataTable da biblioteca e aplica os padrões definidos:
+    • striped;
+    • highlightOnHover;
+    • withTableBorder;
+    • withColumnBorders;
+    • fz="sm".
+O tamanho fz="sm" corresponde ao padrão de 14 px definido para as tabelas.
+As propriedades são fornecidas antes da distribuição de props do componente, de modo que cada utilização possa sobrescrever os valores padrão quando houver necessidade de exceção.
+O arquivo criado possui aproximadamente 958 bytes e inclui comentários sobre as regras adotadas, as possíveis exceções e as decisões de largura ainda postergadas.
+6.3. Intercorrência na criação do componente
+A primeira tentativa de instalação, criação do componente e integração foi executada em uma cadeia de comandos dependentes de &&.
+Como a verificação do caminho físico do CSS retornou erro, a execução foi interrompida antes da criação efetiva de TabelaPadrao.tsx.
+Apesar de a importação já ter sido adicionada em Atendimentos.tsx, o Vite passou a informar que não conseguia resolver:
+../../components/TabelaPadrao
+A primeira verificação do TypeScript também retornou cinco linhas de saída.
+A causa foi localizada: o arquivo compartilhado ainda não existia no caminho importado. Não se tratava de uma incompatibilidade da biblioteca ou de uma falha na tipagem do componente.
+A correção foi feita em uma operação separada, com a criação explícita do arquivo TabelaPadrao.tsx, seguida de nova validação.
+O resultado posterior foi:
+tsc = 0
+O erro de importação deixou de ser um impedimento e a aplicação pôde prosseguir para a migração-piloto.
+7. Migração-piloto da tabela de atendimentos
+Para testar a arquitetura antes de migrar as demais telas, foi escolhida a listagem:
+frontend/src/pages/Cadastros/Atendimentos.tsx
+A escolha se justificou por ser uma tela de uso frequente e possuir uma estrutura relativamente simples para a primeira conversão.
+Foi criado um backup do arquivo antes da alteração.
+7.1. Substituição do componente de tabela
+A estrutura anterior, baseada em:
+    • <Table>;
+    • <Table.Thead>;
+    • <Table.Th>;
+    • <Table.Tbody>;
+    • <Table.Tr>;
+    • <Table.Td>;
+foi substituída pelo componente compartilhado <TabelaPadrao>.
+As informações passaram a ser organizadas por meio das propriedades records e columns, conforme a API da biblioteca.
+As quatro colunas mantidas na tabela foram:
+Coluna	Largura inicial
+ID	80 px
+Prontuário	110 px
+Paciente	Flexível
+Status	220 px
+As larguras foram preservadas como configurações específicas da tela, sem inaugurar ainda a regra geral short/long.
+A coluna de status preservou o componente Badge, utilizando a função corStatusAtendimento() e o estilo variant="filled".
+Também foram preservados:
+    • o conteúdo textual das colunas;
+    • a representação de campos vazios por —;
+    • o comportamento de navegação para a ficha do atendimento;
+    • a mensagem de ausência de registros;
+    • os filtros e controles de busca já existentes na tela.
+O estado vazio passou a utilizar:
+noRecordsText="Nenhum atendimento encontrado."
+Foi definido também minHeight={120} para evitar que a tabela fique sem altura mínima quando não houver regi

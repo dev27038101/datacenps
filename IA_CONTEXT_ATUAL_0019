@@ -1,0 +1,565 @@
+                 )
+                  OR a.id IN (
+                      SELECT aa.agendamento_id
+                      FROM atendimento_agenda aa
+                      INNER JOIN atendimentos at2 ON aa.atendimento_id = at2.id
+                      WHERE at2.paciente_id = %s
+                  )
+              )
+        """, (atend["paciente_id"], atend["paciente_id"]))
+        futuros = cur.fetchone()["qtd"]
+
+        if futuros > 0:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Este paciente tem {futuros} sessão(ões) agendada(s) "
+                    f"para depois de hoje. A situação só pode ser alterada "
+                    f"quando essas sessões forem excluídas ou desmarcadas."
+                ),
+            )
+
+        # 5) Aplica a alteração
+        cur.execute(
+            "UPDATE atendimentos SET status_id = %s WHERE id = %s",
+            (status_id, atendimento_id),
+        )
+        conn.commit()
+
+        cur.close()
+        return {
+            "alterado": True,
+            "status_id": status_id,
+            "status_descricao": novo_status["descricao"],
+        }
+    except HTTPException:
+        if conn:
+            conn.rollback()
+        raise
+    except Exception as e:
+        if conn:
+            conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+# ============================================================
+# ============================================================
+# AGENDA - Endpoints operacionais da agenda diária
+# ============================================================
+# ATENÇÃO: Rotas fixas (agendamento, disponibilidade) DEVEM vir antes
+# de rotas com parâmetros (como /dia, que pode ser confundido).
+# ============================================================
+
+# 1. HISTÓRICO DO PACIENTE (por prontuário)
+# Retorna todos os atendimentos do paciente (apenas atendimentos reais)
+# Campos: data, tipo_sessao, hora_inicio, sala, status, desmarcou
+# ------------------------------------------------------------
+@app.get("/agenda/agendamento", tags=["Agenda"])
+def historico_paciente_para_agendamento(
+    current_user: dict = Depends(get_current_user),
+    prontuario: int = Query(..., description="Número do prontuário do paciente")
+):
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # Buscar dados do paciente
+        cur.execute("""
+            SELECT id, nome, prontuario
+            FROM pacientes
+            WHERE prontuario = %s
+        """, (prontuario,))
+        paciente = cur.fetchone()
+
+        if not paciente:
+            raise HTTPException(status_code=404, detail="Paciente não encontrado")
+
+        # Buscar histórico de atendimentos
+        query = """
+            SELECT DISTINCT
+                a.id AS agendamento_id,
+                a.data,
+                a.tipo_sessao,
+                a.tipo_atendimento,
+                a.horario_id,
+                a.sala_id,
+                h.hora_inicio,
+                s.numero AS sala,
+                a.status AS status_frequencia,
+                a.desmarcou,
+                vc.categoria AS categoria
+            FROM agendamentos a
+            INNER JOIN horarios h ON a.horario_id = h.id
+            INNER JOIN salas s ON a.sala_id = s.id
+            LEFT JOIN atendimentos at ON a.atendimento_id = at.id
+            LEFT JOIN atendimento_agenda aa ON a.id = aa.agendamento_id
+            LEFT JOIN atendimentos at_group ON aa.atendimento_id = at_group.id
+            LEFT JOIN vw_agendamento_categoria vc ON vc.agendamento_id = a.id
+            WHERE (at.paciente_id = %s OR at_group.paciente_id = %s)
+              AND (a.status IS NULL OR a.status != 'C')
+            ORDER BY a.data DESC, h.hora_inicio DESC
+        """
+        cur.execute(query, (paciente["id"], paciente["id"]))
+        rows = cur.fetchall()
+
+        # Cache do virou_paciente por agendamento (evita N+1)
+        pa_ids = [r["agendamento_id"] for r in rows if r["tipo_atendimento"] == 'P']
+        mapa_virou = {}
+        if pa_ids:
+            cur.execute("""
+                SELECT agendamento_id,
+                       BOOL_OR(virou_paciente) AS virou
+                FROM agendaprimeiroatendimento
+                WHERE agendamento_id = ANY(%s)
+                GROUP BY agendamento_id
+            """, (pa_ids,))
+            mapa_virou = {r["agendamento_id"]: r["virou"] for r in cur.fetchall()}
+
+        # Quantidade de pacientes por agendamento (para aviso de grupo na exclusao)
+        ag_ids = [r["agendamento_id"] for r in rows]
+        mapa_qtd_pacientes = {}
+        if ag_ids:
+            cur.execute("""
+                SELECT a.id, COUNT(DISTINCT at.paciente_id) AS qtd
+                FROM agendamentos a
+                LEFT JOIN atendimento_agenda aa ON aa.agendamento_id = a.id
+                LEFT JOIN atendimentos at ON at.id = aa.atendimento_id
+                WHERE a.id = ANY(%s)
+                GROUP BY a.id
+            """, (ag_ids,))
+            for r in cur.fetchall():
+                mapa_qtd_pacientes[r["id"]] = r["qtd"]
+
+        historico = []
+        for r in rows:
+            tipo = r["tipo_atendimento"]
+            status = r["status_frequencia"]
+            data_ag = r["data"]
+
+            # Editavel: N ou P, status A, data > hoje-1, PA nao convertido
+            motivo_nao_editavel = None
+            if tipo == 'R':
+                motivo_nao_editavel = "Reservas nao sao editaveis."
+            elif tipo == 'F':
+                motivo_nao_editavel = "Este atendimento ja foi convertido."
+            elif tipo == 'P' and mapa_virou.get(r["agendamento_id"]):
+                motivo_nao_editavel = "Este primeiro atendimento ja foi convertido."
+            elif status != 'A':
+                motivo_nao_editavel = "A frequencia ja foi processada."
+            editavel = motivo_nao_editavel is None
+
+            # Excluivel: R usa endpoint proprio; o resto sempre sim
+            motivo_nao_excluivel = None
+            if tipo == 'R':
+                motivo_nao_excluivel = "Reservas sao excluidas pela tela de Reservas."
+            excluivel = motivo_nao_excluivel is None
+
+            item = dict(r)
+            item["editavel"] = editavel
+            item["motivo_nao_editavel"] = motivo_nao_editavel
+            item["excluivel"] = excluivel
+            item["motivo_nao_excluivel"] = motivo_nao_excluivel
+            item["quantidade_pacientes"] = mapa_qtd_pacientes.get(r["agendamento_id"], 0)
+            item["categoria"] = r["categoria"] or 'INCONS'
+            historico.append(item)
+
+        cur.close()
+        conn.close()
+
+        return {
+            "paciente": {
+                "id": paciente["id"],
+                "nome": paciente["nome"],
+                "prontuario": paciente["prontuario"]
+            },
+            "historico": historico
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+
+# ============================================================
+# 1.b. DADOS DO AGENDAMENTO PARA RETORNO (por ID)
+# Fornece os dados necessários para o botão "Retorno" da
+# Agenda do Dia pré-preencher o formulário de novo agendamento.
+#
+# Devolve:
+#   - dados do agendamento original (data, horário, sala, tipo)
+#   - pacientes vinculados (convertidos e não convertidos)
+#   - familiares por paciente (quando houver)
+#   - responsáveis (principal + adicionais)
+#   - supervisor e supervisor 2
+#
+# NÃO calcula a data do retorno. O frontend usa a data original
+# como referência e propõe +7 dias, editável pelo operador.
+# ============================================================
+@app.get("/agenda/agendamento/{agendamento_id}", tags=["Agenda"])
+def obter_agendamento_para_retorno(
+    agendamento_id: int,
+    current_user: dict = Depends(get_current_user)
+):
+    conn = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # ── 1. Agendamento base ──
+        cur.execute("""
+            SELECT
+                a.id, a.data, a.horario_id, a.sala_id,
+                a.tipo_sessao, a.tipo_atendimento, a.aguardar_retorno,
+                a.responsavel_id, a.supervisor_id, a.supervisor_2_id,
+                a.atendimento_id,
+                h.hora_inicio,
+                s.numero AS sala_numero,
+                ae.nome AS nome_reserva
+            FROM agendamentos a
+            INNER JOIN horarios h ON h.id = a.horario_id
+            INNER JOIN salas s ON s.id = a.sala_id
+            LEFT JOIN agenda_externa ae ON ae.agendamento_id = a.id
+            WHERE a.id = %s
+        """, (agendamento_id,))
+        ag = cur.fetchone()
+        if not ag:
+            raise HTTPException(status_code=404, detail="Agendamento não encontrado.")
+
+        # ── 2. Pacientes (via função auxiliar já existente) ──
+        pacientes, _ = _buscar_pacientes_do_agendamento(
+            cur, agendamento_id, ag["atendimento_id"]
+        )
+
+        lista_pacientes = []
+        for p in pacientes:
+            lista_pacientes.append({
+                "paciente_id": p["id"],
+                "nome": p["nome"].strip() if p["nome"] else "",
+                "prontuario": p["prontuario"],
+                "prontuario_hc": p["prontuario_hc"],
+                "atendimento_id": p["atendimento_paciente_id"],
+            })
+
+        # ── 3. Familiares por paciente (atendimento_familiares) ──
+        familiares_por_paciente = {}
+        for p in lista_pacientes:
+            paciente_id = p["paciente_id"]
+            atend_id = p["atendimento_id"]
+
+            # Sem paciente_id: não há cadastro de familiar para buscar
+            if paciente_id is None:
+                continue
+
+            if atend_id is None:
+                # Sem atendimento vinculado: traz todos os familiares do paciente
+                # sem flag de originalidade (não há como cruzar com atendimento_familiares)
+                cur.execute("""
+                    SELECT
+                        f.id AS familiar_id,
+                        f.nome,
+                        f.grau_parentesco,
+                        f.prontuario_hc,
+                        false AS estava_original
+                    FROM familiares f
+                    WHERE f.paciente_id = %s
+                    ORDER BY f.nome
+                """, (paciente_id,))
+            else:
+                # Com atendimento: LEFT JOIN traz TODOS os familiares do paciente,
+                # com flag indicando quais estavam no atendimento original
+                cur.execute("""
+                    SELECT
+                        f.id AS familiar_id,
+                        f.nome,
+                        f.grau_parentesco,
+                        f.prontuario_hc,
+                        (af.familiar_id IS NOT NULL) AS estava_original
+                    FROM familiares f
+                    LEFT JOIN atendimento_familiares af
+                        ON af.familiar_id = f.id
+                       AND af.atendimento_id = %s
+                       AND af.agendamento_id = %s
+                    WHERE f.paciente_id = %s
+                    ORDER BY f.nome
+                """, (atend_id, agendamento_id, paciente_id))
+            fams = [
+                {
+                    "familiar_id": r["familiar_id"],
+                    "nome": r["nome"],
+                    "grau_parentesco": r["grau_parentesco"],
+                    "prontuario_hc": r["prontuario_hc"],
+                    "estava_original": bool(r["estava_original"]),
+                }
+                for r in cur.fetchall()
+            ]
+            if fams:
+                familiares_por_paciente[str(paciente_id)] = fams
+
+        # ── 4. Responsáveis (fonte unificada) ──
+        cur.execute("""
+            SELECT DISTINCT responsavel_id
+            FROM vw_agendamento_responsavel
+            WHERE agendamento_id = %s
+            ORDER BY responsavel_id
+        """, (agendamento_id,))
+        responsaveis_ids = [r["responsavel_id"] for r in cur.fetchall()]
+
+        cur.close()
+
+        return {
+            "agendamento_id": ag["id"],
+            "data_original": ag["data"].isoformat(),
+            "horario_id": ag["horario_id"],
+            "horario": ag["hora_inicio"].strftime("%H:%M"),
+            "sala_id": ag["sala_id"],
+            "sala": ag["sala_numero"],
+            "tipo_sessao": ag["tipo_sessao"],
+            "tipo_atendimento": ag["tipo_atendimento"],
+            "aguardar_retorno": ag["aguardar_retorno"],
+            "nome_reserva": ag["nome_reserva"],
+            "pacientes": lista_pacientes,
+            "familiares_por_paciente": familiares_por_paciente,
+            "responsaveis_ids": responsaveis_ids,
+            "supervisor_id": ag["supervisor_id"],
+            "supervisor_2_id": ag["supervisor_2_id"],
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+# 2. DISPONIBILIDADE DE SALAS E HORÁRIOS
+# Retorna horários ocupados (não disponíveis) para cada sala.
+# Considera apenas agendamentos não desmarcados e não cancelados.
+# ------------------------------------------------------------
+
+# ------------------------------------------------------------
+# E5 — EDITAR E EXCLUIR AGENDAMENTO
+# ------------------------------------------------------------
+
+class AgendamentoEditarPayload(BaseModel):
+    data: date
+    horario_id: int
+    sala_id: int
+
+
+@app.patch("/agenda/agendamentos/{agendamento_id}", tags=["Agenda"])
+def editar_agendamento(
+    agendamento_id: int,
+    dados: AgendamentoEditarPayload,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    E5 - Edita data, horario e sala de um agendamento.
+    """
+    conn = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        cur.execute("""
+            SELECT id, data, horario_id, sala_id,
+                   tipo_atendimento, status, desmarcou
+            FROM agendamentos WHERE id = %s
+        """, (agendamento_id,))
+        ag = cur.fetchone()
+        if not ag:
+            raise HTTPException(status_code=404, detail="Agendamento nao encontrado.")
+
+        if ag["tipo_atendimento"] not in ("N", "P"):
+            motivo = (
+                "Reservas nao sao editaveis."
+                if ag["tipo_atendimento"] == "R"
+                else "Este atendimento ja foi convertido em paciente."
+            )
+            raise HTTPException(status_code=400, detail=motivo)
+
+        if ag["status"] != "A":
+            raise HTTPException(
+                status_code=400,
+                detail="A frequencia ja foi processada. Nao e possivel editar."
+            )
+
+        if ag["tipo_atendimento"] == "P":
+            cur.execute("""
+                SELECT 1 FROM agendaprimeiroatendimento
+                WHERE agendamento_id = %s AND virou_paciente = true
+                LIMIT 1
+            """, (agendamento_id,))
+            if cur.fetchone():
+                raise HTTPException(
+                    status_code=400,
+                    detail="Este primeiro atendimento ja foi convertido."
+                )
+
+        cur.execute("SELECT id, hora_inicio FROM horarios WHERE id = %s", (dados.horario_id,))
+        horario = cur.fetchone()
+        if not horario:
+            raise HTTPException(status_code=400, detail="Horario invalido.")
+
+        cur.execute("SELECT id, numero FROM salas WHERE id = %s", (dados.sala_id,))
+        sala = cur.fetchone()
+        if not sala:
+            raise HTTPException(status_code=400, detail="Sala invalida.")
+
+        if (
+            ag["data"] == dados.data
+            and ag["horario_id"] == dados.horario_id
+            and ag["sala_id"] == dados.sala_id
+        ):
+            cur.close()
+            return {"atualizado": True, "no_op": True, "agendamento_id": agendamento_id}
+
+        cur.execute("""
+            SELECT id FROM agendamentos
+            WHERE data = %s AND horario_id = %s AND sala_id = %s
+              AND status != 'C' AND desmarcou = false
+              AND id != %s
+            LIMIT 1
+        """, (dados.data, dados.horario_id, dados.sala_id, agendamento_id))
+        if cur.fetchone():
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Sala {sala['numero']} ja esta ocupada em "
+                    f"{dados.data.strftime('%d/%m/%Y')} as "
+                    f"{horario['hora_inicio'].strftime('%H:%M')}."
+                )
+            )
+
+        cur.execute("""
+            UPDATE agendamentos
+            SET data = %s, horario_id = %s, sala_id = %s
+            WHERE id = %s
+        """, (dados.data, dados.horario_id, dados.sala_id, agendamento_id))
+        conn.commit()
+        cur.close()
+
+        return {
+            "atualizado": True,
+            "agendamento_id": agendamento_id,
+            "data": dados.data.isoformat(),
+            "horario": horario["hora_inicio"].strftime("%H:%M"),
+            "sala": sala["numero"],
+        }
+    except HTTPException:
+        if conn: conn.rollback()
+        raise
+    except Exception as e:
+        if conn: conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+    finally:
+        if conn:
+            try: conn.close()
+            except Exception: pass
+
+
+class AguardarRetornoPayload(BaseModel):
+    aguardar_retorno: str
+
+
+@app.patch("/agenda/agendamentos/{agendamento_id}/aguardar-retorno", tags=["Agenda"])
+def atualizar_aguardar_retorno(
+    agendamento_id: int,
+    dados: AguardarRetornoPayload,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Edita o campo `aguardar_retorno` do agendamento.
+
+    Sim = operador sinalizou que aguarda orientacao do responsavel
+          para decidir sobre o retorno (nao precisa agendar agora).
+    Nao = precisa agendar retorno (default).
+
+    Flag informativa: nao bloqueia por status (A/F). Bloqueia apenas
+    para Reservas (tipo_atendimento='R'), que nao usam este campo.
+    """
+    if dados.aguardar_retorno not in ('Sim', 'Não'):
+        raise HTTPException(
+            status_code=400,
+            detail="aguardar_retorno deve ser 'Sim' ou 'Não'."
+        )
+
+    conn = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        cur.execute(
+            "SELECT id, tipo_atendimento, aguardar_retorno FROM agendamentos WHERE id = %s",
+            (agendamento_id,)
+        )
+        ag = cur.fetchone()
+        if not ag:
+            raise HTTPException(status_code=404, detail="Agendamento nao encontrado.")
+
+        if ag["tipo_atendimento"] == "R":
+            raise HTTPException(
+                status_code=400,
+                detail="Reservas nao usam este campo."
+            )
+
+        if ag["aguardar_retorno"] == dados.aguardar_retorno:
+            cur.close()
+            return {
+                "atualizado": True,
+                "no_op": True,
+                "agendamento_id": agendamento_id,
+                "aguardar_retorno": dados.aguardar_retorno,
+            }
+
+        cur.execute(
+            "UPDATE agendamentos SET aguardar_retorno = %s WHERE id = %s",
+            (dados.aguardar_retorno, agendamento_id)
+        )
+        conn.commit()
+        cur.close()
+
+        return {
+            "atualizado": True,
+            "agendamento_id": agendamento_id,
+            "aguardar_retorno": dados.aguardar_retorno,
+        }
+
+    except HTTPException:
+        if conn: conn.rollback()
+        raise
+    except Exception as e:
+        if conn: conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+    finally:
+        if conn:
+            try: conn.close()
+            except Exception: pass
+
+
+class AgendamentoExcluirPayload(BaseModel):
+    senha: Optional[str] = None
+
+
+@app.delete("/agenda/agendamentos/{agendamento_id}", tags=["Agenda"])
+def excluir_agendamento(
+    agendamento_id: int,
+    dados: AgendamentoExcluirPayload,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    E5 - Exclui um agendamento.
+    """
+    conn = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()

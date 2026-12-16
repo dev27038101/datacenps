@@ -1,0 +1,144 @@
+nização do bloco Atendimentos. Os campos de sessão foram separados dos indicadores por pessoa, e a integridade da partição foi verificada numa consulta direta para outubro de 2026, em que a soma das categorias coincidiu com os 26 agendamentos considerados. A falha do primeiro teste via Swagger revelou a ausência do campo status no CTE utilizado pela V2, e a correção correspondente foi preparada; o reteste bem-sucedido após esse ajuste ainda precisa ser confirmado explicitamente.
+Nos relatórios por pessoa, a classificação compartilhada foi incorporada a Atendimentos por Paciente, Responsável e Supervisor, preservando-se a frequência individual e atualizando-se a fonte utilizada para a indicação de realização. As alterações de interface passaram por verificações de TypeScript, e o usuário confirmou o comportamento dos relatórios.
+Na frente de desempenho, a função _buscar_pacientes_batch foi adicionada e a pré-carga de pacientes, status e responsáveis foi incorporada à agenda operacional. A investigação também identificou uma migração parcial no relatório diário, que foi completada com o pré-carregamento necessário. O teste posterior desse endpoint retornou dados válidos em aproximadamente 0,303 segundo.
+Restaram para a continuidade imediata a confirmação do backup final, a verificação conclusiva da V2 via Swagger, a medição de desempenho da agenda operacional após a pré-carga e a substituição controlada das duas implementações V1 pelas respectivas V2. Também permanece a necessidade de medir o endpoint Primeiros Atendimentos e de revisar a micro-otimização de agendamentos_filtrados no relatório de supervisor.
+A principal contribuição dos dois dias foi estabelecer uma metodologia de evolução em que mudanças de interpretação de dados, ajustes de interface e otimizações de desempenho podem ser introduzidos sem comprometer o funcionamento geral do sistema. A classificação comum passa a oferecer uma base mais consistente para os indicadores; a implementação paralela permite validar as diferenças antes de substituir versões antigas; e a otimização de consultas em lote reduz a repetição de trabalho no backend.
+O próximo passo é concluir a consolidação com segurança, preservando backups e verificando as rotas oficiais antes de retirar as entradas temporárias V2. A implementação só estará efetivamente consolidada quando a nova lógica estiver disponível nas rotas habituais, os testes de retorno tiverem sido concluídos e a compatibilidade dos relatórios estiver confirmada.
+
+Capítulo 37 — Consolidação dos relatórios, construção do hub unificado de ocupação e integração dos formulários de agendamento — 19/10/2026
+1. Objetivos e organização do trabalho
+A jornada de 19 de outubro de 2026 concentrou um conjunto expressivo de alterações no sistema de informações do CENPS. O trabalho começou com a consolidação de duas versões paralelas de relatórios, prosseguiu com a revisão do estado real das funcionalidades anteriormente implementadas e avançou para uma reorganização substancial da interface de agendamentos.
+A principal realização do dia foi a construção de um hub unificado de ocupação, acessível pela rota /agenda/grade-ocupacao, concebido para centralizar a consulta da disponibilidade de salas e horários e permitir o início das principais operações diretamente a partir da grade.
+A nova interface passou a reunir, em um fluxo único, a criação de agendamentos regulares, a realização de primeiros atendimentos, a reserva de salas e a consulta dos detalhes de células ocupadas. Para viabilizar essa concentração sem reescrever integralmente os formulários existentes, os fluxos foram extraídos para componentes independentes e integrados ao novo hub.
+O trabalho também exigiu uma revisão do comportamento de retornos, especialmente quando a sala e o horário originalmente previstos já se encontram ocupados. Foram ajustados o direcionamento automático para o formulário adequado, a preservação do modo retorno após cancelamento e sua desativação após uma operação concluída com sucesso.
+A metodologia permaneceu orientada por alterações localizadas, cópias de segurança dos arquivos modificados e verificações de compilação do TypeScript. Os problemas encontrados durante os testes foram tratados progressivamente, evitando que correções de interface comprometessem os fluxos já funcionais.
+2. Consolidação definitiva dos relatórios V2
+2.1. Substituição das implementações no backend
+A primeira atividade consistiu em concluir a transição das versões V2 dos relatórios de Estatísticas Mensais e Detalhamento de Atendimentos para as rotas oficiais do sistema.
+Até então, cada relatório possuía uma implementação original e uma versão alternativa, identificada pelo sufixo -v2. Essa duplicação havia sido criada deliberadamente para permitir a comparação entre a metodologia antiga e a nova classificação dos agendamentos sem comprometer a versão em uso.
+Após a avaliação das estruturas e dos resultados, decidiu-se consolidar a implementação mais recente nas rotas oficiais e remover as entradas temporárias.
+Foram substituídas as funções correspondentes aos seguintes endpoints:
+    • /relatorio/estatisticas-mensais;
+    • /relatorio/detalhamento-atendimentos.
+O procedimento consistiu em localizar os blocos de código das versões V1 e V2, preservar o corpo funcional da V2, renomear seus decoradores e funções para os nomes oficiais e remover as implementações anteriores. O resultado manteve os caminhos públicos já utilizados pelo frontend, mas passou a executar a lógica de classificação desenvolvida e validada na V2.
+A alteração foi aplicada em main.py. Ao final do patch, a compilação sintática com python3 -m py_compile foi concluída sem erros. A verificação dos decoradores também confirmou a permanência de apenas uma implementação para cada uma das duas rotas oficiais, sem as duplicatas temporárias.
+2.2. Teste de Estatísticas Mensais pelo Swagger
+A implementação consolidada foi testada pelo Swagger, utilizando agosto de 2026 como período de referência.
+A resposta do endpoint apresentou os seguintes indicadores:
+Indicador	Resultado
+Atendimentos agendados	297
+Atendimentos realizados	202
+Faltas e desmarcações	95
+Sem frequência	0
+Inconsistentes	0
+Faltas justificadas	13
+Faltas não justificadas	9
+Total de desmarcações	73
+Os valores demonstraram o fechamento da partição para esse período: os 202 atendimentos realizados, somados às 95 faltas e desmarcações, totalizam os 297 agendamentos considerados.
+A subdivisão das 95 sessões classificadas como não realizadas também fecha a conta: 13 faltas justificadas, 9 faltas não justificadas e 73 desmarcações.
+Essa correspondência é importante porque o objetivo da nova lógica é atribuir cada agendamento a uma única categoria, permitindo que as categorias se somem ao total sem sobreposição ou perda de registros.
+A resposta manteve ainda os indicadores de acolhimentos, pacientes agendados e atendidos, situações dos pacientes, sexo, faixas etárias, profissionais e supervisores. A nova classificação foi concentrada nos indicadores que dependem diretamente do estado dos agendamentos, preservando a estrutura dos demais dados.
+2.3. Teste do Detalhamento de Atendimentos
+O endpoint /relatorio/detalhamento-atendimentos também foi consultado via Swagger para agosto de 2026.
+O resumo retornado foi:
+Indicador	Resultado
+Total de atendimentos	297
+Atendimentos realizados	202
+Faltas e desmarcações	95
+Sem frequência	0
+Inconsistentes	0
+Total de pacientes únicos	143
+O objeto categorias_brutas apresentou:
+Categoria	Quantidade
+DESM	73
+OK	202
+NC	13
+NJ	9
+A soma dessas categorias também correspondeu aos 297 agendamentos. Além disso, a resposta preservou os dados de atendimentos por tipo de sessão, responsáveis e supervisores por função, primeiros atendimentos e situações dos pacientes.
+O relatório passou a utilizar a mesma interpretação de realização e não realização introduzida em Estatísticas Mensais, reduzindo o risco de divergência entre dois relatórios que abordam o mesmo conjunto de sessões.
+2.4. Substituição das implementações no frontend
+Após a validação do backend, as alterações foram propagadas ao frontend.
+Os arquivos temporários EstatisticasMensaisV2.tsx e DetalhamentoAtendimentosV2.tsx foram utilizados para substituir o conteúdo dos respectivos componentes oficiais:
+    • EstatisticasMensais.tsx;
+    • DetalhamentoAtendimentos.tsx.
+Os nomes dos componentes e as chamadas aos endpoints foram ajustados para utilizar as rotas oficiais, sem o sufixo -v2. Os arquivos temporários foram removidos.
+Também foram atualizados App.tsx e Layout.tsx. Em App.tsx, foram eliminados os imports e as rotas das duas versões temporárias. Em Layout.tsx, foram removidos os itens de menu identificados como “Estatísticas Mensais (v2)” e “Detalhamento de Atendimentos (v2)”.
+Após as alterações, npx tsc --noEmit foi executado sem erros. A verificação adicional confirmou que restaram apenas os arquivos oficiais, seus respectivos imports e rotas e um único item de menu para cada relatório.
+O usuário confirmou que o frontend ficou correto. Assim, a fase de comparação foi encerrada e as versões baseadas na partição assumiram o lugar das implementações anteriores, sem manter rotas temporárias ou duplicatas visíveis na interface.
+3. Revisão do estado funcional e das regras já implementadas
+Antes de iniciar novas alterações, foi realizada uma revisão das funcionalidades que ainda constavam em listas anteriores como pendentes. Essa conferência evitou a repetição de trabalho e permitiu distinguir o que realmente necessitava de desenvolvimento do que já estava implementado.
+3.1. Regra de inserção de atendimentos e correção dos registros de teste
+Foi conferida a chamada responsável pela criação de agendamentos regulares no endpoint POST /agenda/novo-agendamento.
+O INSERT INTO atendimentos já utilizava três colunas:
+INSERT INTO atendimentos
+    (paciente_id, status_id, data_inicio)
+VALUES (%s, %s, %s)
+RETURNING id
+Essa estrutura mantém responsavel_id e supervisor_id sem preenchimento no registro de atendimento, de acordo com a decisão anteriormente tomada. O mesmo padrão já existia no processo de conversão de paciente.
+A verificação confirmou que a chamada de conversão, localizada em converter_paciente, também utilizava as três colunas, sem inserir responsáveis ou supervisores diretamente no registro de atendimento. Os vínculos efetivos permanecem associados às estruturas próprias de agendamento e responsáveis.
+Também foram consultados os três registros de teste:
+ID do atendimento	Paciente	responsavel_id	supervisor_id
+5849	11663	NULL	NULL
+5850	2	NULL	NULL
+5851	1182	NULL	NULL
+Os registros já estavam corrigidos. A distribuição geral consultada passou a apresentar 5.600 atendimentos com ambos os campos nulos e 183 com os dois preenchidos.
+Como a estrutura esperada já estava implantada, não foi necessário reaplicar o patch de inserção nem modificar os três registros nessa jornada. A atividade foi de conferência e confirmação do estado real do sistema.
+3.2. Endpoint utilizado no fluxo de retorno
+Foi igualmente verificada a existência do endpoint:
+GET /agenda/agendamento/{agendamento_id}
+A função obter_agendamento_para_retorno já consultava os dados básicos do agendamento, incluindo data, horário, sala, tipo de sessão, responsáveis, supervisores, vínculo de atendimento e informações associadas à reserva externa. A função também recuperava a lista de pacientes por meio do auxiliar já existente.
+Essa estrutura constitui a base do pré-preenchimento do formulário de retorno e foi posteriormente integrada ao hub unificado, sem necessidade de criar outro endpoint para a mesma finalidade.
+3.3. Medição de desempenho de Primeiros Atendimentos
+O endpoint /relatorio/primeiros-atendimentos foi medido para agosto de 2026, incluindo registros sem agendamento associado.
+O tempo real registrado foi de aproximadamente 1,562 segundo. A resposta indicou o período de 1º a 31 de agosto de 2026 e total de três primeiros atendimentos, também refletidos no resumo de agendamentos.
+O tempo foi considerado aceitável para a consulta realizada, sem necessidade imediata de nova otimização desse endpoint. A decisão evitou introduzir mudanças desnecessárias em um componente que estava respondendo dentro do intervalo definido como aceitável para esse teste.
+3.4. Revisão da lógica de sessões pendentes
+Também foi revisado o estado da implementação de “Sessão Pendente”, que distingue agendamentos ainda não processados de inconsistências reais de frequência.
+A regra estabelecida permanece:
+    • Na Agenda do Dia operacional, um agendamento com status A só recebe o destaque amarelo depois de transcorridos quinze minutos desde o início previsto da sessão.
+    • Nos relatórios, a classificação como pendente não depende desse intervalo: qualquer agendamento com status A pode ser identificado como sem frequência processada.
+    • As inconsistências identificadas em sessões processadas, com status F, continuam tendo precedência e são destacadas em vermelho.
+A função compartilhada de classificação, a constante COR_LINHA_PENDENTE e a lógica temporal já estavam implementadas. A conferência também encontrou essa distinção entre o modo operacional e o modo relatório nos componentes que a utilizam.
+Na mesma revisão, foi confirmado que diversas melhorias de usabilidade em NovoAgendamento.tsx já estavam presentes, incluindo o modal de familiar, os avisos de pendência, o botão de seleção de paciente e o pré-preenchimento de retornos. Como essas funcionalidades não precisavam ser reconstruídas para integrar o hub, o desenvolvimento pôde se concentrar na unificação da interface.
+4. Construção do hub unificado de ocupação
+4.1. Nova rota e fluxo centralizado
+A principal alteração de arquitetura de interface foi a consolidação das operações de ocupação na página /agenda/grade-ocupacao.
+O novo hub passou a oferecer uma grade que relaciona datas, horários e salas. A partir dela, o usuário pode selecionar uma célula e iniciar a operação correspondente, sem precisar alternar entre diferentes telas para consultar a ocupação e preencher os formulários.
+O comportamento foi organizado em dois fluxos principais.
+Célula ocupada: a seleção abre um modal de detalhes, por meio do componente compartilhado ModalDetalheCelula. O modal apresenta as informações relevantes da célula e disponibiliza as ações de consulta aplicáveis ao tipo de registro, permitindo distinguir um agendamento, um atendimento ou uma reserva.
+Célula vazia: a seleção abre um menu de ações. O operador pode escolher entre criar um agendamento regular, registrar um primeiro atendimento, reservar a sala ou cancelar a operação. A escolha abre o formulário correspondente dentro do fluxo do hub.
+O objetivo não foi simplesmente colocar várias telas dentro de uma janela, mas criar um ponto único de entrada para as principais operações sobre a grade, mantendo os formulários responsáveis por suas próprias validações e chamadas ao backend.
+4.2. Reutilização do componente GradeOcupacao
+A nova interface passou a reutilizar o componente compartilhado GradeOcupacao, organizado para atender a quatro modos de utilização:
+    • single: seleção de uma célula;
+    • multi: seleção de várias células;
+    • dispatch: encaminhamento de seleções conforme a operação solicitada;
+    • readonly: apresentação da grade sem permitir seleção ou alteração.
+Essa estrutura substitui implementações independentes de grade por um componente que pode ser configurado conforme a necessidade da tela. O compartilhamento reduz duplicação de código visual e permite corrigir comportamento de seleção, dimensões, cores e exibição das células em um único ponto.
+O componente ModalDetalheCelula seguiu a mesma lógica, reunindo a apresentação de detalhes de células ocupadas em uma estrutura reutilizável.
+A combinação desses dois componentes passou a constituir a base da nova interface: a grade identifica o contexto; o modal de detalhes oferece consulta; e o menu de ações direciona o operador para a operação desejada.
+4.3. Seleção múltipla e adaptação visual
+A seleção múltipla foi particularmente importante para o formulário de reserva. O componente compartilhado recebeu suporte para seleção por clique e por arraste, preservando a capacidade de selecionar várias células em sequência.
+Na reserva, a grade interna passou a utilizar dimensões menores para acomodar o número de salas e horários dentro do modal. A altura das linhas foi definida em 36 pixels e a dos cabeçalhos em 28 pixels. A rolagem horizontal permite alcançar todas as colunas quando a quantidade de salas excede a largura disponível.
+Também foram incorporados controles para seleção por linha, coluna e conjunto completo de células. Esses recursos tornam mais eficiente a escolha de múltiplos horários e salas sem exigir a marcação individual de cada célula.
+Na grade compacta, os indicadores de conteúdo foram abreviados para 1, A e R, correspondendo aos tipos de registro representados. A abreviação reduz a largura necessária para exibição das informações e preserva a legibilidade quando várias salas e horários são apresentados simultaneamente.
+A codificação visual foi uniformizada, utilizando amarelo, roxo, azul e cinza conforme o estado ou tipo de registro. As reservas utilizam o azul, os primeiros atendimentos são identificados em roxo e as demais condições seguem a padronização estabelecida pela interface. O objetivo é manter a distinção visual entre os registros sem exigir textos extensos dentro das células.
+5. Extração e integração dos formulários
+A integração das operações ao hub exigiu a separação dos formulários em componentes próprios. Essa abordagem permitiu reaproveitar os fluxos já existentes, mas adaptando sua apresentação para que recebessem a data, a sala e o horário escolhidos na grade.
+5.1. Formulário de agendamento regular
+O componente FormNovoAgendamento.tsx foi integrado ao hub para atender à criação de agendamentos regulares.
+O formulário recebe os dados da célula selecionada e executa o fluxo de criação correspondente. A confirmação e a apresentação do resultado permanecem sob responsabilidade do próprio formulário, enquanto o hub controla sua abertura e fechamento e atualiza a grade após a operação.
+Essa separação permite preservar as validações e os comportamentos específicos da criação de agendamentos sem manter a antiga tela como única porta de entrada para a operação.
+O formulário também participa do fluxo de retorno, recebendo as informações utilizadas para pré-preencher a nova sessão. A integração foi ajustada para preservar a apresentação de sucesso e a possibilidade de copiar os dados gerados após a criação.
+5.2. Formulário de primeiro atendimento
+O componente FormPrimeiroAtendimento.tsx foi criado a partir do formulário de primeiro atendimento existente, isolando a parte responsável pela criação sem alterar a tela antiga na mesma operação.
+O formulário trabalha com sessões do tipo Individual ou Grupo e com pacientes informados por nome, com prontuário HC opcional. Os pacientes são representados no formulário como entradas de nome e prontuário, pois o primeiro atendimento pode ocorrer antes de existir o vínculo definitivo com um cadastro de paciente.
+As principais validações preservadas foram:
+    • tipo de sessão obrigatório;
+    • pelo menos um paciente;
+    • nome obrigatório para cada paciente;
+    • proibição de nomes duplicados na lista;
+    • exatamente um paciente no tipo Individual;
+    • pelo menos um responsável;
+    • supervisor obrigatório.
+O payload é encaminhado a POST /agenda/primeiro-atendimento, contendo data, horário, sala, tipo de sessão, IDs dos responsáveis, supervisor 

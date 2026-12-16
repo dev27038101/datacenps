@@ -1,0 +1,487 @@
+
+        cur.execute("""
+            SELECT id, status, tipo_atendimento
+            FROM agendamentos WHERE id = %s
+        """, (agendamento_id,))
+        ag = cur.fetchone()
+        if not ag:
+            raise HTTPException(status_code=404, detail="Agendamento nao encontrado.")
+
+        if ag["tipo_atendimento"] == "R":
+            raise HTTPException(
+                status_code=400,
+                detail="Reservas devem ser excluidas pela tela de Reservas."
+            )
+
+        if ag["status"] == "F":
+            if not dados.senha:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Este agendamento tem frequencia processada. Informe sua senha."
+                )
+            cur.execute("SELECT senha_hash FROM colaboradores WHERE id = %s", (current_user["id"],))
+            u = cur.fetchone()
+            if not u or not u["senha_hash"] or not verify_password(dados.senha, u["senha_hash"]):
+                raise HTTPException(status_code=400, detail="Senha incorreta.")
+
+        cur.execute("DELETE FROM agendamentos WHERE id = %s", (agendamento_id,))
+        conn.commit()
+        cur.close()
+
+        return {"excluido": True, "agendamento_id": agendamento_id}
+    except HTTPException:
+        if conn: conn.rollback()
+        raise
+    except Exception as e:
+        if conn: conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+    finally:
+        if conn:
+            try: conn.close()
+            except Exception: pass
+
+
+@app.get("/agenda/disponibilidade", tags=["Agenda"])
+def disponibilidade_salas(
+    current_user: dict = Depends(get_current_user),
+    data_consulta: date = Query(..., description="Data no formato AAAA-MM-DD")
+):
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        cur.execute("SELECT id, numero FROM salas ORDER BY numero")
+        salas = cur.fetchall()
+
+        resultado = []
+        for sala in salas:
+            cur.execute("""
+                SELECT DISTINCT h.hora_inicio
+                FROM vw_agendamento_ocupado a
+                INNER JOIN horarios h ON a.horario_id = h.id
+                WHERE a.sala_id = %s
+                  AND a.data = %s
+                ORDER BY h.hora_inicio
+            """, (sala["id"], data_consulta))
+            ocupados = [row["hora_inicio"].strftime("%H:%M") for row in cur.fetchall()]
+
+            resultado.append({
+                "id": sala["id"],
+                "numero": sala["numero"],
+                "horarios_ocupados": ocupados
+            })
+
+        cur.close()
+        conn.close()
+
+        return {
+            "data": data_consulta.isoformat(),
+            "salas": resultado
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+# ============================================================
+# 3. AGENDA DO DIA (VISÃO OPERACIONAL) - CORRIGIDA (por paciente)
+# Exibe atendimentos reais (não reservas), incluindo acolhimentos
+# Cada paciente tem sua própria situação e retorno
+# ============================================================
+@app.get("/agenda/dia", tags=["Agenda"])
+def agenda_dia(
+    current_user: dict = Depends(get_current_user),
+    data_consulta: Optional[date] = Query(None, description="Data no formato AAAA-MM-DD. Se não informada, usa hoje.")
+):
+    try:
+        if not data_consulta:
+            data_consulta = date.today()
+
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # ============================================================
+        # 1. BUSCAR AGENDAMENTOS DO DIA (incluindo primeiros atendimentos)
+        # ============================================================
+        query = """
+            SELECT DISTINCT
+                a.id,
+                a.data,
+                h.hora_inicio,
+                h.hora_fim,
+                s.numero AS sala,
+                a.atendimento_id,
+                a.responsavel_id,
+                a.supervisor_id,
+                a.supervisor_2_id,
+                a.tipo_sessao,
+                a.status,
+                a.desmarcou,
+                a.aguardar_retorno,
+                vc.categoria AS categoria
+            FROM agendamentos a
+            INNER JOIN horarios h ON a.horario_id = h.id
+            INNER JOIN salas s ON a.sala_id = s.id
+            LEFT JOIN atendimentos at_ind ON a.atendimento_id = at_ind.id
+            LEFT JOIN atendimento_agenda aa ON a.id = aa.agendamento_id
+            LEFT JOIN agendaprimeiroatendimento pa ON a.id = pa.agendamento_id
+            LEFT JOIN vw_agendamento_categoria vc ON vc.agendamento_id = a.id
+            WHERE a.data = %s
+              AND (a.status IS NULL OR a.status != 'C')
+              -- Cascas vazias (9 casos historicos de Grupo-familia,
+              -- 2010-2015): AGENDA com data/hora/sala/profissional mas
+              -- SEM paciente em nenhuma tabela satelite (atendimento_id,
+              -- atendimento_agenda, agendaprimeiroatendimento). Nao
+              -- aparecem aqui nem no Access original (mesmo filtro).
+              -- Investigados em 27/10/2026, dados irrecuperaveis.
+              -- Ver bloco 6.17 do gerar_contexto_ia.sh.
+              AND (
+                  a.atendimento_id IS NOT NULL
+                  OR aa.agendamento_id IS NOT NULL
+                  OR pa.agendamento_id IS NOT NULL
+              )
+            ORDER BY h.hora_inicio
+        """
+        cur.execute(query, (data_consulta,))
+        rows = cur.fetchall()
+
+        if not rows:
+            return {
+                "data": data_consulta.isoformat(),
+                "resumo": {
+                    "total": 0,
+                    "freq": {"pendente": 0},
+                    "retorno": {"pendente": 0}
+                },
+                "agendamentos": []
+            }
+
+        resultado = []
+        hoje = date.today()
+        hora_atual = datetime.now().time()
+        total = 0
+        pendentes_freq = 0
+        pendentes_retorno = 0
+
+        # ── Pré-carga batch (evita N+1) ──
+        ag_ids = [r["id"] for r in rows]
+
+        # Cache status_atendimento (tabela domínio, ~6 linhas)
+        cur.execute("SELECT id, descricao FROM status_atendimento")
+        mapa_status_at = {r["id"]: r["descricao"] for r in cur.fetchall()}
+
+        # Pacientes de todos os agendamentos (batch)
+        pac_batch = _buscar_pacientes_batch(cur, ag_ids, incluir_frequencia=True)
+
+        # Responsáveis de todos os agendamentos (batch)
+        cur.execute("""
+            SELECT DISTINCT
+                v.agendamento_id,
+                v.responsavel_id,
+                c.nome,
+                v.frequencia_sigla
+            FROM vw_agendamento_responsavel v
+            INNER JOIN colaboradores c ON c.id = v.responsavel_id
+            WHERE v.agendamento_id = ANY(%s)
+            ORDER BY v.agendamento_id, c.nome
+        """, (ag_ids,))
+        resp_por_ag = {}
+        for r in cur.fetchall():
+            resp_por_ag.setdefault(r["agendamento_id"], []).append({
+                "responsavel_id": r["responsavel_id"],
+                "nome": r["nome"],
+                "frequencia": r["frequencia_sigla"],
+            })
+
+        # Próximos agendamentos futuros de todos os pacientes da agenda (batch)
+        pac_ids_do_dia = set()
+        for _ag_id, (pacs, _fonte) in pac_batch.items():
+            for _p in pacs:
+                if _p.get("id") is not None:
+                    pac_ids_do_dia.add(_p["id"])
+
+        proximos_por_pac = {}  # paciente_id -> [(data, hora_inicio), ...] ordenado
+        if pac_ids_do_dia:
+            cur.execute("""
+                SELECT DISTINCT
+                    at.paciente_id,
+                    ag.data,
+                    h.hora_inicio
+                FROM agendamentos ag
+                INNER JOIN horarios h ON ag.horario_id = h.id
+                INNER JOIN (
+                    SELECT ag2.id AS ag_id, at2.paciente_id
+                    FROM agendamentos ag2
+                    INNER JOIN atendimentos at2 ON ag2.atendimento_id = at2.id
+                    UNION
+                    SELECT ag2.id, at2.paciente_id
+                    FROM agendamentos ag2
+                    INNER JOIN atendimento_agenda aa2 ON ag2.id = aa2.agendamento_id
+                    INNER JOIN atendimentos at2 ON aa2.atendimento_id = at2.id
+                ) at ON at.ag_id = ag.id
+                WHERE at.paciente_id = ANY(%s)
+                  AND ag.data >= %s
+                  AND (ag.status IS NULL OR ag.status != 'C')
+                ORDER BY at.paciente_id, ag.data, h.hora_inicio
+            """, (list(pac_ids_do_dia), data_consulta))
+            for r in cur.fetchall():
+                proximos_por_pac.setdefault(r["paciente_id"], []).append(
+                    (r["data"], r["hora_inicio"])
+                )
+
+        for row in rows:
+            ag_id = row["id"]
+            atendimento_id = row["atendimento_id"]
+            hora_inicio = row["hora_inicio"]
+            hora_fim = row["hora_fim"]
+            sala = row["sala"] or ""
+            tipo_sessao = row["tipo_sessao"]
+            status = row["status"] or "A"
+            desmarcou = row["desmarcou"]
+            aguardar_retorno = row["aguardar_retorno"] == "Sim"
+
+            # ============================================================
+            # 2. BUSCAR PACIENTES (união real: convertidos + não-convertidos)
+            # ============================================================
+            pacientes, fonte = pac_batch.get(ag_id, ([], None))
+
+            if not pacientes:
+                continue
+
+            total += 1
+
+            # ============================================================
+            # 3. PROCESSAR CADA PACIENTE COM SEU STATUS E RETORNO
+            # ============================================================
+            pacientes_com_detalhes = []
+            tem_pendencia_freq = False  # para o agendamento
+
+            for p in pacientes:
+                # 3.1. Situação do atendimento para este paciente
+                situacao_atendimento_paciente = None
+                if p["status_atendimento_id"]:
+                    situacao_atendimento_paciente = mapa_status_at.get(p["status_atendimento_id"])
+
+                # Se for primeiro atendimento e não tiver status, usa 'Primeiros Atend.'
+                if not situacao_atendimento_paciente and fonte == 'primeiro_atendimento':
+                    situacao_atendimento_paciente = 'Primeiros Atend.'
+
+                # 3.2. Calcular retorno para este paciente
+                retorno_paciente = None
+                if situacao_atendimento_paciente == "Em andamento" and p["id"] is not None:
+                    # Lookup no cache batch de próximos agendamentos
+                    for _data_cand, _hora_cand in proximos_por_pac.get(p["id"], []):
+                        if _data_cand > data_consulta or (
+                            _data_cand == data_consulta and _hora_cand > hora_inicio
+                        ):
+                            retorno_paciente = (
+                                f"{_data_cand.strftime('%d/%m/%Y')} - "
+                                f"{_hora_cand.strftime('%H:%M')}"
+                            )
+                            break
+                else:
+                    # Para qualquer outro status, retorna o próprio status
+                    retorno_paciente = situacao_atendimento_paciente if situacao_atendimento_paciente else None
+
+                # 3.3. Determinar nome_paciente (nome original em pa)
+                #    - Para não-convertido: é o próprio p["nome"] (que veio de pa)
+                #    - Para convertido: buscar via similaridade de nome em pa com virou_paciente=true
+                nome_paciente_pa = None
+                if p["id"] is None:
+                    nome_paciente_pa = p["nome"].strip() if p["nome"] else None
+                else:
+                    cur.execute("""
+                        SELECT pa.nome_paciente,
+                               similarity(unaccent(pa.nome_paciente), unaccent(%s)) AS score
+                        FROM agendaprimeiroatendimento pa
+                        WHERE pa.agendamento_id = %s
+                          AND pa.virou_paciente = true
+                        ORDER BY score DESC
+                        LIMIT 1
+                    """, (p["nome"], ag_id))
+                    row_pa = cur.fetchone()
+                    if row_pa and row_pa["score"] is not None and float(row_pa["score"]) >= 0.5:
+                        nome_paciente_pa = row_pa["nome_paciente"]
+
+                # 3.4. Monta objeto do paciente com detalhes
+                pacientes_com_detalhes.append({
+                    "paciente_id": p["id"],
+                    "atendimento_id": p.get("atendimento_paciente_id"),
+                    "nome_paciente": nome_paciente_pa,
+                    "prontuario": p["prontuario"],
+                    "prontuario_hc": p["prontuario_hc"],
+                    "nome": p["nome"].strip() if p["nome"] else "",
+                    "frequencia": p.get("frequencia_sigla"),
+                    "situacao_atendimento": situacao_atendimento_paciente,
+                    "retorno": retorno_paciente
+                })
+
+                # 3.4. Pendências por paciente (para o resumo do agendamento)
+                # Sessão Pendente (mesma regra do alerta amarelo no frontend):
+                #   status = 'A' E já passou 15 min do início da sessão
+                # Não exige que seja hoje nem que já tenha terminado.
+                if status == 'A' and hora_inicio:
+                    gate = datetime.combine(data_consulta, hora_inicio) + timedelta(minutes=15)
+                    if datetime.now() >= gate:
+                        tem_pendencia_freq = True
+
+                # Retorno pendente: só faz sentido depois que a frequência foi processada.
+                # Antes disso o operador não sabe se a sessão ocorreu, e portanto a
+                # ausência de retorno não é necessariamente uma pendência.
+                if (
+                    status == 'F'
+                    and situacao_atendimento_paciente == "Em andamento"
+                    and not retorno_paciente
+                ):
+                    pendentes_retorno += 1
+
+            # Se o agendamento tem pelo menos um paciente com frequência pendente, conta uma vez
+            if tem_pendencia_freq:
+                pendentes_freq += 1
+
+            # ============================================================
+            # 4. RESPONSÁVEIS (já carregados em batch no pré-loop)
+            # ============================================================
+            responsaveis = resp_por_ag.get(ag_id, [])
+
+            # ============================================================
+            # 5. ORDENAR PACIENTES (com prontuário primeiro)
+            # ============================================================
+            pacientes_com_detalhes = sorted(
+                pacientes_com_detalhes,
+                key=lambda x: (x["prontuario"] is None, x["prontuario"] or 0)
+            )
+
+            # ============================================================
+            # 6. ADICIONAR AO RESULTADO
+            # ============================================================
+            resultado.append({
+                "id": ag_id,
+                "horario": hora_inicio.strftime("%H:%M") if hora_inicio else "",
+                "sala": sala,
+                "pacientes": pacientes_com_detalhes,  # agora com situação e retorno por paciente
+                "tipo_sessao": tipo_sessao,
+                "responsaveis": responsaveis,
+                "status": status,
+                "status_agendamento": status,
+                "categoria": row.get("categoria"),
+                "desmarcou": desmarcou,
+                "aguarda_retorno": aguardar_retorno
+            })
+
+        cur.close()
+        conn.close()
+
+        # ============================================================
+        # 7. ORDENAÇÃO FINAL
+        # ============================================================
+        def chave_ordenacao(item):
+            prontuarios = [p["prontuario"] for p in item["pacientes"] if p["prontuario"] is not None]
+            menor_prontuario = min(prontuarios) if prontuarios else 0
+            primeiro_nome = item["pacientes"][0]["nome"] if item["pacientes"] else ""
+            return (item["horario"], item["sala"], menor_prontuario, primeiro_nome)
+
+        resultado.sort(key=chave_ordenacao)
+
+        return {
+            "data": data_consulta.isoformat(),
+            "resumo": {
+                "total": total,
+                "freq": {
+                    "pendente": pendentes_freq
+                },
+                "retorno": {
+                    "pendente": pendentes_retorno
+                }
+            },
+            "agendamentos": resultado
+        }
+
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+# ============================================================
+# 3.1. REGISTRAR FREQUÊNCIA DO ATENDIMENTO (POST)
+# Grava a frequência de responsáveis e pacientes de um agendamento.
+# Atualiza:
+#   - agenda_responsaveis (por responsável)
+#   - agendaprimeiroatendimento.frequencia_id (por nome_paciente)
+#   - atendimento_agenda.tipo_frequencia_id (para pacientes convertidos)
+#   - agendamentos.status = 'F'
+#   - agendamentos.desmarcou = true (se houver DESM)
+#
+# Regras de consistência:
+#   1. Se algum responsável é DESM (2) → TODOS devem ser DESM.
+#   2. Se 1 responsável é NC (3) → pelo menos 1 outro deve ser COMP.
+#   3. Se nenhum responsável é COMP → todos devem ser DESM.
+#   4. Paciente só pode ser COMP (1) se pelo menos 1 responsável for COMP.
+#   5. Todos os tipo_frequencia_id devem estar em {1,2,3,4}.
+# ============================================================
+
+# ============================================================
+# SOBREPOSIÇÃO DE PESSOA (Item 2 do backlog — 11/11/2026)
+#
+# Detecta quando um paciente (por ID ou por nome, no caso de PA)
+# ou um responsável (por ID) já está em outro agendamento ativo
+# no mesmo (data, horario).
+#
+# Regra de "agendamento ativo": status != 'C' E NÃO é o caso
+# de "100% desmarcado":
+#   desmarcou = true
+#   AND todos responsáveis DESM (se houver responsáveis)
+#   AND todos pacientes DESM (se houver pacientes, AA ou PA)
+# É a regra estrita AND (mais conservadora que a 6.22, que usa OR).
+# ============================================================
+def _detectar_conflitos_pessoa(
+    cur,
+    data_ref,
+    horario_id: int,
+    pacientes_ids=None,
+    nomes_pacientes=None,
+    responsaveis_ids=None,
+    excluir_agendamento_id=None,
+):
+    """
+    Retorna lista de conflitos: [{tipo, nome, sala, horario, agendamento_id}].
+    tipo: 'paciente' | 'paciente_pa' | 'responsavel'
+    """
+    conflitos = []
+
+    # Normaliza nomes de PA (para comparação por unaccent)
+    nomes_norm = None
+    if nomes_pacientes:
+        nomes_norm = [n.strip().lower() for n in nomes_pacientes if n and n.strip()]
+        if not nomes_norm:
+            nomes_norm = None
+
+    # Se não há ninguém a verificar, retorna vazio (fast path)
+    if not pacientes_ids and not nomes_norm and not responsaveis_ids:
+        return []
+
+    # Candidatos: agendamentos na mesma data+horário, ativos,
+    # exceto o próprio (se excluir_agendamento_id fornecido).
+    cur.execute("""
+        SELECT
+            a.id, a.desmarcou,
+            s.numero AS sala,
+            h.hora_inicio
+        FROM agendamentos a
+        INNER JOIN salas s ON s.id = a.sala_id
+        INNER JOIN horarios h ON h.id = a.horario_id
+        WHERE a.data = %s
+          AND a.horario_id = %s
+          AND (a.status IS NULL OR a.status != 'C')
+          AND (%s::int IS NULL OR a.id != %s)
+    """, (data_ref, horario_id, excluir_agendamento_id, excluir_agendamento_id))
+    candidatos = cur.fetchall()
+
+    for cand in candidatos:
+        ag_id = cand["id"]
+
+        # Verificar se este agendamento é "100% desmarcado" — se for, ignora
+        cur.execute("""
+            SELECT
+                (SELECT COUNT(*) FROM agenda_responsaveis
+                 WHERE agendamento_id = %s) AS n_resp,
+                (SELECT COUNT(*) FROM agenda_responsaveis ar
+                 INNER JOIN tipo_frequencia tf ON t

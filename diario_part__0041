@@ -1,0 +1,120 @@
+ação da grade dentro do FormReserva.
+Quando o operador permanece na data original do hub, a grade utiliza os dados recebidos do componente pai. Após uma operação, a chamada onSucesso solicita a atualização da ocupação no hub, e os novos dados retornam ao formulário.
+Quando o operador muda a data no próprio modal, a grade passa a utilizar os dados obtidos pela consulta interna, representados por ocupacaoInterna. Nesse caso, a atualização da ocupação da data original no componente pai não atualiza automaticamente a consulta interna da data escolhida.
+Como consequência, a gravação ou exclusão podia ser efetivada no banco, enquanto a grade continuava apresentando visualmente a ocupação anterior. O usuário esclareceu que, ao mudar para outra data e depois retornar à data em que realizou a operação, as alterações apareciam corretamente. Isso confirmou que o problema relatado era, naquele cenário, de atualização visual, e não necessariamente de persistência dos dados.
+A solução planejada consistiu em extrair a função de atualização da consulta interna, utilizando refetchOcupacaoInterna, e chamá-la após as operações de gravação e exclusão, além da atualização já utilizada para a lista de reservas.
+Entretanto, o diagnóstico final revelou que o ajuste não estava completo no arquivo atual.
+Na consulta interna, o código continuava desestruturando somente o campo dados:
+const { dados: ocupacaoInterna } = useApiQuery(...)
+Por outro lado, o fluxo de exclusão já continha a chamada:
+refetchOcupacaoInterna();
+sem que a função correspondente estivesse definida nessa desestruturação. O resultado observado foi o erro refetchOcupacaoInterna is not defined.
+Esse erro ocorreu depois que a exclusão havia sido efetivamente realizada: o registro desapareceu da lista e foi removido do banco, mas a execução falhou no momento de atualizar a ocupação. Como consequência, a chamada posterior onSucesso também não era alcançada, impedindo a atualização da grade do componente pai.
+A saída de diagnóstico apresentada ao final do diário confirmou essa divergência entre a variável utilizada e a variável disponibilizada pelo hook.
+Na gravação, o bloco ainda apresentava o fluxo anterior, baseado na atualização da lista de reservas e na chamada onSucesso, sem a atualização explícita da ocupação interna. Portanto, o mesmo problema de atualização após mudança de data não poderia ser considerado resolvido.
+6.3. Conflito de disponibilidade observado após os ajustes
+Durante os testes subsequentes, foi relatado também um erro ao tentar criar novas reservas:
+Sala já ocupada para os parâmetros selecionados. 1 conflito(s) encontrado(s).
+O erro ocorreu mesmo quando o operador acreditava estar selecionando uma célula livre na interface.
+O comportamento foi registrado como uma regressão a investigar, mas o diário não apresenta evidências suficientes para determinar sua causa com segurança. A possibilidade de relação com uma grade desatualizada precisa ser considerada, mas não foi confirmada de forma conclusiva.
+É necessário distinguir esse erro da falha de referência já identificada. A ausência de refetchOcupacaoInterna explica diretamente a interrupção da atualização após a exclusão; ela não demonstra, por si só, por que o backend detectou um conflito na operação de criação.
+Assim, a validação desse segundo comportamento deverá considerar separadamente a data escolhida, as células efetivamente enviadas ao backend e a disponibilidade real registrada no banco.
+A correção do problema de atualização visual também não deve ser tratada como suficiente para encerrar a investigação do conflito até que o fluxo de criação volte a apresentar resultados coerentes.
+7. Estado do projeto ao final de 20/10/2026
+O trabalho do dia avançou de maneira significativa na implementação do E5, mas não chegou ao encerramento funcional completo da tarefa.
+O estado registrado pode ser resumido da seguinte forma:
+Componente ou atividade	Estado ao final do diário
+PATCH /agenda/agendamentos/{id}	Implementação registrada; validação funcional completa ainda a confirmar
+DELETE /agenda/agendamentos/{id}	Implementação registrada; regras de senha e separação das reservas estabelecidas
+Enriquecimento do histórico de agendamentos	Implementado e validado com exemplos de resposta
+Uso compartilhado de vw_agendamento_categoria	Consolidado nos pontos de consulta registrados
+ModalExcluirAgendamento.tsx	Criado
+ModalEditarAgendamento.tsx	Criado
+Ações de edição e exclusão no histórico	Integradas ao fluxo do frontend
+Botão Editar em ModalDetalheCelula	Integrado ao hub
+ModalGerenciarAtendimento.tsx	Criado e integrado; caso tipo_atendimento = 'F' ainda pendente de correção e teste
+Formulário de reservas com seletor de data	Implementado e submetido aos primeiros testes
+Atualização da grade interna após mudança de data	Pendente; a referência refetchOcupacaoInterna não está corretamente definida no código diagnosticado
+Erro de disponibilidade na criação de reservas	Relatado; causa ainda não confirmada
+Retorno de primeiro atendimento convertido	Correção planejada, ainda pendente de diagnóstico e teste final
+Os ajustes implementados mantiveram a direção arquitetural definida nos dias anteriores: centralizar as operações no hub, reutilizar componentes, manter as regras de elegibilidade no backend e utilizar uma classificação compartilhada para os históricos.
+A principal ressalva é que a existência dos endpoints e dos componentes não equivale à conclusão funcional do E5. A edição e a exclusão precisam ser verificadas por meio dos diferentes pontos de entrada, dos casos de senha, dos agendamentos em grupo e das restrições de elegibilidade. Da mesma forma, os problemas encontrados no formulário de reservas precisam ser encerrados antes que essa parte do trabalho seja considerada concluída.
+8. Pendências e sequência de continuidade
+A continuidade deverá começar pelos problemas concretos que permaneceram abertos, mantendo a prática de alterar e testar um ponto de cada vez.
+A primeira providência é corrigir a referência a refetchOcupacaoInterna no FormReserva.tsx, disponibilizando a função na desestruturação do hook e assegurando que a atualização seja chamada depois tanto da gravação quanto da exclusão. Em seguida, devem ser executados novamente os testes de atualização na mesma data, de mudança para outra data e de retorno à data original.
+A tentativa de criar reservas em células aparentemente livres também precisa ser repetida após a correção, distinguindo o estado visual da grade da disponibilidade efetivamente confirmada no backend.
+Depois, devem ser retomados os dois ajustes do fluxo do E5 que não chegaram à conclusão:
+    1. corrigir o gerenciamento de agendamentos com tipo_atendimento = 'F', fazendo o modal carregar o histórico do paciente convertido;
+    2. corrigir o retorno de primeiro atendimento convertido, para que a interface abra o formulário correspondente ao paciente específico.
+Por fim, será necessário executar os testes de fechamento do E5: edição de agendamento elegível, rejeição da edição de registros não elegíveis, exclusão sem senha e com senha, comportamento de grupos, atualização dos históricos e atualização da grade após cada operação.
+As melhorias restantes de infraestrutura, auditoria, RBAC, histórico de mudanças de status e exclusão definitiva das telas obsoletas permanecem no horizonte anteriormente estabelecido e não devem ser confundidas com o fechamento desta etapa.
+Síntese final
+O dia 20 de outubro de 2026 marcou a transição do hub de ocupação de uma interface concentrada na criação e consulta para uma estrutura que também incorpora o gerenciamento dos agendamentos existentes. Foram implementados os componentes essenciais da edição e exclusão, ampliadas as respostas do backend e consolidada a utilização da classificação compartilhada.
+A jornada também revelou que a integração de componentes reutilizáveis precisa ser acompanhada por testes específicos de atualização de estado. No formulário de reservas, uma operação pode ser persistida corretamente sem que a grade reflita imediatamente o resultado, enquanto uma falha na atualização pode interromper o restante do fluxo da interface.
+Por isso, o encerramento do dia não deve ser caracterizado como conclusão definitiva do E5. A implementação principal avançou, mas o trabalho permanece em fase de verificação e correção de regressões. A prioridade seguinte é restabelecer a atualização correta da grade de reservas, resolver os dois comportamentos pendentes do gerenciamento de atendimentos e, então, concluir os testes funcionais da edição e exclusão antes de prosseguir para as demais frentes do projeto.
+
+Capítulo 39 — Aperfeiçoamento dos fluxos de agendamento, modularização dos formulários e consolidação do hub do CENPS — 21/10/2026
+1. Continuidade do desenvolvimento e objetivos do dia
+Os trabalhos de 21 de outubro de 2026 deram continuidade à implementação do E5 e à reorganização dos fluxos de agendamento do CENPS. A base existente já dispunha de um hub unificado de ocupação, dos endpoints de edição e exclusão de agendamentos e dos componentes necessários para consultar e administrar os registros.
+A jornada concentrou-se em quatro frentes principais: corrigir problemas de atualização da grade de reservas; reforçar as validações relacionadas à composição de grupos; reorganizar os componentes de histórico, agendamento e retorno para reduzir duplicações; e concluir a integração do hub com os novos modais.
+O trabalho também procurou eliminar comportamentos residuais da arquitetura anterior. O retorno de pacientes, que anteriormente dependia de parâmetros na URL do hub, passou a ser tratado localmente pela própria tela Agenda do Dia. Em paralelo, os formulários de criação, reserva e gerenciamento foram reorganizados para permitir reutilização sem a necessidade de abrir modais aninhados.
+As alterações foram conduzidas mediante patches localizados, cópias de segurança dos arquivos modificados, validação do TypeScript e testes funcionais progressivos. Ao final, os principais fluxos do frontend foram testados e considerados funcionais, embora algumas pendências de comportamento visual e validação do backend tenham permanecido para continuidade.
+2. Correções no formulário de reservas
+2.1. Diagnóstico da atualização incompleta da grade
+Uma das primeiras pendências retomadas foi o comportamento de atualização do FormReserva.tsx depois da criação ou exclusão de reservas em uma data diferente daquela originalmente selecionada no hub.
+O formulário havia recebido anteriormente um seletor de data interno, permitindo ao operador mudar a data sem fechar o modal. Para suportar essa funcionalidade, passou a manter um estado próprio, dataInterna, e a consultar a ocupação correspondente quando a data selecionada diferia daquela recebida do componente pai.
+Essa separação introduziu dois caminhos para atualizar a grade:
+    • Quando o operador permanecia na data original, a grade utilizava os dados fornecidos pelo hub.
+    • Quando o operador alterava a data dentro do formulário, a grade utilizava os dados da consulta interna, armazenados em ocupacaoInterna.
+O problema ocorria porque a atualização do componente pai não atualizava automaticamente a consulta interna. Assim, uma operação podia ser efetivamente gravada ou excluída no banco de dados enquanto a grade continuava apresentando visualmente a ocupação anterior.
+O usuário havia confirmado que, ao trocar para outra data e retornar à data da operação, as alterações apareciam corretamente. A falha, portanto, estava na atualização imediata da interface, e não necessariamente na persistência dos dados.
+2.2. Correção de refetchOcupacaoInterna
+A investigação identificou uma inconsistência entre a função chamada nos fluxos de gravação e exclusão e a função efetivamente disponibilizada pelo hook useApiQuery.
+O código chamava refetchOcupacaoInterna(), mas a função não havia sido extraída na desestruturação da consulta interna. Isso provocava o erro:
+refetchOcupacaoInterna is not defined
+No fluxo de exclusão, a operação podia ser concluída no banco e a lista de reservas ser atualizada, mas a execução falhava antes de alcançar onSucesso?.(). Como essa chamada era responsável por solicitar a atualização do hub, a falha interrompia a sequência de atualização da interface.
+Foi preparado um patch idempotente em FormReserva.tsx, com três ajustes:
+    1. Disponibilizar refetchOcupacaoInterna na desestruturação do hook responsável pela ocupação interna.
+    2. Atualizar a ocupação interna após a gravação de reservas.
+    3. Atualizar a ocupação interna após a exclusão de reservas, preservando também a atualização da lista e a chamada de sucesso do componente pai.
+A ordem de execução passou a contemplar a atualização da consulta interna e a comunicação com o hub após a operação. Na data original, a atualização do componente pai permanece como referência principal; nas demais datas, a consulta interna também precisa ser revalidada.
+A correção da variável eliminou a causa identificada para o erro de referência e para a interrupção prematura do fluxo de atualização. Os testes posteriores do frontend indicaram funcionamento geral dos fluxos, embora a documentação não contenha uma matriz independente de testes para cada combinação de gravação, exclusão e mudança de data.
+O erro de disponibilidade observado durante as tentativas anteriores também foi relacionado à possibilidade de utilização de uma grade desatualizada. A validação definitiva de conflitos deve, contudo, distinguir esse efeito visual de eventuais conflitos reais identificados pelo backend.
+2.3. Correção da pré-seleção ao abrir o gerenciamento de uma reserva
+Outro problema surgiu no acesso à reserva por meio do botão Editar apresentado no modal de detalhes de uma célula ocupada.
+A rotina handleEditarCelulaOcupada, no ramo correspondente às reservas, preenchia celulaVazia com a própria célula da reserva existente. Como o formulário de reservas interpretava essa informação como uma nova seleção, a ocupação existente podia ser enviada novamente para a criação, provocando conflito consigo mesma.
+A correção foi restrita ao caminho de gerenciamento da reserva: ao clicar em Editar sobre uma reserva existente, o formulário passa a abrir sem pré-selecionar a célula ocupada.
+Essa alteração não elimina a pré-seleção utilizada na criação normal. Quando o operador clica em uma célula livre e escolhe reservar a sala, a célula clicada continua sendo pré-selecionada na grade interna.
+A diferença entre os dois fluxos ficou estabelecida da seguinte forma:
+    • Nova reserva a partir de célula livre: abre o formulário com a célula escolhida já selecionada.
+    • Gerenciamento de reserva existente: abre o mesmo formulário com a grade interna inicialmente sem seleção.
+Não foi criada uma tela independente de edição de reserva. O formulário continua reunindo a consulta das reservas existentes, sua exclusão e a criação de novas reservas, inclusive para múltiplas datas.
+Essa decisão preserva a regra de design já estabelecida: alterar uma reserva significa excluir a reserva incorreta e recriá-la com os dados corretos, e não editar diretamente o registro existente.
+Os testes funcionais realizados no frontend confirmaram o funcionamento geral dos fluxos de reserva após os ajustes.
+3. Validações para agendamentos do tipo Grupo e Grupo-família
+3.1. Implementação das validações no backend
+Durante as investigações anteriores sobre retornos e composição de grupos, foi identificada a possibilidade de criar sessões do tipo Grupo com apenas um paciente. O mesmo problema existia para os primeiros atendimentos e para os agendamentos regulares, embora as duas operações utilizem endpoints distintos.
+A regra foi implementada em duas partes.
+A1 — Primeiro atendimento
+No endpoint POST /agenda/primeiro-atendimento, foi acrescentada a validação que exige pelo menos dois pacientes quando a sessão é do tipo Grupo.
+A tentativa de criar um grupo com apenas um participante deve ser recusada com a mensagem:
+Sessão do tipo Grupo exige pelo menos 2 pacientes.
+Os testes registrados para A1 tiveram quatro cenários, todos aprovados. O caso de grupo com apenas um participante foi recusado com a mensagem esperada, enquanto os demais casos previstos nesse conjunto passaram pelas verificações correspondentes.
+A2 — Agendamento regular
+No endpoint POST /agenda/novo-agendamento, foi acrescentada a validação para impedir a criação de agendamentos regulares dos tipos Grupo ou Grupo-família com menos de dois pacientes.
+A regra também precisa preservar os controles anteriores. Em particular, o tipo Familiar continua sujeito à exigência de exatamente um paciente, de modo que o reforço para grupos não altere indevidamente as demais modalidades.
+A inclusão dessas validações no backend é importante porque a integridade da operação não deve depender exclusivamente do comportamento dos formulários. Mesmo que o frontend impeça uma tentativa inválida, o backend deve continuar verificando as condições antes de gravar os dados.
+3.2. Situação dos testes de A2
+O histórico registra uma primeira rodada de testes em que os casos destinados ao endpoint de agendamento regular foram enviados incorretamente para /agenda/primeiro-atendimento. As respostas 422 resultantes não avaliaram a regra A2, pois os payloads não correspondiam ao endpoint chamado.
+Depois, o primeiro teste corrigido, para um agendamento individual em 23/10/2026 às 08:00, foi recusado porque a sala 07 já estava ocupada. Esse resultado não demonstrou falha da validação de Grupo; indicou apenas que o horário escolhido não estava disponível.
+Em seguida, foram consultados horários livres para novembro, e foram identificadas vinte combinações disponíveis entre 03/11 e 06/11/2026, permitindo preparar uma nova sequência de testes sem o conflito anterior.
+Entretanto, o registro cronológico detalhado não contém as respostas finais individuais de todos os casos corrigidos. Por esse motivo, A2 fica documentada como implementada no backend, com a comprovação integral da bateria de testes ainda a reconciliar no registro de execução. Não se deve confundir as respostas 422 da primeira rodada nem o conflito de horário com uma validação bem-sucedida da regra nova.
+3.3. Validações no frontend e retorno de grupos parcialmente convertidos
+Na investigação dos dois formulários, foi verificado que a validação de composição mínima já existia em FormNovoAgendamento e FormPrimeiroAtendimento, por meio da função pendencias().
+Assim, as validações A3 e A4 não exigiram um novo patch. O comportamento existente utiliza a caixa de pendências e impede a operação enquanto as condições obrigatórias não forem satisfeitas.
+Também foi verificada a lógica relacionada ao retorno de grupos parcialmente convertidos. A regra deve considerar os pacientes individualmente, e não apenas o tipo geral do agendamento, pois um grupo pode conter participantes já convertidos em pacientes e outros ainda sem prontuário.
+Foram identificados os seguintes comportamentos esperados:
+    • Quando vários participantes já estão convertidos, o retorno deve incluir os participantes elegíveis e informar a exclusão daqueles que não possuem prontuário.
+    • Quando somente um participante de um Grupo ou Grupo-família possui prontuário, o retorno deve ser ajustado para Individual, acompanhado do aviso correspondente.
+    • Quando o paciente específico que originou o retorno ainda não está convertido, deve ser utilizado o fluxo de primeiro atendimento.
+A inspeção dos componentes mostrou que a lógica de aviso e ajuste para grupos parcialmente convertidos já estava presente no fluxo anterior da grade. No novo componente de retorno, a escolha do formulário também passou a co

@@ -1,0 +1,382 @@
+1 END) AS faixa_infantil,
+                COUNT(CASE WHEN faixa = 'Adolescente' THEN 1 END) AS faixa_adolescente,
+                COUNT(CASE WHEN faixa = 'Adulto' THEN 1 END) AS faixa_adulto,
+                COUNT(CASE WHEN faixa = 'Idoso' THEN 1 END) AS faixa_idoso
+            FROM sup_pac_dados
+            GROUP BY supervisor_id
+        ),
+        sup_acolh_agendados AS (
+            SELECT 
+                sa.sup_id AS supervisor_id,
+                COUNT(DISTINCT sa.agendamento_id) AS qtd
+            FROM sup_agendamentos sa
+            INNER JOIN agendaprimeiroatendimento pa ON pa.agendamento_id = sa.agendamento_id
+            GROUP BY sa.sup_id
+        ),
+        sup_acolh_realizados AS (
+            SELECT 
+                sa.sup_id AS supervisor_id,
+                COUNT(DISTINCT sa.agendamento_id) AS qtd
+            FROM sup_agendamentos sa
+            INNER JOIN agendaprimeiroatendimento pa ON pa.agendamento_id = sa.agendamento_id
+            INNER JOIN tipo_frequencia tf ON pa.frequencia_id = tf.id
+            WHERE tf.sigla = 'COMP' AND pa.virou_paciente = true
+            GROUP BY sa.sup_id
+        ),
+        por_supervisor AS (
+            SELECT
+                c.id AS supervisor_id,
+                c.nome AS supervisor_nome,
+                f.descricao AS supervisor_funcao,
+                COALESCE(r.pacientes_atendidos, 0) AS pacientes_atendidos,
+                COALESCE(r.sexo_f, 0) AS sexo_f,
+                COALESCE(r.sexo_m, 0) AS sexo_m,
+                COALESCE(r.faixa_infantil, 0) AS faixa_infantil,
+                COALESCE(r.faixa_adolescente, 0) AS faixa_adolescente,
+                COALESCE(r.faixa_adulto, 0) AS faixa_adulto,
+                COALESCE(r.faixa_idoso, 0) AS faixa_idoso,
+                COALESCE(aa.qtd, 0) AS acolhimentos_agendados,
+                COALESCE(ar.qtd, 0) AS acolhimentos_realizados
+            FROM colaboradores c
+            LEFT JOIN funcoes f ON c.funcao_id = f.id
+            LEFT JOIN sup_resumo r ON r.supervisor_id = c.id
+            LEFT JOIN sup_acolh_agendados aa ON aa.supervisor_id = c.id
+            LEFT JOIN sup_acolh_realizados ar ON ar.supervisor_id = c.id
+            WHERE c.supervisor = true
+              AND (
+                  r.supervisor_id IS NOT NULL 
+                  OR aa.supervisor_id IS NOT NULL 
+                  OR ar.supervisor_id IS NOT NULL
+              )
+        )
+
+        -- ============================================================
+        -- SELECT FINAL
+        -- ============================================================
+        SELECT
+            -- Grupo 1 (v2 — partição)
+            (SELECT COUNT(*) FROM agendamentos_mes) AS atendimentos_agendados,
+            ROUND(
+                (SELECT COUNT(*) FROM agendamentos_mes)::decimal / (SELECT total FROM dias_uteis),
+                2
+            ) AS media_agendados_por_dia,
+            (SELECT COUNT(*) FROM classificacao WHERE categoria = 'OK') AS atendimentos_realizados,
+            ROUND(
+                (SELECT COUNT(*) FROM classificacao WHERE categoria = 'OK')::decimal / (SELECT total FROM dias_uteis),
+                2
+            ) AS media_realizados_por_dia,
+            (SELECT COUNT(*) FROM classificacao WHERE categoria IN ('NC','NJ','FALTA','DESM')) AS faltas_desmarcacoes,
+            ROUND(
+                (SELECT COUNT(*) FROM classificacao WHERE categoria IN ('NC','NJ','FALTA','DESM'))::decimal / (SELECT total FROM dias_uteis),
+                2
+            ) AS media_faltas_desmarcacoes_por_dia,
+            (SELECT COUNT(*) FROM classificacao WHERE categoria = 'NOFREQ') AS sem_frequencia,
+            (SELECT COUNT(*) FROM classificacao WHERE categoria = 'INCONS') AS inconsistentes,
+
+            -- Grupo 2
+            (SELECT COUNT(*) FROM todas_frequencias WHERE freq = 'NC') AS faltas_justificadas,
+            ROUND(
+                (SELECT COUNT(*) FROM todas_frequencias WHERE freq = 'NC')::decimal / (SELECT total FROM dias_uteis),
+                2
+            ) AS media_faltas_justificadas_por_dia,
+            (SELECT COUNT(*) FROM todas_frequencias WHERE freq = 'NC/NJ') AS faltas_nao_justificadas,
+            ROUND(
+                (SELECT COUNT(*) FROM todas_frequencias WHERE freq = 'NC/NJ')::decimal / (SELECT total FROM dias_uteis),
+                2
+            ) AS media_faltas_nao_justificadas_por_dia,
+            (SELECT COUNT(*) FROM agendamentos_mes WHERE desmarcou = true) AS total_desmarcacoes,
+            ROUND(
+                (SELECT COUNT(*) FROM agendamentos_mes WHERE desmarcou = true)::decimal / (SELECT total FROM dias_uteis),
+                2
+            ) AS media_desmarcacoes_por_dia,
+
+            -- Grupo 3
+            (SELECT COUNT(*) FROM acolhimentos_agendados) AS acolhimentos_agendados,
+            ROUND(
+                (SELECT COUNT(*) FROM acolhimentos_agendados)::decimal / (SELECT total FROM dias_uteis),
+                2
+            ) AS media_acolhimentos_agendados_por_dia,
+            (SELECT COUNT(*) FROM acolhimentos_realizados) AS acolhimentos_realizados,
+            ROUND(
+                (SELECT COUNT(*) FROM acolhimentos_realizados)::decimal / (SELECT total FROM dias_uteis),
+                2
+            ) AS media_acolhimentos_realizados_por_dia,
+
+            -- Grupo 4
+            (SELECT COUNT(*) FROM pacientes_agenda) +
+            (SELECT COUNT(*) FROM pacientes_primeiro_nao_convertidos) AS pacientes_agendados,
+            (SELECT COUNT(*) FROM pacientes_atendidos_mes) AS pacientes_atendidos,
+            CASE 
+                WHEN (SELECT COUNT(*) FROM pacientes_atendidos_mes) > 0
+                THEN ROUND(
+                    (SELECT COUNT(*) FROM classificacao WHERE categoria = 'OK')::decimal / (SELECT COUNT(*) FROM pacientes_atendidos_mes),
+                    2
+                )
+                ELSE 0
+            END AS media_atendimentos_por_paciente,
+
+            -- Grupo 5
+            COALESCE((SELECT quantidade FROM status_pacientes WHERE situacao_atendimento = 'Alta'), 0) AS pacientes_alta,
+            COALESCE((SELECT quantidade FROM status_pacientes WHERE situacao_atendimento = 'Cancelado'), 0) AS pacientes_cancelados,
+            COALESCE((SELECT quantidade FROM status_pacientes WHERE situacao_atendimento = 'Encam. Fila Espera'), 0) AS pacientes_fila_espera,
+            COALESCE((SELECT quantidade FROM status_pacientes WHERE situacao_atendimento = 'Encam. Outro Local'), 0) AS pacientes_outro_local,
+
+            -- Grupo 6
+            (SELECT COALESCE(quantidade, 0) FROM sexo_pacientes WHERE sexo = 'F') AS sexo_feminino,
+            ROUND(
+                (SELECT COALESCE(quantidade, 0) FROM sexo_pacientes WHERE sexo = 'F')::decimal / NULLIF((SELECT COUNT(*) FROM pacientes_atendidos_mes), 0) * 100,
+                1
+            ) AS pct_sexo_feminino,
+            (SELECT COALESCE(quantidade, 0) FROM sexo_pacientes WHERE sexo = 'M') AS sexo_masculino,
+            ROUND(
+                (SELECT COALESCE(quantidade, 0) FROM sexo_pacientes WHERE sexo = 'M')::decimal / NULLIF((SELECT COUNT(*) FROM pacientes_atendidos_mes), 0) * 100,
+                1
+            ) AS pct_sexo_masculino,
+
+            -- Grupo 7
+            (SELECT COALESCE(quantidade, 0) FROM faixa_etaria WHERE faixa = 'Infantil') AS faixa_infantil,
+            ROUND(
+                (SELECT COALESCE(quantidade, 0) FROM faixa_etaria WHERE faixa = 'Infantil')::decimal / NULLIF((SELECT COUNT(*) FROM pacientes_atendidos_mes), 0) * 100,
+                1
+            ) AS pct_faixa_infantil,
+            (SELECT COALESCE(quantidade, 0) FROM faixa_etaria WHERE faixa = 'Adolescente') AS faixa_adolescente,
+            ROUND(
+                (SELECT COALESCE(quantidade, 0) FROM faixa_etaria WHERE faixa = 'Adolescente')::decimal / NULLIF((SELECT COUNT(*) FROM pacientes_atendidos_mes), 0) * 100,
+                1
+            ) AS pct_faixa_adolescente,
+            (SELECT COALESCE(quantidade, 0) FROM faixa_etaria WHERE faixa = 'Adulto') AS faixa_adulto,
+            ROUND(
+                (SELECT COALESCE(quantidade, 0) FROM faixa_etaria WHERE faixa = 'Adulto')::decimal / NULLIF((SELECT COUNT(*) FROM pacientes_atendidos_mes), 0) * 100,
+                1
+            ) AS pct_faixa_adulto,
+            (SELECT COALESCE(quantidade, 0) FROM faixa_etaria WHERE faixa = 'Idoso') AS faixa_idoso,
+            ROUND(
+                (SELECT COALESCE(quantidade, 0) FROM faixa_etaria WHERE faixa = 'Idoso')::decimal / NULLIF((SELECT COUNT(*) FROM pacientes_atendidos_mes), 0) * 100,
+                1
+            ) AS pct_faixa_idoso,
+
+            -- Grupo 8
+            (SELECT qtd FROM psicologos) AS psicologos_atenderam,
+            (SELECT qtd FROM estagiarios) AS estagiarios_atenderam,
+            (SELECT qtd FROM docentes) AS docentes_atenderam,
+            (SELECT qtd FROM supervisores) AS supervisores_atuaram,
+
+            -- Extra
+            (SELECT total FROM dias_uteis) AS dias_uteis_usado,
+
+            -- Grupo 9: Por Supervisor
+            (SELECT COALESCE(json_agg(json_build_object(
+                'supervisor_id', supervisor_id,
+                'supervisor_nome', supervisor_nome,
+                'supervisor_funcao', supervisor_funcao,
+                'pacientes_atendidos', pacientes_atendidos,
+                'pct_sexo_feminino', CASE WHEN pacientes_atendidos > 0 THEN ROUND(sexo_f::numeric / pacientes_atendidos * 100, 1) ELSE NULL END,
+                'pct_sexo_masculino', CASE WHEN pacientes_atendidos > 0 THEN ROUND(sexo_m::numeric / pacientes_atendidos * 100, 1) ELSE NULL END,
+                'pct_faixa_infantil', CASE WHEN pacientes_atendidos > 0 THEN ROUND(faixa_infantil::numeric / pacientes_atendidos * 100, 1) ELSE NULL END,
+                'pct_faixa_adolescente', CASE WHEN pacientes_atendidos > 0 THEN ROUND(faixa_adolescente::numeric / pacientes_atendidos * 100, 1) ELSE NULL END,
+                'pct_faixa_adulto', CASE WHEN pacientes_atendidos > 0 THEN ROUND(faixa_adulto::numeric / pacientes_atendidos * 100, 1) ELSE NULL END,
+                'pct_faixa_idoso', CASE WHEN pacientes_atendidos > 0 THEN ROUND(faixa_idoso::numeric / pacientes_atendidos * 100, 1) ELSE NULL END,
+                'acolhimentos_agendados', acolhimentos_agendados,
+                'acolhimentos_realizados', acolhimentos_realizados,
+                'pct_efetividade_acolhimentos', CASE WHEN acolhimentos_agendados > 0 THEN ROUND(acolhimentos_realizados::numeric / acolhimentos_agendados * 100, 1) ELSE NULL END,
+                'pct_acolhidos', CASE WHEN pacientes_atendidos > 0 THEN ROUND(acolhimentos_realizados::numeric / pacientes_atendidos * 100, 1) ELSE NULL END
+            ) ORDER BY supervisor_nome), '[]'::json) FROM por_supervisor) AS por_supervisor_json
+        """
+
+        cur.execute(query, (data_inicio_calc, data_fim_calc, dias_uteis_usado))
+        resultado = cur.fetchone()
+
+        cur.close()
+        conn.close()
+
+        if not resultado:
+            return {
+                "tipo_relatorio": tipo_relatorio,
+                "data_inicio": data_inicio_resposta,
+                "data_fim": data_fim_resposta,
+                "ano": ano_resposta,
+                "mes": mes_resposta,
+                "atendimentos_agendados": 0,
+                "media_agendados_por_dia": 0,
+                "atendimentos_realizados": 0,
+                "media_realizados_por_dia": 0,
+                "faltas_desmarcacoes": 0,
+                "media_faltas_desmarcacoes_por_dia": 0,
+                "sem_frequencia": 0,
+                "inconsistentes": 0,
+                "faltas_justificadas": 0,
+                "media_faltas_justificadas_por_dia": 0,
+                "faltas_nao_justificadas": 0,
+                "media_faltas_nao_justificadas_por_dia": 0,
+                "total_desmarcacoes": 0,
+                "media_desmarcacoes_por_dia": 0,
+                "acolhimentos_agendados": 0,
+                "media_acolhimentos_agendados_por_dia": 0,
+                "acolhimentos_realizados": 0,
+                "media_acolhimentos_realizados_por_dia": 0,
+                "pacientes_agendados": 0,
+                "pacientes_atendidos": 0,
+                "media_atendimentos_por_paciente": 0,
+                "pacientes_alta": 0,
+                "pacientes_cancelados": 0,
+                "pacientes_fila_espera": 0,
+                "pacientes_outro_local": 0,
+                "sexo_feminino": 0,
+                "pct_sexo_feminino": 0,
+                "sexo_masculino": 0,
+                "pct_sexo_masculino": 0,
+                "faixa_infantil": 0,
+                "pct_faixa_infantil": 0,
+                "faixa_adolescente": 0,
+                "pct_faixa_adolescente": 0,
+                "faixa_adulto": 0,
+                "pct_faixa_adulto": 0,
+                "faixa_idoso": 0,
+                "pct_faixa_idoso": 0,
+                "psicologos_atenderam": 0,
+                "estagiarios_atenderam": 0,
+                "docentes_atenderam": 0,
+                "supervisores_atuaram": 0,
+                "dias_uteis_usado": dias_uteis_usado or 0,
+                "por_supervisor": []
+            }
+
+
+        return {
+            "tipo_relatorio": tipo_relatorio,
+            "data_inicio": data_inicio_resposta,
+            "data_fim": data_fim_resposta,
+            "ano": ano_resposta,
+            "mes": mes_resposta,
+            "atendimentos_agendados": resultado["atendimentos_agendados"],
+            "media_agendados_por_dia": resultado["media_agendados_por_dia"],
+            "atendimentos_realizados": resultado["atendimentos_realizados"],
+            "media_realizados_por_dia": resultado["media_realizados_por_dia"],
+            "faltas_desmarcacoes": resultado["faltas_desmarcacoes"],
+            "media_faltas_desmarcacoes_por_dia": resultado["media_faltas_desmarcacoes_por_dia"],
+            "sem_frequencia": resultado["sem_frequencia"],
+            "inconsistentes": resultado["inconsistentes"],
+            "faltas_justificadas": resultado["faltas_justificadas"],
+            "media_faltas_justificadas_por_dia": resultado["media_faltas_justificadas_por_dia"],
+            "faltas_nao_justificadas": resultado["faltas_nao_justificadas"],
+            "media_faltas_nao_justificadas_por_dia": resultado["media_faltas_nao_justificadas_por_dia"],
+            "total_desmarcacoes": resultado["total_desmarcacoes"],
+            "media_desmarcacoes_por_dia": resultado["media_desmarcacoes_por_dia"],
+            "acolhimentos_agendados": resultado["acolhimentos_agendados"],
+            "media_acolhimentos_agendados_por_dia": resultado["media_acolhimentos_agendados_por_dia"],
+            "acolhimentos_realizados": resultado["acolhimentos_realizados"],
+            "media_acolhimentos_realizados_por_dia": resultado["media_acolhimentos_realizados_por_dia"],
+            "pacientes_agendados": resultado["pacientes_agendados"],
+            "pacientes_atendidos": resultado["pacientes_atendidos"],
+            "media_atendimentos_por_paciente": resultado["media_atendimentos_por_paciente"],
+            "pacientes_alta": resultado["pacientes_alta"],
+            "pacientes_cancelados": resultado["pacientes_cancelados"],
+            "pacientes_fila_espera": resultado["pacientes_fila_espera"],
+            "pacientes_outro_local": resultado["pacientes_outro_local"],
+            "sexo_feminino": resultado["sexo_feminino"],
+            "pct_sexo_feminino": resultado["pct_sexo_feminino"],
+            "sexo_masculino": resultado["sexo_masculino"],
+            "pct_sexo_masculino": resultado["pct_sexo_masculino"],
+            "faixa_infantil": resultado["faixa_infantil"],
+            "pct_faixa_infantil": resultado["pct_faixa_infantil"],
+            "faixa_adolescente": resultado["faixa_adolescente"],
+            "pct_faixa_adolescente": resultado["pct_faixa_adolescente"],
+            "faixa_adulto": resultado["faixa_adulto"],
+            "pct_faixa_adulto": resultado["pct_faixa_adulto"],
+            "faixa_idoso": resultado["faixa_idoso"],
+            "pct_faixa_idoso": resultado["pct_faixa_idoso"],
+            "psicologos_atenderam": resultado["psicologos_atenderam"],
+            "estagiarios_atenderam": resultado["estagiarios_atenderam"],
+            "docentes_atenderam": resultado["docentes_atenderam"],
+            "supervisores_atuaram": resultado["supervisores_atuaram"],
+            "dias_uteis_usado": resultado["dias_uteis_usado"],
+            "por_supervisor": resultado["por_supervisor_json"] or []
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+
+# ============================================================
+# RELATÓRIO: PRIMEIROS ATENDIMENTOS (ACOLHIMENTOS) POR PERÍODO
+# Retorna todos os primeiros atendimentos agendados no período,
+# com detalhes de responsáveis, supervisores, frequências,
+# e dados de pacientes (sexo, idade, status) apenas para quem virou paciente.
+# Inclui no resumo a distribuição por status de atendimento (incluindo não acolhidos).
+# Inclui também detalhamentos: faixa etária x sexo e faixa etária x status x sexo.
+# ============================================================
+
+@app.get("/relatorio/primeiros-atendimentos", tags=["Relatórios"])
+def relatorio_primeiros_atendimentos(
+    current_user: dict = Depends(get_current_user),
+    ano: Optional[int] = Query(None, description="Ano (ex: 2026)"),
+    mes: Optional[int] = Query(None, description="Mês (1 a 12)"),
+    data_inicio: Optional[date] = Query(None, description="Data inicial (AAAA-MM-DD)"),
+    data_fim: Optional[date] = Query(None, description="Data final (AAAA-MM-DD)"),
+    incluir_sem_agenda: bool = Query(
+        False,
+        description="Incluir casos sem agendamento (convertidos cujo agendamento foi excluído)"
+    )
+):
+    try:
+        data_inicio_calc, data_fim_calc, tipo_relatorio = _resolver_periodo(
+            ano=ano, mes=mes, data_inicio=data_inicio, data_fim=data_fim
+        )
+
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # ============================================================
+        # 1. CONSULTA PRINCIPAL — acolhimentos do período
+        # ============================================================
+        cur.execute("""
+            SELECT * FROM (
+                -- Fonte 1: pacientes convertidos (via atendimento_agenda)
+                SELECT
+                    a.data,
+                    h.hora_inicio,
+                    p.nome AS nome_paciente,
+                    p.prontuario_hc,
+                    tf_pac.sigla AS frequencia_paciente,
+                    true AS virou_paciente,
+                    a.responsavel_id,
+                    a.supervisor_id,
+                    a.supervisor_2_id,
+                    p.id AS paciente_id,
+                    p.sexo,
+                    p.data_nascimento,
+                    st.descricao AS status_atendimento,
+                    (SELECT json_agg(json_build_object(
+                        'nome', c.nome,
+                        'frequencia', tf_resp.sigla
+                     ))
+                     FROM agenda_responsaveis ar
+                     LEFT JOIN colaboradores c ON ar.responsavel_id = c.id
+                     LEFT JOIN tipo_frequencia tf_resp ON ar.tipo_frequencia_id = tf_resp.id
+                     WHERE ar.agendamento_id = a.id
+                    ) AS responsaveis,
+                    (SELECT json_agg(DISTINCT c.nome)
+                     FROM (VALUES (a.supervisor_id), (a.supervisor_2_id)) AS s(id)
+                     LEFT JOIN colaboradores c ON s.id = c.id
+                     WHERE s.id IS NOT NULL
+                    ) AS supervisores
+                FROM agendamentos a
+                INNER JOIN horarios h ON a.horario_id = h.id
+                INNER JOIN atendimento_agenda aa ON a.id = aa.agendamento_id
+                INNER JOIN atendimentos at ON aa.atendimento_id = at.id
+                INNER JOIN pacientes p ON at.paciente_id = p.id
+                LEFT JOIN tipo_frequencia tf_pac ON aa.tipo_frequencia_id = tf_pac.id
+                LEFT JOIN status_atendimento st ON at.status_id = st.id
+                WHERE a.data BETWEEN %s AND %s
+                  AND (a.status IS NULL OR a.status != 'C')
+                  AND a.desmarcou = false
+                  AND EXISTS (
+                      SELECT 1 FROM agendaprimeiroatendimento pa2
+                      WHERE pa2.agendamento_id = a.id
+                  )
+
+          

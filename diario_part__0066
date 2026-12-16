@@ -1,0 +1,247 @@
+ca 4.4. Entretanto, cada ocorrência precisaria ser examinada individualmente, pois o traço pode ter significado próprio em determinadas colunas ou situações.
+54.3.3. Identificação dos componentes prioritários
+O inventário apontou três grupos de duplicação com impacto direto na manutenção:
+Componente Campo
+Cinco telas possuíam definições locais de Campo, além de uma implementação de CampoBooleano.
+Componente Secao
+Foram identificados dois conceitos próximos:
+    • Secao, em utils/relatorios.tsx;
+    • SecaoDetalhe, em components/PaginaDetalhe.tsx.
+Embora tenham nomes semelhantes, as duas estruturas possuem responsabilidades diferentes. A revisão deverá evitar uma unificação que misture conceitos funcionais distintos.
+Cartões de métrica
+Foram identificadas três variações:
+    • CartaoNumero;
+    • CartaoComMedia;
+    • CartaoSemFreqInconsist.
+O conjunto foi apontado como candidato à criação de um componente comum, parametrizado conforme as diferenças necessárias.
+54.3.4. Identificação das legendas faltantes
+A primeira contagem indicava telas de relatório sem a expressão “Como ler”. A revisão funcional reduziu o escopo real.
+Foram identificadas três telas que apresentam métricas derivadas e ainda necessitam de legenda explicativa:
+    • AtendimentosResponsavel.tsx;
+    • AtendimentosSupervisor.tsx;
+    • DetalhamentoAtendimentos.tsx.
+As telas AgendaDia.tsx e AgendaPeriodo.tsx não foram incluídas nessa pendência, pois funcionam essencialmente como listagens cronológicas, não exigindo necessariamente uma legenda de interpretação de métricas.
+54.3.5. Organização do plano de execução
+A auditoria foi convertida em lotes de trabalho, distribuídos conforme impacto e risco:
+Lote	Objetivo
+1a	Unificar o componente Campo
+1b	Revisar os valores vazios hardcoded e sua conformidade com a Política 4.4
+1c	Inserir as três legendas “Como ler” faltantes
+1d	Unificar os cartões de métrica
+1e	Resolver a distinção semântica entre Secao e SecaoDetalhe
+2	Revisar tokens, dimensões, ícones e cores hardcoded
+3	Unificar os cartões de métrica e seus padrões de apresentação
+4	Formalizar os padrões de página, incluindo cabeçalhos, Breadcrumbs e estados
+5	Definir critérios para modais e padronizar rodapés e ações
+A execução começou pelo Lote 1a, por ser uma alteração localizada, repetitiva e de baixo risco para a lógica de negócio.
+54.4. Lote 1a — Unificação do componente Campo
+54.4.1. Situação anterior
+A revisão identificou que as fichas de detalhe e as etiquetas possuíam definições locais de Campo, responsáveis por apresentar um rótulo pequeno em caixa alta e o respectivo valor logo abaixo.
+O padrão estava presente em cinco telas:
+    1. pages/Cadastros/PacienteDetalhe.tsx;
+    2. pages/Cadastros/ColaboradorDetalhe.tsx;
+    3. pages/Cadastros/AtendimentoDetalhe.tsx;
+    4. pages/Etiquetas/CartaoRetorno.tsx;
+    5. pages/Etiquetas/Prontuario.tsx.
+Além dessas definições, ColaboradorDetalhe.tsx possuía uma função específica chamada CampoBooleano, utilizada para apresentar valores Sim/Não por meio de badges.
+A análise das implementações revelou uma diferença importante.
+Nas três fichas de detalhe, os valores nulos eram apresentados como:
+{valor ?? '—'}
+Nas duas etiquetas impressas, o valor era apresentado diretamente:
+{valor}
+Portanto, a unificação não poderia simplesmente copiar uma das implementações para todas as telas, pois isso alteraria a apresentação dos campos vazios nas etiquetas.
+54.4.2. Decisão sobre o tratamento de valores vazios
+Foi adotada a solução de criar um componente compartilhado com possibilidade de definir o texto utilizado quando o valor estiver vazio.
+O comportamento padrão seria manter o traço:
+textoVazio = '—'
+Para as etiquetas, seria criada uma variante que utiliza uma string vazia.
+Essa solução preserva o comportamento anterior sem obrigar a modificar as chamadas existentes nas 16 ocorrências das etiquetas.
+Também foi decidido centralizar CampoBooleano no mesmo arquivo, pois havia quatro utilizações reais em ColaboradorDetalhe.tsx:
+    • Ativo;
+    • Responsável;
+    • Supervisor;
+    • Administrativo.
+54.4.3. Criação de components/Campo.tsx
+Foi criado o novo arquivo:
+frontend/src/components/Campo.tsx
+O componente passou a exportar três funções:
+Campo
+Utilizado nas fichas de detalhe. Recebe rotulo e valor, com a propriedade opcional textoVazio, cujo padrão é —.
+CampoImpresso
+Variante destinada às etiquetas. Utiliza o mesmo componente-base, mas estabelece textoVazio="", preservando o comportamento anterior de deixar os campos vazios em branco.
+CampoBooleano
+Responsável pela apresentação dos valores booleanos, mantendo a lógica anterior:
+    • true: badge verde com “Sim”;
+    • false: badge cinza com “Não”;
+    • null: apresentação de “—”.
+A criação do arquivo resultou em 43 linhas.
+54.4.4. Migração das cinco telas
+As cinco telas foram alteradas por meio de um script Python que verificava a existência única de cada âncora antes de realizar as substituições.
+O procedimento criava cópias de segurança dos cinco arquivos antes de modificá-los e previa restauração integral caso alguma âncora não fosse encontrada conforme esperado.
+O resultado apresentado foi:
+Backup: 5 arquivos (*.bak.20261118_112218)
+
+OK: pages/Cadastros/PacienteDetalhe.tsx
+OK: pages/Cadastros/ColaboradorDetalhe.tsx
+OK: pages/Cadastros/AtendimentoDetalhe.tsx
+OK: pages/Etiquetas/CartaoRetorno.tsx
+OK: pages/Etiquetas/Prontuario.tsx
+
+Todos os 5 arquivos patcheados.
+Nas três fichas de detalhe, as funções locais foram removidas e substituídas por importações de Campo.
+Na ficha do colaborador, CampoBooleano também passou a vir do arquivo compartilhado.
+Nas duas etiquetas, a importação foi feita com alias:
+import { CampoImpresso as Campo } from '../../components/Campo';
+Essa decisão foi importante porque permitiu manter intactas as chamadas já existentes, sem acrescentar uma propriedade individual às 16 ocorrências.
+O resultado estrutural esperado foi confirmado:
+Verificação	Resultado
+Arquivo Campo.tsx criado	Sim
+Definições locais de function Campo fora do componente compartilhado	0
+Telas que importam Campo.tsx	5
+Usos de CampoBooleano na ficha do colaborador	4
+54.4.5. Verificação TypeScript e novos erros identificados
+Antes da aplicação das alterações foi executado o comando correto de verificação:
+npx tsc -p tsconfig.app.json --noEmit
+O resultado inicial foi:
+Baseline: 0 erros
+Depois da criação do componente e da migração das cinco telas, a compilação apresentou quatro erros novos:
+Baseline: 0 | Pós-patch: 4 | Delta: 4
+Todos eram do tipo TS6133, relativos à importação de Box, que deixou de ser utilizada depois da retirada das funções locais.
+Os erros foram encontrados em:
+    • PacienteDetalhe.tsx;
+    • ColaboradorDetalhe.tsx;
+    • AtendimentoDetalhe.tsx;
+    • CartaoRetorno.tsx.
+O arquivo Prontuario.tsx não foi incluído, pois sua importação de Box permanecia necessária em outra parte da tela.
+A ocorrência não indicava um erro na lógica do novo componente. Tratava-se de imports que haviam ficado sem utilização após a extração.
+Foi preparado um segundo patch para remover Box exclusivamente dos quatro arquivos apontados pelo compilador. O script também previa backups individuais, verificação de âncoras únicas e nova execução do TypeScript.
+Entretanto, o material de execução não apresenta a saída desse segundo patch nem o resultado de uma compilação posterior.
+Por esse motivo, o resultado comprovado ao final do registro permanece sendo:
+    • Componente compartilhado criado;
+    • Cinco telas migradas;
+    • Estrutura conferida;
+    • Quatro erros novos de imports não utilizados identificados;
+    • Correção dos imports preparada, mas sem confirmação de execução;
+    • Resultado final do TypeScript ainda não comprovado como zero.
+54.4.6. Testes visuais necessários
+Também foi estabelecido um protocolo de comparação visual para garantir que a extração não alterasse a apresentação dos dados.
+As cinco telas que precisam ser verificadas são:
+Tela	Rota
+Ficha do paciente	/cadastros/pacientes/:id
+Ficha do colaborador	/cadastros/colaboradores/:id
+Ficha do atendimento	/cadastros/atendimentos/:id
+Etiqueta Cartão Retorno	/etiquetas/cartao-retorno
+Etiqueta Prontuário	/etiquetas/prontuario
+A comparação deverá confirmar que:
+    1. Os campos vazios das fichas continuam exibindo —;
+    2. Os campos vazios das etiquetas continuam em branco;
+    3. Os quatro campos booleanos do colaborador continuam apresentando badges verdes ou cinzas;
+    4. Os demais campos mantêm posição, tamanho, cores e valores.
+Não há confirmação de que essa validação visual tenha sido realizada.
+54.5. Estado do projeto ao final do trabalho registrado
+O dia 18/11/2026 produziu duas entregas de natureza diferente.
+A primeira foi concluída: os menus principal e do usuário foram padronizados, tiveram suas fontes ampliadas e passaram a compartilhar o mesmo comportamento de abertura por hover e fechamento quando o ponteiro deixa a área do menu. O resultado foi aprovado visualmente pelo usuário.
+A segunda foi aplicada parcialmente: o componente Campo foi criado e as cinco telas foram migradas, com preservação das diferenças entre fichas e etiquetas. Entretanto, a última compilação documentada apresentou quatro erros de imports não utilizados, e não existe resultado posterior que permita declarar a limpeza concluída.
+A auditoria estética também produziu um inventário inicial e estabeleceu uma sequência de trabalho para as próximas etapas, evitando alterações indiscriminadas em componentes que possuem justificativas funcionais para suas diferenças.
+
+54.6. O que ainda está por fazer
+Esta seção registra as atividades ainda necessárias para concluir a etapa e dar continuidade à padronização visual.
+54.6.1. Finalizar tecnicamente o Lote 1a — Campo
+Prioridade imediata
+    • Executar o patch de remoção dos imports Box em quatro arquivos;
+    • Reexecutar npx tsc -p tsconfig.app.json --noEmit;
+    • Confirmar que o resultado voltou a zero erros;
+    • Conferir estruturalmente os imports e os usos do componente;
+    • Realizar a comparação visual das cinco telas migradas.
+A unificação só deverá ser considerada encerrada após essas verificações.
+54.6.2. Resolver a questão dos arquivos de backup nas buscas
+A investigação identificou que os arquivos .bak e .bkp presentes nas pastas do frontend estavam poluindo resultados de buscas.
+Uma consulta que deveria encontrar apenas quatro usos reais de CampoBooleano retornou 74 linhas, devido à presença de cópias antigas.
+Foi definida a utilização de filtros --exclude nas sondas posteriores. Ainda permanece a necessidade de decidir e aplicar uma solução permanente, como:
+    • incluir *.bak.* e *.bkp_* no .gitignore do frontend;
+    • avaliar a movimentação das cópias de segurança para um diretório próprio, fora de src/.
+A efetiva aplicação dessas medidas não está comprovada no material de execução.
+54.6.3. Continuar o Lote 1 — componentes e conformidade
+Após o encerramento do componente Campo, a próxima frente de trabalho deverá contemplar:
+Valores vazios
+Revisar as 30 ocorrências hardcoded, verificando uma a uma quais realmente violam a Política 4.4 e quais possuem significado funcional próprio.
+Legendas “Como ler”
+Adicionar as explicações necessárias em:
+    • AtendimentosResponsavel.tsx;
+    • AtendimentosSupervisor.tsx;
+    • DetalhamentoAtendimentos.tsx.
+Cartões de métrica
+Avaliar a unificação de CartaoNumero, CartaoComMedia e CartaoSemFreqInconsist em um componente compartilhado, preservando as variações de conteúdo e apresentação.
+Seções
+Resolver a distinção de nomenclatura e responsabilidade entre Secao e SecaoDetalhe, evitando colisões conceituais.
+54.6.4. Continuar a revisão da fundação visual
+Permanecem para análise:
+    • As 19 cores hexadecimais fora do tema;
+    • Os tamanhos de fonte definidos diretamente nos componentes;
+    • Os valores inline de espaçamento e bordas;
+    • A utilização de emojis no lugar de ícones apropriados;
+    • A distinção entre cores semânticas de alertas e cores de categorias de agendamento.
+Os tamanhos reduzidos utilizados em tabelas densas não deverão ser alterados em massa. Será necessário verificar quais representam escolhas deliberadas de densidade de informação.
+54.6.5. Formalizar os padrões globais de interface
+Em etapas posteriores, deverão ser definidos e aplicados:
+    • Padrões de cabeçalho e Breadcrumb;
+    • Organização dos filtros e formulários;
+    • Apresentação uniforme dos estados de carregamento, vazio e erro;
+    • Critérios para dimensões, centralização e tela cheia dos modais;
+    • Padronização dos rodapés e das ações de Cancelar e Salvar.
+Essas alterações deverão ser conduzidas em lotes próprios, pois atingem várias telas e exigem testes específicos.
+
+54.7. Consideração final
+O trabalho de 18/11/2026 marcou o início de uma etapa mais sistemática de refinamento visual do Data CENPS.
+A padronização dos menus estabeleceu uma referência compartilhada de tipografia, cores e comportamento de navegação. Em seguida, a auditoria do frontend permitiu identificar duplicações e diferenças reais, separando-as de variações que possuem justificativa funcional.
+A extração de Campo foi o primeiro resultado concreto dessa nova abordagem. Além de eliminar cinco implementações locais, a solução preservou a distinção entre fichas de detalhe e etiquetas impressas, demonstrando que a padronização não deve significar uniformização indiscriminada.
+O projeto encerrou a etapa com a navegação superior visualmente aprovada e a extração de Campo aplicada, mas ainda dependente da limpeza de quatro imports e da validação visual das telas afetadas. A continuidade deverá começar pelo fechamento técnico dessa pendência, antes da abertura dos próximos lotes da auditoria estética.
+
+Capítulo 55 — Consolidação das políticas de apresentação e início da padronização universal das tabelas
+Data: 19/11/2026
+1. Continuidade dos trabalhos e revisão das políticas de apresentação
+O trabalho do dia começou com a retomada da fila de ajustes estéticos e de consistência visual estabelecida nos dias anteriores. A primeira atividade prevista era o lote 1d, destinado a verificar ocorrências de valores vazios representados diretamente por hífens ou por outras expressões literais, fora dos auxiliares já existentes para essa finalidade.
+Durante o desenvolvimento, porém, surgiu uma questão anterior à própria correção do código: a política escrita no contexto técnico do projeto não correspondia à regra que efetivamente havia sido definida para a interface. Antes de alterar qualquer componente, foi necessário esclarecer essa divergência.
+1.1. Auditoria dos valores vazios — lote 1d
+A varredura anterior havia identificado 30 possíveis ocorrências de valores vazios escritos diretamente no código, incluindo -, — e N/A, sem utilização de funções como ouTraco() ou valorOuVazioHC().
+Foi elaborada uma sonda mais abrangente, dividida em grupos de busca:
+    • funções locais que retornavam diretamente - ou —;
+    • células JSX que exibiam traços literais;
+    • expressões de fallback, como ?? '—' e || '—';
+    • ocorrências da expressão N/A;
+    • trechos de contexto para verificar o significado dos valores apresentados nas células.
+A análise retornou aproximadamente 84 resultados distribuídos entre esses padrões. Esse número representa o conjunto das correspondências encontradas pelas buscas, e não necessariamente 84 pontos distintos do sistema.
+A classificação revelou que a maior parte dos casos não correspondia a erros de implementação:
+a) Funções auxiliares
+Foram identificadas ocorrências em formatters.ts, relatorios.tsx, categoria.ts e em funções locais, como calcEfetividade, em DetalhamentoAtendimentos.tsx.
+Essas funções já tinham a finalidade de converter valores nulos ou situações sem resultado em uma representação textual adequada. A existência de um retorno — dentro de uma função auxiliar não constituía, por si só, uma violação da política.
+b) Representações literais em componentes
+Foram encontradas expressões como <Text>—</Text> e <Badge>—</Badge> em situações nas quais a ausência de informação também tinha significado próprio, como a inexistência de responsável atribuído ou de categoria associada.
+c) Fallbacks em tabelas, mensagens e contextos
+As expressões ?? '—' e || '—' apareciam em diferentes situações: células de listagens, breadcrumbs, mensagens de inconsistência, notificações, nomes de usuários, textos de confirmação e composição de listas.
+A identificação de um hífen nesses contextos não significava automaticamente que o código estivesse incorreto. Era necessário considerar a regra efetivamente acordada para a interface.
+d) Expressão N/A
+A busca específica por N/A não encontrou ocorrências nos arquivos examinados.
+1.2. Correção da Política 4.4
+A principal descoberta do lote foi que o documento de contexto ainda continha uma orientação antiga: campos vazios deveriam permanecer sem hífen, salvo quando a ausência fosse uma informação relevante.
+Essa orientação era incompatível com a regra prática que já havia sido definida para o sistema.
+Foi então esclarecido que a regra vigente é:
+    • campos vazios devem ser representados por — em toda a interface;
+    • a única exceção são as etiquetas impressas, nas quais o valor deve permanecer verdadeiramente vazio, sem a impressão de um hífen.
+A política foi corrigida no IA_CONTEXT_ATUAL.txt, com criação do backup:
+IA_CONTEXT_ATUAL.txt.bak.20261119_154124
+O novo texto passou a estabelecer a regra única de apresentação de valores vazios e a documentar sua aplicação por contexto:
+    • Fichas de detalhe: utilização de <Campo valor={x} />, com textoVazio='—' como padrão;
+    • Etiquetas impressas: utilização de <CampoImpresso valor={x} />, com textoVazio='';
+    • Tabelas, listagens e relatórios: utilização de ouTraco(x) ou de fallback equivalente, como x ?? '—';
+    • Funções auxiliares: manutenção dos retornos — quando essa for a finalidade do helper.
+A alteração não envolveu dados, estrutura ou conteúdo do banco de dados. Tratou-se exclusivamente da definição e documentação de uma regra de apresentação do frontend.
+Com a política esclarecida, as ocorrências examinadas passaram a ser consideradas compatíveis com a regra vigente. Não foi necessário modificar os componentes avaliados.
+Resultado do lote 1d: auditoria concluída, política corrigida e nenhuma alteração de código exigida pelas ocorrências examinadas.
+2. Revisão das legendas e informações derivadas — lote 1e
+A atividade seguinte consistia em verificar a existência de explicações adequadas para os indicadores exibidos nas telas de relatórios.
+A investigação inicial havia apontado três arquivos sem a expressão literal “Como ler os números”: AtendimentosResponsavel.tsx, AtendimentosSupervisor.tsx e DetalhamentoAtendimentos.tsx.
+Entretanto, a ausência dessa expressão em uma busca textual não significava, necessariamente, que as telas apresentassem números sem explicação. Foi necessário examinar o conteúdo efetivamente exibido e distinguir indicadores simples de métricas derivadas.
+2.1. Distinção entre métricas simples e métricas derivadas
+Nas telas AtendimentosResponsavel e AtendimentosSupervisor, os cartões de indicadores apresentavam totais simples, como quantidade de agendamentos, responsáveis, supervisores e pacientes. Esses números não exigiam, por si sós, uma legenda adicional.
+A análise identificou, contudo, uma particularidade na coluna denominada “Atendimento Realizado?”. O mesmo rótulo é utilizado 

@@ -1,0 +1,255 @@
+a cor solicitada.
+Foi proposta uma reconstrução da paleta de dez tonalidades, utilizando #081b3b como cor de referência no índice 8:
+cenps: [
+  '#f0f4fb', '#dae3f2', '#b6c4e0', '#8ba1cd', '#6480b8',
+  '#4562a0', '#2c4888', '#1a2f5c', '#081b3b', '#040d20',
+]
+A proposta foi aprovada pelo usuário como referência para a implementação.
+O ajuste da paleta, entretanto, ainda não foi aplicado ao theme.ts até o encerramento do material.
+53.6.2. Header e identificação do sistema
+O título atualmente apresentado como “CENPS · Painel” deverá ser substituído por:
+Data CENPS
+Foram definidos os seguintes elementos:
+    • Fundo branco;
+    • Borda inferior em azul #081b3b;
+    • Texto Data CENPS na mesma cor azul;
+    • Ausência de logotipo gráfico neste primeiro momento.
+A possibilidade de incorporar uma imagem de logo foi discutida, mas deliberadamente deixada para uma etapa posterior.
+Também foi proposta a utilização de Data CENPS como link para /agenda/dia, permitindo retornar à Agenda do Dia a partir de qualquer página. A apresentação deverá ser um nível maior que a anterior, com tamanho de referência de 24 pixels.
+53.6.3. Comportamento dos grupos e itens
+Foi escolhida a navegação por dropdown acionada tanto pelo mouse quanto pelo clique, utilizando o comportamento híbrido click-hover.
+A aparência dos grupos e itens foi definida da seguinte forma:
+Estado	Aparência
+Normal	Texto escuro, peso normal
+Hover	Texto azul-marinho em negrito, com fundo azul muito claro
+Ativo	Fundo azul-marinho, texto branco em negrito
+O item ativo deverá indicar claramente a qual grupo pertence a página atualmente aberta.
+53.6.4. Ocultação automática do header
+Foi aceita a proposta de manter o menu superior fixo, mas com comportamento de ocultação automática durante a rolagem.
+O funcionamento previsto é:
+    • Ao abrir a página, o header permanece visível;
+    • Ao rolar a página para baixo, o header desaparece;
+    • Ao rolar para cima, ele reaparece;
+    • Ao movimentar o mouse até a faixa superior da tela, ele também reaparece;
+    • Ao retornar ao topo da página, permanece visível.
+Essa solução procura preservar a área de leitura e, ao mesmo tempo, manter a navegação imediatamente acessível.
+53.6.5. Uso exclusivamente em desktop
+Foi decidido não desenvolver, nesta etapa, uma versão mobile da nova navegação.
+A implementação deverá priorizar a experiência em computadores, sem acrescentar drawer, menu alternativo ou advertência específica para dispositivos móveis.
+Uma adaptação para telas pequenas poderá ser avaliada futuramente, caso se torne necessária.
+53.7. Preparação da implementação do menu
+Após a discussão, o usuário autorizou a adoção das soluções propostas, delegando a escolha dos detalhes de implementação em favor de uma interface profissional, limpa e coerente.
+Foi preparado um plano de alteração envolvendo cinco arquivos:
+Arquivo	Alteração prevista
+frontend/src/theme.ts	Substituição da paleta atual pela nova escala de azul
+frontend/src/config/menu.ts	Novo arquivo de configuração dos grupos e itens
+frontend/src/hooks/useAutoHideHeader.ts	Novo hook para ocultação e reapresentação automática do header
+frontend/src/components/MenuSuperior.tsx	Novo componente de navegação horizontal com dropdowns
+frontend/src/components/Layout.tsx	Substituição da estrutura baseada em menu lateral por header superior
+A separação entre configuração, comportamento de ocultação, componente de navegação e estrutura geral do layout foi adotada como estratégia para manter o código organizado e facilitar futuras alterações.
+Também foi preparado o código para:
+    • Manter as rotas existentes;
+    • Reorganizar os rótulos e grupos;
+    • Preservar o menu do usuário;
+    • Preservar as funções de alteração de senha;
+    • Preservar a alternância da Visão do Desenvolvedor;
+    • Preservar a saída da sessão;
+    • Preservar o conteúdo da aplicação por meio de Outlet;
+    • Apresentar Ajuda como opção desabilitada com tooltip.
+A inclusão de uma nova rota para Ajuda foi descartada nesta etapa, justamente porque a opção será apenas um espaço reservado desabilitado.
+53.7.1. Ajuste adicional do título
+Depois da preparação do novo Layout.tsx, foi elaborado um patch adicional para transformar Data CENPS em um link real do React Router:
+/agenda/dia
+O ajuste também eleva o tamanho do texto de xl para 1.5rem, equivalente a 24 pixels, mantendo a cor cenps.8 e retirando o sublinhado padrão de links.
+Esse ajuste foi apresentado como parte da implementação do novo header, mas não há confirmação de sua execução no material recebido.
+53.8. Estado efetivo ao encerramento do dia
+O dia 17/11/2026 terminou com duas alterações efetivamente concluídas:
+    1. Inserção e validação da seção 6.41 em gerar_contexto_ia.sh, seguida de regeneração e conferência do contexto;
+    2. Exclusão de TituloComData.tsx, com preservação da cópia de segurança e confirmação de que o TypeScript continuava sem ocorrências.
+A terceira frente, relativa ao Item 14, avançou substancialmente na definição funcional e visual, mas a implementação do menu superior ainda não pode ser considerada concluída.
+Embora o código dos arquivos tenha sido preparado e apresentado para execução, a transcrição termina sem a saída dos scripts de aplicação e sem a confirmação do teste manual da nova interface.
+Portanto, não se deve registrar como realizadas a substituição do menu lateral, a alteração efetiva da paleta, a criação dos novos componentes ou a implantação do comportamento de ocultação automática.
+
+53.9. O que ainda está por fazer
+Esta seção separa as tarefas que permanecem abertas das entregas efetivamente concluídas.
+53.9.1. Implementação do Item 14 — menu superior
+<badge color="warning">Pendente</badge>
+Executar os scripts preparados para os cinco arquivos:
+    • Atualizar theme.ts com a nova paleta;
+    • Criar config/menu.ts;
+    • Criar hooks/useAutoHideHeader.ts;
+    • Criar components/MenuSuperior.tsx;
+    • Reescrever components/Layout.tsx preservando as funcionalidades existentes.
+A implementação também deverá incorporar o ajuste adicional de Data CENPS como link para /agenda/dia, com tamanho de 24 pixels.
+53.9.2. Validação do TypeScript
+<badge color="warning">Pendente</badge>
+Depois da aplicação dos patches, executar:
+npx tsc -p tsconfig.app.json --noEmit
+A validação deverá retornar zero ocorrências.
+53.9.3. Testes manuais da nova navegação
+<badge color="warning">Pendente</badge>
+Verificar:
+    1. Header branco com borda inferior azul;
+    2. Texto Data CENPS na cor #081b3b, em tamanho maior e clicável;
+    3. Menu horizontal com os grupos definidos;
+    4. Abertura dos dropdowns por hover e clique;
+    5. Destaque visual dos grupos e itens ativos;
+    6. Tooltip de Ajuda;
+    7. Ocultação do header ao rolar para baixo;
+    8. Reapresentação ao rolar para cima ou movimentar o mouse até o topo;
+    9. Funcionamento do menu do usuário, da alteração de senha e da Visão do Desenvolvedor;
+    10. Navegação correta entre todas as rotas existentes.
+Também deverão ser conferidos os testes específicos do link Data CENPS: tamanho, navegação para a Agenda do Dia e comportamento visual.
+53.9.4. Revisão do preview de cores
+<badge color="warning">Pendente</badge>
+Foi preparado o conteúdo de um pequeno HTML para demonstrar a paleta atual, a paleta proposta, os estados do menu e a apresentação do header.
+Entretanto, o material não contém confirmação de que o script de geração foi executado nem de que o arquivo foi aberto e avaliado visualmente. Essa conferência permanece pendente.
+53.9.5. Decisões adiadas
+Permanecem deliberadamente adiadas:
+    • Unificação ou manutenção definitiva das telas Acolhimentos e Primeiros Atendimentos;
+    • Desenvolvimento do logotipo gráfico do Data CENPS;
+    • Desenvolvimento de uma versão mobile da navegação;
+    • Construção do manual completo na opção Ajuda.
+53.9.6. Checkpoint após a implementação
+Depois da conclusão e dos testes do menu superior, será necessário:
+    • Regenerar o contexto do projeto;
+    • Conferir a presença das alterações no material de referência;
+    • Executar o backup geral do projeto.
+O checkpoint anterior foi confirmado antes desta nova etapa de implementação. Não há registro de um novo backup geral posterior às alterações propostas para o menu.
+
+53.10. Consideração final
+O trabalho de 17/11/2026 concluiu a limpeza de um componente sem utilização e consolidou o registro técnico da descoberta que permitiu corrigir a validação do TypeScript.
+A parte mais extensa do dia foi dedicada à concepção da nova navegação do Data CENPS. A estrutura funcional foi reorganizada, os rótulos foram revistos, a separação entre relatórios de atendimento e estatísticos foi estabelecida e as principais decisões de identidade visual e comportamento foram definidas.
+O projeto encerrou o dia com a especificação do Item 14 aprovada e com os arquivos necessários preparados para implementação. A próxima etapa deverá concentrar-se na aplicação efetiva desses patches, seguida da validação técnica e dos testes de utilização, antes de considerar concluída a substituição do menu lateral pelo superior.
+
+Capítulo 54 — Padronização da navegação e início da unificação dos componentes visuais
+Data: 18/11/2026
+54.1. Retomada dos trabalhos e definição das prioridades
+Os trabalhos de 18/11/2026 começaram com a conclusão de um ajuste na navegação superior do Data CENPS. A intervenção tinha dois objetivos: elevar o tamanho das fontes dos menus e uniformizar o menu do usuário com o menu principal, tanto na apresentação visual quanto no comportamento de abertura e fechamento.
+Concluída essa alteração e após a confirmação visual do resultado, a atividade foi ampliada para uma revisão mais abrangente da estética do frontend. A proposta passou a ser identificar padrões duplicados, diferenças de apresentação, valores visuais definidos diretamente nos componentes e divergências em relação às convenções já estabelecidas para o sistema.
+A primeira revisão apontou diversas oportunidades de padronização. Em vez de modificar várias telas simultaneamente, foi adotada uma organização por lotes, priorizando inicialmente a extração de componentes visuais repetidos.
+O primeiro lote foi dedicado à unificação do componente Campo, utilizado nas fichas de detalhe e nas etiquetas impressas.
+54.2. Padronização dos menus da navegação superior
+54.2.1. Problema identificado
+A navegação principal já utilizava o componente MenuSuperior.tsx, enquanto o menu do usuário, localizado no Layout.tsx, possuía configuração e comportamento diferentes.
+No menu principal, os botões dos grupos utilizavam fonte de 14 pixels, e os itens dos dropdowns herdavam o tamanho padrão do Mantine. O menu do usuário também utilizava o padrão de 14 pixels, com fonte menor nos títulos internos.
+Havia ainda uma diferença funcional relevante: o menu principal utilizava:
+trigger="click-hover"
+Esse comportamento permitia que um grupo fosse aberto pelo mouse ou pelo clique. Entretanto, quando aberto pelo clique, o dropdown permanecia fixado até outra ação do usuário, mesmo depois de o ponteiro sair da área do menu.
+O menu do usuário, por sua vez, utilizava o comportamento padrão de abertura por clique.
+Foi definida uma mudança conjunta: os dois menus deveriam trabalhar com abertura por passagem do mouse e fechamento quando o ponteiro deixasse a área do menu, sem manter o dropdown fixado pelo clique.
+54.2.2. Criação de uma configuração compartilhada
+Para evitar que os dois componentes mantivessem definições independentes de cores e tamanhos, foi criado o arquivo:
+frontend/src/config/menuStyles.ts
+O arquivo passou a centralizar quatro constantes:
+export const AZUL = 'var(--mantine-color-cenps-8)';
+export const FUNDO_HOVER = 'var(--mantine-color-cenps-0)';
+export const PRETO = '#1e293b';
+export const FONTE_MENU = 16;
+A constante FONTE_MENU estabelece o novo tamanho de referência, de 16 pixels, correspondente ao nível md do tema padrão do Mantine.
+As cores também passaram a ser compartilhadas entre os dois menus:
+    • AZUL: tonalidade principal do azul-marinho;
+    • FUNDO_HOVER: fundo azul muito claro utilizado durante a passagem do mouse;
+    • PRETO: cor escura utilizada nos textos em estado normal.
+Com isso, os dois componentes passaram a utilizar a mesma referência visual, evitando divergências futuras.
+54.2.3. Alterações no menu principal
+O arquivo:
+frontend/src/components/MenuSuperior.tsx
+recebeu sete alterações controladas.
+Inicialmente, as constantes de cores que antes estavam declaradas no próprio componente foram removidas e substituídas pela importação do novo arquivo compartilhado.
+O tamanho da fonte dos botões dos grupos passou de 14 para 16 pixels. O mesmo ajuste foi aplicado ao botão desabilitado de Ajuda.
+Os itens dos dropdowns também passaram a utilizar FONTE_MENU, deixando de depender exclusivamente do tamanho padrão do Mantine.
+Foi acrescentado um estado específico para controlar o item atualmente sob o ponteiro:
+const [hoverItem, setHoverItem] = useState<string | null>(null);
+Esse controle permitiu aplicar aos itens dos dropdowns o mesmo tratamento cromático já utilizado nos botões dos grupos.
+O comportamento visual passou a distinguir três situações:
+Estado	Aparência
+Normal	Texto escuro, peso 500
+Hover	Fundo azul muito claro, texto azul-marinho
+Ativo	Fundo azul-marinho, texto branco, peso 700
+O destaque do item ativo foi preservado. Assim, a tela atualmente aberta continua identificável dentro do respectivo grupo de navegação.
+Por fim, o acionamento do menu foi alterado de click-hover para hover.
+A mudança elimina o comportamento de fixação provocado pelo clique: o dropdown abre quando o mouse entra na área de acionamento e fecha quando o ponteiro deixa a área do menu, respeitado o pequeno intervalo interno utilizado pelo Mantine para permitir a passagem entre o botão e o dropdown.
+54.2.4. Padronização do menu do usuário
+O arquivo:
+frontend/src/components/Layout.tsx
+recebeu nove alterações.
+O menu do usuário passou a utilizar as mesmas constantes compartilhadas e o mesmo tratamento visual dos itens do menu principal.
+A configuração anterior:
+<Menu shadow="md" width={220} position="bottom-end">
+foi substituída por:
+<Menu
+  shadow="md"
+  width={280}
+  position="bottom-end"
+  trigger="hover"
+  withinPortal
+>
+A largura foi aumentada de 220 para 280 pixels, igualando-a à dos dropdowns principais.
+A posição bottom-end foi preservada porque o menu está localizado no canto direito do header. A alteração para bottom-start poderia provocar abertura inadequada em relação à borda da tela.
+Também foi acrescentada a propriedade withinPortal, em conformidade com a configuração utilizada no menu principal.
+O texto que identifica o usuário passou de size="sm" para size="md", elevando sua apresentação para 16 pixels. O Avatar permaneceu com seu tamanho original.
+Os títulos internos “Sessão” e “Ferramentas” passaram de 12 para 14 pixels, mantendo uma hierarquia visual inferior à dos itens de ação.
+Os três itens do menu receberam tratamento individual de hover:
+    • Alterar Senha;
+    • Ativar ou desativar a Visão do Desenvolvedor;
+    • Sair.
+Todos passaram a utilizar fonte de 16 pixels, fundo azul muito claro e texto azul-marinho durante a passagem do mouse. O indicador visual da Visão do Desenvolvedor também teve seu tamanho aumentado para acompanhar a nova escala.
+Assim, o menu do usuário passou a compartilhar o estilo, a largura, o comportamento de abertura e o fechamento por saída do ponteiro, mantendo apenas as características posicionais próprias de sua localização no header.
+54.2.5. Aplicação e confirmação visual
+A criação de menuStyles.ts foi executada pelo terminal.
+Em seguida, os scripts de substituição foram executados nos dois componentes, com os seguintes resultados:
+MenuSuperior.tsx: 7 patches aplicados.
+Layout.tsx: 9 patches aplicados.
+Após a execução, foi apresentada a alteração para avaliação visual.
+O usuário confirmou:
+“Ficou ótimo.”
+Essa confirmação encerrou a alteração visual dos menus, que passaram a apresentar fontes maiores, cores de hover uniformes e comportamento consistente de fechamento quando o mouse deixa sua área.
+Não foi necessário alterar theme.ts nem a estrutura dos grupos de navegação.
+54.3. Início de uma auditoria profissional da estética do frontend
+Depois de concluir os menus, foi estabelecida uma frente mais ampla de padronização visual.
+A intenção foi deixar de tratar diferenças estéticas isoladamente e começar a trabalhar a partir de uma visão global dos componentes e das telas.
+A metodologia proposta foi organizada em cinco fases:
+    1. Inventário e diagnóstico das diferenças;
+    2. Consolidação da fundação visual, com tokens e critérios de estilo;
+    3. Extração dos componentes visuais repetidos;
+    4. Formalização dos padrões de página;
+    5. Aplicação progressiva e nova auditoria de conformidade.
+A primeira fase foi realizada por meio de buscas no código-fonte, com comandos grep, destinadas a identificar quantidades e localizações de propriedades, componentes duplicados e padrões divergentes.
+54.3.1. Resultado do inventário inicial
+A sondagem identificou os seguintes números:
+Dimensão examinada	Resultado
+Cores hexadecimais fora do tema	19
+Declarações inline de fontSize	61
+Declarações inline de borderRadius	11
+Declarações inline de padding numérico	9
+Definições locais de Campo e CampoBooleano	6
+Definições genéricas de Secao	2
+Variações de cartões de métrica	3
+Valores vazios hardcoded (-, —, N/A)	30
+Usos de ouTraco()	119
+Ocorrências de “Como ler”	13
+Declarações de cores potencialmente associadas a categorias	161
+Telas com Breadcrumb	20
+Telas com PaginaDetalhe	3
+Telas com DevInfo	32
+Telas com useApiQuery	30
+Modais sem declaração de centered	41
+Ocorrências textuais de “carregando”	185
+Esses valores não foram tratados automaticamente como erros. A própria revisão demonstrou que buscas por texto podem produzir falsos positivos e que determinadas diferenças são justificadas pela função da tela.
+54.3.2. Refinamento dos resultados
+A investigação permitiu separar os problemas efetivamente acionáveis dos casos em que a diferença visual tinha justificativa funcional.
+Tipografia
+As 61 declarações inline de fontSize não representavam necessariamente inconsistências tipográficas. Parte importante delas estava associada a emojis utilizados como ícones em alertas.
+Também foram encontrados tamanhos reduzidos em tabelas e estruturas densas, como 11, 12 e 13 pixels. Esses tamanhos podem ser adequados à apresentação de dados compactos, não devendo ser substituídos indiscriminadamente por sm ou md.
+Cores
+As 161 ocorrências de cores como verde, vermelho, amarelo e laranja misturavam dois conceitos diferentes:
+    • Cores semânticas de alertas, erros, avisos e sucessos;
+    • Cores destinadas à classificação de categorias de agendamento.
+Somente o segundo grupo deveria ser considerado para uma eventual migração à função centralizada categoriaCor().
+Modais
+As 41 ocorrências de <Modal> sem centered não indicavam, por si só, problemas. Modais grandes de edição e gerenciamento podem exigir posicionamento e dimensões diferentes daqueles utilizados em caixas pequenas de confirmação.
+Estados de carregamento
+As 185 ocorrências da palavra “carregando” também não representavam necessariamente duplicação ou inconsistência. Em muitos casos, tratava-se de mensagens normais de estado, utilizadas antes ou durante a apresentação dos dados.
+Valores vazios
+As 30 ocorrências de valores vazios definidos diretamente no código foram consideradas uma frente que merece revisão em relação à Políti

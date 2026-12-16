@@ -1,0 +1,459 @@
+��─ legado_novo_YYYYMMDD_HHMMSS.fdb
+A pasta temp não representa arquivos descartáveis de uma única execução. Ela mantém os arquivos individuais da última execução realizada.
+Antes de uma nova execução, seu conteúdo é apagado e substituído pelos arquivos recém-gerados.
+
+A.7. Identificação por data e hora
+Cada conjunto de backup recebe um identificador temporal no formato:
+YYYYMMDD_HHMMSS
+Por exemplo:
+20260813_101119
+Isso permite associar inequivocamente os arquivos de uma mesma execução.
+Assim:
+legado_clips_20260813_101119.dump
+novo_db_cenps_20260813_101119.dump
+legado_novo_20260813_101119.fdb
+backup_20260813_101119.7z
+pertencem todos à mesma execução de backup.
+Esse mecanismo também impede que diferentes execuções sobrescrevam os arquivos anteriores.
+
+A.8. Verificação em três níveis
+O procedimento foi projetado com três níveis de verificação, escolhidos interativamente antes da execução.
+A.8.1. Nível 1 — sem verificação
+Nesse modo, o procedimento gera os arquivos de backup e verifica apenas se a operação básica de geração ocorreu.
+É o método mais rápido.
+Sua finalidade é permitir uma cópia rápida quando não houver necessidade de uma validação aprofundada.
+
+A.8.2. Nível 2 — verificação rápida
+Nesse modo, além da geração do arquivo, o dump PostgreSQL é examinado utilizando os mecanismos do próprio pg_restore.
+A finalidade é confirmar que o arquivo possui uma estrutura válida e pode ser lido como um dump PostgreSQL.
+Essa verificação não executa uma restauração completa.
+Portanto, ela responde essencialmente à pergunta:
+"O arquivo de backup possui uma estrutura que o PostgreSQL reconhece como um dump válido?"
+É uma verificação intermediária entre velocidade e segurança.
+
+A.8.3. Nível 3 — verificação completa
+Esse é o procedimento mais rigoroso adotado no projeto.
+Para cada banco PostgreSQL:
+    1. o dump é produzido;
+    2. um banco temporário é criado;
+    3. o dump é restaurado integralmente nesse banco temporário;
+    4. as tabelas do banco original são identificadas;
+    5. cada tabela é localizada no banco restaurado;
+    6. a quantidade de registros de cada tabela é calculada nos dois bancos;
+    7. as quantidades são comparadas;
+    8. o banco temporário é eliminado.
+A validação somente é considerada bem-sucedida quando:
+contagem no banco original
+=
+contagem no banco restaurado
+para todas as tabelas verificadas.
+
+A.9. Por que a verificação completa é significativamente melhor
+Uma simples verificação do tamanho do arquivo poderia apenas demonstrar:
+arquivo existe
++
+arquivo possui conteúdo
+Isso não seria suficiente.
+Na verificação completa, o arquivo precisa efetivamente passar pelo processo de restauração.
+Além disso, o teste não termina quando o pg_restore termina.
+O procedimento ainda compara as quantidades de registros.
+Assim, a validação realizada passa por três níveis:
+ARQUIVO
+   ↓
+estrutura válida
+   ↓
+RESTAURAÇÃO REAL
+   ↓
+DADOS RESTAURADOS
+   ↓
+CONTAGEM COMPARADA
+O resultado obtido durante a validação final realizada em 13 de agosto de 2026 foi:
+legado_clips
+    → todas as contagens coincidiram
+
+novo_db_cenps
+    → todas as contagens coincidiram
+Os dois bancos foram restaurados em ambientes temporários e tiveram suas contagens de tabelas comparadas com sucesso.
+Esse é, portanto, o nível de verificação considerado mais rigoroso dentro do procedimento atualmente implementado.
+É importante, contudo, registrar tecnicamente uma limitação: igualdade de contagens confirma fortemente a presença e a quantidade dos registros, mas não prova que cada registro possui exatamente o mesmo conteúdo byte a byte. Essa verificação poderia ser elevada ainda mais no futuro mediante comparação de hashes ou outras técnicas de validação de conteúdo.
+
+A.10. Preservação dos arquivos mesmo quando a verificação falha
+Uma regra importante da rotina foi estabelecida durante os testes:
+A falha da verificação não deve apagar automaticamente o backup produzido.
+Essa decisão é deliberada.
+Caso um dump seja produzido, mas sua validação apresente uma divergência, o arquivo permanece na pasta temp para investigação.
+Isso permite:
+    • analisar o arquivo;
+    • repetir a restauração;
+    • investigar a divergência;
+    • comparar com o banco original;
+    • decidir posteriormente se aquele backup deve ser descartado.
+O processo não deve transformar uma falha de validação em perda automática da única cópia recém-produzida.
+
+A.11. Compactação em .7z
+Depois que os arquivos são produzidos e, quando escolhido, verificados, todos os arquivos da execução são reunidos em um único arquivo:
+.7z
+A escolha do formato .7z foi feita por sua utilização ampla em ambientes Linux e Windows e por sua boa capacidade de compactação.
+O resultado é um único arquivo transportável contendo, por exemplo:
+backup_20260813_101119.7z
+    ├── legado_clips_20260813_101119.dump
+    ├── novo_db_cenps_20260813_101119.dump
+    └── legado_novo_20260813_101119.fdb
+quando o Firebird tiver sido incluído.
+Uma característica importante é que os dumps PostgreSQL já possuem compactação própria. O .7z tem, neste caso, duas funções principais:
+    1. unificar os arquivos em uma única unidade de transporte;
+    2. obter alguma compactação adicional do conjunto.
+A unidade prática de armazenamento passa, portanto, a ser o arquivo:
+backup_YYYYMMDD_HHMMSS.7z
+
+A.12. Log acumulativo
+Toda execução produz registros no arquivo:
+/home/maltos/projetos/cenps/bkp/backup_projeto.log
+Esse arquivo não é apagado a cada execução.
+Ele é acumulativo.
+Cada execução registra:
+    • data e hora;
+    • nível de verificação escolhido;
+    • inclusão ou não do Firebird;
+    • estado do container PostgreSQL;
+    • bancos processados;
+    • tamanho dos dumps;
+    • resultado da restauração de validação;
+    • resultado da comparação das tabelas;
+    • resultado da cópia do Firebird, quando solicitada;
+    • resultado da compactação;
+    • localização dos arquivos produzidos.
+Dessa maneira, o próprio procedimento gera um histórico operacional.
+
+A.13. Resultado da primeira execução integral validada
+Na execução de 13 de agosto de 2026, foi utilizado:
+Verificação: completa
+Backup Firebird: incluído
+Foram produzidos:
+legado_clips_20260813_101119.dump
+novo_db_cenps_20260813_101119.dump
+legado_novo_20260813_101119.fdb
+As duas bases PostgreSQL foram restauradas temporariamente e tiveram todas as contagens de tabelas comparadas com sucesso.
+Posteriormente, os três arquivos foram reunidos em:
+backup_20260813_101119.7z
+com aproximadamente 12 MB.
+Os arquivos individuais permaneceram em:
+bkp/temp/
+até a próxima execução.
+Essa execução constituiu o primeiro teste completo do procedimento de proteção de dados.
+
+A.14. Rotina operacional pretendida
+O procedimento foi desenhado para ser executado manualmente.
+A cada execução, o usuário escolhe:
+Nível de verificação:
+1 — sem verificação
+2 — rápida
+3 — completa
+e depois:
+Incluir Firebird?
+S / N
+O restante do processo é automático:
+INÍCIO
+  ↓
+seleção das opções
+  ↓
+verificação do PostgreSQL
+  ↓
+limpeza de temp
+  ↓
+backup de legado_clips
+  ↓
+backup de novo_db_cenps
+  ↓
+backup opcional do Firebird
+  ↓
+verificação escolhida
+  ↓
+compactação .7z
+  ↓
+registro no log
+  ↓
+FIM
+
+A.15. Uso após a implantação
+Embora tenha sido criado durante o projeto de migração, esse procedimento não deve ser abandonado quando o novo sistema entrar em produção.
+Ao contrário, ele pode passar a fazer parte da rotina operacional permanente.
+A frequência deverá ser definida de acordo com a importância dos dados e com a tolerância a perda de informações após um eventual incidente.
+O princípio fundamental deve ser:
+quanto maior o intervalo entre backups, maior a quantidade de trabalho potencialmente perdida em caso de falha.
+Por isso, o backup deve deixar de ser considerado uma providência excepcional e passar a ser tratado como rotina operacional.
+
+A.16. Armazenamento dos backups
+A pasta:
+/home/maltos/projetos/cenps/bkp
+não deve ser considerada, por si só, uma estratégia completa de segurança.
+Ela protege contra determinados tipos de falha, mas não contra todos.
+Por exemplo, se ocorrer perda do disco físico, corrupção grave do sistema de arquivos, roubo do equipamento ou um incidente que afete simultaneamente os dados e a pasta de backup, as cópias armazenadas no mesmo disco também poderão ser perdidas.
+Portanto, o arquivo .7z deve ser tratado como uma cópia local de recuperação, e não como a única cópia de segurança.
+Uma estratégia operacional mais robusta deverá manter pelo menos uma cópia adicional em outro meio físico ou localização independente.
+
+A.17. Política recomendada para o futuro
+A prática desenvolvida durante o projeto estabelece uma base para uma política permanente:
+BANCO EM PRODUÇÃO
+       ↓
+BACKUP LOCAL
+       ↓
+VERIFICAÇÃO
+       ↓
+ARQUIVO .7z
+       ↓
+CÓPIA EXTERNA
+Uma cópia externa pode ser feita posteriormente para outro computador, dispositivo de armazenamento ou serviço de armazenamento remoto.
+O essencial é que o incidente que destrua os dados originais não seja capaz de destruir simultaneamente todas as cópias de recuperação.
+
+A.18. Observação específica sobre o arquivo Firebird
+Existe uma diferença importante entre a estratégia PostgreSQL e o procedimento utilizado para o Firebird.
+O PostgreSQL está sendo protegido através de pg_dump, que produz uma cópia lógica independente do armazenamento interno do servidor.
+O Firebird está sendo preservado atualmente através da cópia do arquivo:
+legado_novo.fdb
+Essa prática é adequada como preservação do arquivo do projeto, mas deve ser tratada com cuidado caso esse arquivo esteja sendo utilizado simultaneamente por um servidor Firebird em produção.
+Para uma rotina permanente de backup de um banco Firebird em uso, deverá ser avaliada a utilização do mecanismo próprio de backup do Firebird, em vez de depender exclusivamente de uma cópia direta do arquivo enquanto o banco está ativo.
+Essa questão não altera o procedimento de recuperação histórica realizado no projeto, mas deve ser considerada na definição da política de backup permanente após a implantação.
+
+A.19. Princípio geral de segurança adotado
+A estratégia definida durante o projeto pode ser resumida em cinco princípios:
+Separação: o legado bruto e o banco operacional são preservados separadamente.
+Repetibilidade: o backup pode ser executado novamente a qualquer momento.
+Verificação: backups críticos podem ser restaurados e comparados com sua origem.
+Rastreabilidade: todas as execuções ficam registradas em log.
+Redundância: a cópia local não deve ser a única cópia existente.
+Assim, o conceito de backup adotado pelo projeto não é simplesmente:
+"copiar os dados"
+mas:
+GERAR
+  ↓
+VERIFICAR
+  ↓
+PRESERVAR
+  ↓
+REGISTRAR
+  ↓
+REPLICAR
+Esse procedimento constitui a base da política de proteção de dados do novo ambiente CENPS e poderá ser incorporado à rotina operacional após a implantação do sistema.
+
+Anexo B
+ 
+ANEXO C — Correção da ausência de Estado Civil no novo banco
+C.1. Identificação da inconsistência
+Durante a ampliação dos endpoints de cadastro e a conferência da ficha individual de pacientes, foi identificada uma informação existente no sistema legado que não havia sido reproduzida no novo_db_cenps:
+o estado civil do paciente.
+A informação apareceu durante a análise da resposta do cadastro de um paciente, quando se percebeu que o campo:
+estado_civil
+fazia parte das informações disponíveis no sistema original, mas não possuía correspondente na estrutura operacional recém-construída.
+A investigação confirmou que não se tratava de um simples erro no endpoint.
+Havia, de fato, duas ausências no banco novo:
+1. A tabela de estados civis não havia sido criada;
+
+2. A tabela pacientes não possuía uma coluna para
+   referenciar o estado civil.
+No banco legado, por outro lado, essas informações estavam preservadas.
+
+C.2. Como a informação existia no banco legado
+No legado_clips, a tabela:
+LEG_ESTADOCIVIL
+contém os códigos e as descrições dos estados civis.
+A tabela LEG_PACIENTE, por sua vez, possui a referência correspondente através do campo:
+ESCCODIGO
+Assim, a estrutura original pode ser representada como:
+LEG_ESTADOCIVIL
+      │
+      │ ESCCODIGO
+      ▼
+LEG_PACIENTE
+A tabela de domínio contém o código e a descrição, enquanto o paciente armazena o código correspondente.
+Portanto, a informação não havia sido perdida na origem.
+O problema estava exclusivamente na primeira reconstrução do banco operacional.
+
+C.3. O que faltou na primeira migração
+A primeira versão da reconstrução do novo_db_cenps não contemplou:
+LEG_ESTADOCIVIL
+nem:
+LEG_PACIENTE.ESCCODIGO
+Consequentemente, a tabela pacientes do PostgreSQL não possuía um campo equivalente, como:
+estado_civil_id
+e não existia uma tabela para armazenar o domínio de estados civis.
+O resultado era que:
+Firebird / legado
+       ↓
+estado civil do paciente
+       ↓
+LEG_ESTADOCIVIL + ESCCODIGO
+não possuía correspondente em:
+novo_db_cenps
+       ↓
+pacientes
+
+C.4. Consequência para a API
+A ausência ficou especialmente evidente porque o endpoint de cadastro precisava devolver:
+estado_civil
+na ficha do paciente.
+O endpoint não poderia simplesmente consultar:
+pacientes.estado_civil_id
+porque essa coluna não existia.
+Também não poderia fazer um JOIN com uma tabela estadocivil, porque essa tabela igualmente não existia.
+Portanto, o problema era estrutural:
+não era uma falha na consulta; o modelo de dados ainda não possuía a informação necessária.
+Isso é importante para o histórico porque evita uma conclusão errada de que bastaria alterar o main.py.
+
+C.5. Avaliação do retrabalho necessário
+O retrabalho identificado foi relativamente pequeno porque a fonte dos dados continuava preservada no legado_clips.
+A correção exigia quatro operações principais.
+1. Criar a tabela de estados civis
+Foi definida uma nova tabela no PostgreSQL para representar o domínio:
+estados_civis
+contendo essencialmente:
+id
+descricao
+Essa tabela passaria a representar a mesma informação originalmente armazenada em LEG_ESTADOCIVIL.
+2. Acrescentar a referência na tabela de pacientes
+A tabela pacientes deveria receber:
+estado_civil_id
+como chave estrangeira para:
+estados_civis.id
+A relação passaria a ser:
+estados_civis
+      │
+      └──< pacientes
+3. Migrar os valores
+A tabela:
+LEG_ESTADOCIVIL
+seria utilizada como fonte para popular:
+estados_civis
+mantendo os códigos originais e suas descrições.
+Em seguida, os registros de pacientes seriam relacionados ao estado civil correspondente através do código existente em:
+LEG_PACIENTE.ESCCODIGO
+4. Ajustar os endpoints
+Depois que a informação passasse a existir no novo banco, o endpoint de ficha do paciente poderia fazer:
+pacientes.estado_civil_id
+        ↓
+estados_civis.id
+        ↓
+estados_civis.descricao
+e apresentar novamente:
+estado_civil
+na resposta da API.
+
+C.6. Por que o risco foi considerado baixo
+Embora a descoberta tenha revelado uma falha na primeira modelagem, ela não representou uma perda definitiva de dados.
+O dado original continuava disponível em:
+legado_clips
+especificamente em:
+LEG_ESTADOCIVIL
+LEG_PACIENTE
+Portanto:
+DADO ORIGINAL
+     │
+     ▼
+legado_clips
+     │
+     ├── LEG_ESTADOCIVIL
+     └── LEG_PACIENTE
+permaneceu intacto.
+Isso permitiu que a correção fosse feita a partir da fonte histórica sem precisar recorrer novamente ao banco Firebird original.
+A avaliação feita durante o trabalho foi, portanto, de baixo risco, embora exigisse cuidado na associação dos códigos.
+
+C.7. O risco que precisava ser controlado
+O principal risco técnico não era a ausência da tabela em si.
+Era produzir uma associação incorreta entre:
+paciente
+e:
+estado civil
+A relação depende do código:
+LEG_PACIENTE.ESCCODIGO
+e esse código precisa existir em:
+LEG_ESTADOCIVIL.ESCCODIGO
+Caso houvesse um paciente apontando para um código inexistente, poderiam ocorrer duas situações:
+código sem correspondência
+        ↓
+estado_civil_id nulo
+ou uma falha de integridade, dependendo da forma como a migração fosse realizada.
+Esse cenário foi explicitamente identificado como uma possibilidade a ser verificada durante a correção.
+
+C.8. A decisão de corrigir a origem, e não apenas a API
+Uma decisão importante tomada neste episódio foi não resolver o problema através de uma gambiarra no endpoint.
+Seria possível, por exemplo, consultar diretamente:
+legado_clips.LEG_PACIENTE
+sempre que a API precisasse do estado civil.
+Isso, porém, criaria uma dependência inadequada:
+API
+ ├── novo_db_cenps
+ └── legado_clips
+em vez de:
+API
+   ↓
+novo_db_cenps
+Além disso, o novo banco ficaria incompleto do ponto de vista do modelo funcional.
+A decisão foi, portanto, corrigir o modelo do novo_db_cenps e completar a migração, mantendo o legado_clips como fonte de referência e preservação.
+
+C.9. A alteração foi incorporada ao processo de reconstrução
+Como a falha estava no processo que constrói o novo_db_cenps, não seria suficiente corrigir manualmente um banco já criado.
+A correção deveria ser incorporada ao:
+criar_novo_db_cenps.py
+para que as próximas reconstruções do banco já criassem:
+estados_civis
+e:
+pacientes.estado_civil_id
+e também executassem automaticamente a migração dos dados correspondentes.
+A estrutura do ETL foi, portanto, ampliada para:
+LEG_ESTADOCIVIL
+        ↓
+migrar_estados_civis()
+        ↓
+estados_civis
+e:
+LEG_PACIENTE
+        ↓
+migrar_pacientes()
+        ↓
+pacientes.estado_civil_id
+A alteração também passou a fazer parte da definição do DDL, para que a estrutura física e a carga de dados permanecessem sincronizadas nas futuras execuções.
+
+C.10. Criação de uma nova versão do banco
+Como havia sido estabelecida a prática de não alterar silenciosamente uma versão que já havia sido validada, a correção foi planejada através da criação de um novo banco com identificação própria:
+novo_db_cenps_20260814
+A intenção foi manter a versão anterior preservada enquanto a nova estrutura fosse reconstruída e testada.
+Essa estratégia é coerente com a filosofia adotada no projeto:
+versão validada
+      ↓
+preservar
+      ↓
+alterar o processo
+      ↓
+reconstruir nova versão
+      ↓
+validar
+      ↓
+somente então substituir
+Isso reduz o risco de uma correção estrutural apagar ou comprometer uma versão funcional que já havia sido testada.
+
+C.11. O que essa falha revelou sobre o processo de migração
+O episódio teve uma importância maior do que simplesmente recuperar o estado civil.
+Ele demonstrou que uma migração aparentemente bem-sucedida pode apresentar lacunas funcionais mesmo quando os grandes volumes de dados estão corretos.
+Os testes anteriores haviam confirmado milhares de pacientes e centenas de milhares de agendamentos.
+Ainda assim, uma informação aparentemente pequena — estado civil — havia ficado de fora porque não estava presente na primeira definição do modelo operacional.
+Isso mostrou que a validação da migração precisa ocorrer em diferentes níveis:
+1. Volume
+   ↓
+quantidade de registros
+
+2. Estrutura
+   ↓
+tabelas / colunas / relacionamentos
+
+3. Conteúdo
+   ↓
+dados individuais
+
+4. Funcionalidade
+   ↓
+informações realmente utilizadas
+pela aplicação
+A ausência do estado civil foi descoberta justamente porque começamos a testar a funcionalidade da ficha do paciente, e não apenas a existência dos registros.
+
+C.12. Conclusão
+A ausência de ESTADOCIVIL e de sua referên

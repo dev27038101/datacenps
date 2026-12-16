@@ -1,0 +1,558 @@
+: pacientes pacientes_estado_civil_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pacientes
+    ADD CONSTRAINT pacientes_estado_civil_id_fkey FOREIGN KEY (estado_civil_id) REFERENCES public.estados_civis(id);
+
+
+--
+-- Name: pacientes pacientes_estado_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pacientes
+    ADD CONSTRAINT pacientes_estado_fkey FOREIGN KEY (estado) REFERENCES public.estados(codigo);
+
+
+--
+-- Name: pacientes pacientes_estado_nascimento_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pacientes
+    ADD CONSTRAINT pacientes_estado_nascimento_fkey FOREIGN KEY (estado_nascimento) REFERENCES public.estados(codigo);
+
+
+--
+-- PostgreSQL database dump complete
+--
+
+\unrestrict SB3Rch3y9f0EAUZ9O6Y8dsmc23QdflQlQypnI9xPt00oqvlqh1JvyjghdhgX2xb
+
+
+------------------------------------------------------------
+ ARQUIVO: docker-compose.yml
+ CAMINHO: /home/maltos/projetos/cenps/docker-compose.yml
+------------------------------------------------------------
+version: '3.8'
+services:
+  postgres_cenps:
+    image: postgres:16
+    container_name: postgres_cenps
+    environment:
+      POSTGRES_DB: cenps_novo
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: masterkey
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+
+------------------------------------------------------------
+ ARQUIVO: frontend/utils/inconsistencias.ts
+ CAMINHO: /home/maltos/projetos/cenps/frontend/src/utils/inconsistencias.ts
+------------------------------------------------------------
+import { formatarData } from './formatters';
+
+// ─────────────────────────────────────────────────────────────
+//  VALORES ACEITOS COMO "COMPARECEU"
+//
+//  O backend historicamente mistura `sigla` e `descricao` de
+//  `tipo_frequencia` entre endpoints. Para não depender de qual
+//  formato está chegando, aceitamos as duas formas.
+//
+//  Ajuste esta lista se a sua tabela `tipo_frequencia` usar
+//  outros valores para o tipo "compareceu".
+// ─────────────────────────────────────────────────────────────
+const VALORES_COMPARECEU = [
+  'comp',
+  'comp.',
+  'compareceu',
+  'compareceu.',
+];
+
+// Cor de destaque (Mantine red-6) — aplicada como border-left 3px na linha.
+// Antes (até 15/12/2026): backgroundColor red-1 (fundo suave). F6-9.
+export const COR_LINHA_INCONSISTENTE = 'var(--mantine-color-red-6)';
+
+// Cor de destaque para "Sessão Pendente" (Mantine yellow-6) — border-left 3px.
+export const COR_LINHA_PENDENTE = 'var(--mantine-color-yellow-6)';
+
+// ─────────────────────────────────────────────────────────────
+//  Helpers
+// ─────────────────────────────────────────────────────────────
+
+export function normalizar(v: string | null | undefined): string {
+  return (v ?? '').trim().toLowerCase();
+}
+
+/**
+ * True quando o valor corresponde a "compareceu", seja ele
+ * vindo como sigla (`COMP`) ou como descrição (`Compareceu`).
+ */
+export function ehCompareceu(valor: string | null | undefined): boolean {
+  const n = normalizar(valor);
+  if (!n) return false;
+  return VALORES_COMPARECEU.includes(n);
+}
+
+/**
+ * True se a sessão já começou (data + hora já passaram).
+ * Usado para não sinalizar inconsistências "padrão do sistema"
+ * em agendamentos futuros — antes de o operador fazer qualquer coisa.
+ *
+ * Fallback: se data ou hora faltar, retorna true (assume que já começou,
+ * mantendo o comportamento anterior).
+ */
+export function sessaoJaComecou(
+  dataISO: string | null | undefined,
+  hora: string | null | undefined,
+): boolean {
+  if (!dataISO || !hora) return true;
+
+  let ano = 0;
+  let mes = 0;
+  let dia = 0;
+
+  const valor = dataISO.trim();
+
+  // ISO: 2026-10-07 ou 2026-10-07T...
+  if (/^\d{4}-\d{2}-\d{2}/.test(valor)) {
+    const partes = valor.slice(0, 10).split('-').map(Number);
+    [ano, mes, dia] = partes;
+  }
+  // BR: 07/10/2026 ou "07/10/2026 - Quarta-feira"
+  else if (/^\d{2}\/\d{2}\/\d{4}/.test(valor)) {
+    const partes = valor.slice(0, 10).split('/').map(Number);
+    [dia, mes, ano] = partes;
+  }
+  // Formato desconhecido: assume que a sessão já começou
+  else {
+    return true;
+  }
+
+  const [hh, mm] = hora.split(':').map(Number);
+  if (!ano || !mes || !dia) return true;
+
+  const inicio = new Date(ano, mes - 1, dia, hh || 0, mm || 0, 0);
+  return inicio.getTime() <= Date.now();
+}
+
+/**
+ * True se passou X minutos desde o início da sessão.
+ * Usado para a regra "Sessão Pendente" na Agenda do Dia: só fica
+ * amarela após o gate (default 15 min) ter sido ultrapassado.
+ */
+export function passouDoGate(
+  dataISO: string | null | undefined,
+  hora: string | null | undefined,
+  minutos: number = 15,
+  agora: Date = new Date(),
+): boolean {
+  if (!dataISO || !hora) return true;
+
+  let ano = 0;
+  let mes = 0;
+  let dia = 0;
+  const valor = dataISO.trim();
+
+  if (/^\d{4}-\d{2}-\d{2}/.test(valor)) {
+    const partes = valor.slice(0, 10).split('-').map(Number);
+    [ano, mes, dia] = partes;
+  } else if (/^\d{2}\/\d{2}\/\d{4}/.test(valor)) {
+    const partes = valor.slice(0, 10).split('/').map(Number);
+    [dia, mes, ano] = partes;
+  } else {
+    return true;
+  }
+
+  const [hh, mm] = hora.split(':').map(Number);
+  if (!ano || !mes || !dia) return true;
+
+  const inicio = new Date(ano, mes - 1, dia, hh || 0, mm || 0, 0);
+  const gate = new Date(inicio.getTime() + minutos * 60 * 1000);
+  return gate.getTime() <= agora.getTime();
+}
+
+// ─────────────────────────────────────────────────────────────
+//  Tipos compartilhados
+// ─────────────────────────────────────────────────────────────
+
+export type PacienteInconsistencia = {
+  paciente_id: number | null;
+  prontuario: number | null;
+  paciente_nome: string | null;
+  frequencia: string | null;
+  is_primeiro_atendimento: boolean;
+};
+
+export type AgendamentoInconsistencia = {
+  agendamento_id: number;
+  hora: string;
+  sala: string | null;
+  tipo_sessao: string | null;
+  status_agendamento?: string | null;
+  categoria?: string | null;
+  frequencia_responsavel: string | null;
+  /**
+   * Indica se pelo menos UM dos responsáveis do atendimento
+   * (principal OU adicional) registrou "Compareceu".
+   * Enviado pelo backend — resolve o caso de atendimento em grupo
+   * com vários responsáveis, em que um faltou e o outro veio.
+   */
+  algum_responsavel_compareceu: boolean;
+  pacientes: PacienteInconsistencia[];
+};
+
+export type DataBlocoInconsistencia = {
+  data: string;
+  agendamentos: AgendamentoInconsistencia[];
+};
+
+/** Qualquer objeto que contenha uma lista de blocos de data. */
+export type ItemComDatas = {
+  datas: DataBlocoInconsistencia[];
+};
+
+export type LinhaInconsistencia = {
+  data: string;
+  hora: string;
+  freqResp: string | null;
+  prontuario: number | null;
+  nomePaciente: string;
+  freqPac: string | null;
+  tipoSessao: string | null;
+  agendamentoId: number;
+  statusAgendamento: string | null;
+  /**
+   * Categoria do agendamento (partição v2 — vinda do backend):
+   *  - 'OK' | 'DESM' | 'NC' | 'NJ' | 'FALTA' | 'NOFREQ' | 'INCONS'
+   *  - null (backend não enviou)
+   */
+  categoria: string | null;
+  /**
+   * Classificação da linha:
+   *  - 'inconsistencia' (vermelho)
+   *  - 'pendente' (amarelo)
+   *  - null (sem destaque)
+   */
+  classificacao: 'inconsistencia' | 'pendente' | null;
+  /** Compatibilidade com código existente (equivalente a `classificacao === 'inconsistencia'`). */
+  inconsistente: boolean;
+  /** Algum paciente do agendamento tem frequência "Compareceu". */
+  algumPacienteCompareceu: boolean;
+  /** Algum responsável do agendamento tem frequência "Compareceu" (vem do backend). */
+  algumResponsavelCompareceu: boolean;
+};
+
+export type ResultadoExtracao = {
+  linhas: LinhaInconsistencia[];
+  agendamentosComProblema: Set<number>;
+  agendamentosPendentes: Set<number>;
+  motivos: string[];
+  motivosPendentes: string[];
+};
+
+// ─────────────────────────────────────────────────────────────
+//  Detecção — implementação única das Regras 1 e 2
+//
+//  Fonte única de verdade. As 3 funções públicas abaixo
+//  (`detectarInconsistenciasAgendamento`, `detectarInconsistenciasLista`,
+//  `classificarAgendamento`) delegam para este helper, passando o que
+//  cada uma tem acesso (`responsaveis[]` ou `algum_responsavel_compareceu`).
+//  Alterar a regra = alterar 1 lugar.
+// ─────────────────────────────────────────────────────────────
+
+type EntradaRegras = {
+  hora: string;
+  sala: string | null;
+  pacientes: PacienteInconsistencia[];
+  /** Lista completa (disponível em Agenda Dia/Período e Atendimentos Paciente). */
+  responsaveis?: ResponsavelComFrequencia[];
+  /** Flag pré-agregada (disponível em Atendimentos Responsável/Supervisor). */
+  algumResponsavelCompareceu?: boolean;
+};
+
+function _detectarBasicas(ag: EntradaRegras, incluirRegra1: boolean = true): string[] {
+  const motivos: string[] = [];
+
+  // Regra 1 — paciente com COMP e sem prontuário
+  if (incluirRegra1) {
+    for (const p of ag.pacientes) {
+      if (ehCompareceu(p.frequencia) && !p.prontuario) {
+        motivos.push(
+          `Paciente "${p.paciente_nome ?? '—'}" tem frequência "Compareceu" mas não possui prontuário.`
+        );
+      }
+    }
+  }
+
+  // Regra 2 — algum paciente COMP, nenhum responsável COMP.
+  // Dois cenários produzidos pela mesma regra (ambos são inconsistência):
+  //   A) nenhum responsável registrado no agendamento (lacuna histórica)
+  //   B) responsáveis registrados, mas todos com frequência ≠ COMP
+  const algumPacienteComp = ag.pacientes.some((p) => ehCompareceu(p.frequencia));
+  if (algumPacienteComp) {
+    const algumRespComp = ag.responsaveis
+      ? ag.responsaveis.some((r) => ehCompareceu(r.frequencia))
+      : (ag.algumResponsavelCompareceu ?? false);
+    if (!algumRespComp) {
+      motivos.push(
+        `Atendimento de ${ag.hora} (sala ${ag.sala ?? '—'}) tem paciente com frequência "Compareceu", mas nenhum responsável tem frequência de comparecimento registrada.`
+      );
+    }
+  }
+
+  return motivos;
+}
+
+// ─────────────────────────────────────────────────────────────
+//  Detecção (funções públicas)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * Regra 1 — Paciente com frequência "Compareceu" e SEM prontuário.
+ * Regra 2 — Paciente com frequência "Compareceu" mas o responsável
+ *           do agendamento NÃO está "Compareceu".
+ *
+ * Observação: `frequencia_responsavel` é um único valor por
+ * agendamento (o do responsável sendo consultado). Se no futuro
+ * a regra exigir "NENHUM dos N responsáveis compareceu", o
+ * backend precisará enviar a lista completa.
+ */
+export function detectarInconsistenciasAgendamento(
+  ag: AgendamentoInconsistencia,
+  sessaoIniciada: boolean = true,
+): string[] {
+
+  return _detectarBasicas({
+    hora: ag.hora,
+    sala: ag.sala,
+    pacientes: ag.pacientes,
+    algumResponsavelCompareceu: ag.algum_responsavel_compareceu,
+  }, sessaoIniciada);
+}
+
+/**
+ * Achata datas/agendamentos/pacientes em linhas, marcando as
+ * inconsistentes. Também devolve os agendamentos afetados e
+ * os motivos já formatados.
+ */
+export function extrairLinhas(item: ItemComDatas): ResultadoExtracao {
+  const linhas: LinhaInconsistencia[] = [];
+  const agendamentosComProblema = new Set<number>();
+  const agendamentosPendentes = new Set<number>();
+  const motivos: string[] = [];
+  const motivosPendentes: string[] = [];
+
+  for (const bloco of item.datas) {
+    for (const ag of bloco.agendamentos) {
+      const sessaoIniciada = sessaoJaComecou(bloco.data, ag.hora);
+      const statusAg = (ag.status_agendamento ?? '').trim().toUpperCase();
+
+      // Inconsistência (vermelho) — decisão do backend via categoria
+      // Compatibilidade: se payload antigo sem categoria, cai em status='F'
+      let problemas: string[] = [];
+      const categoriaAg = (ag.categoria ?? '').trim().toUpperCase();
+      if (categoriaAg === 'INCONS') {
+        problemas = detectarInconsistenciasAgendamento(ag, sessaoIniciada);
+        if (problemas.length === 0) {
+          problemas = ['Atendimento com inconsistência não classificada automaticamente.'];
+        }
+      } else if (categoriaAg === '' && statusAg === 'F') {
+        // Compatibilidade com payload antigo sem categoria
+        problemas = detectarInconsistenciasAgendamento(ag, sessaoIniciada);
+      }
+
+      // Sessão Pendente (amarelo) — quando status = 'A'
+      // Modo relatório: sem gate de tempo.
+      const pendente = statusAg === 'A';
+
+      let classificacao: 'inconsistencia' | 'pendente' | null = null;
+      if (problemas.length > 0) {
+        classificacao = 'inconsistencia';
+        agendamentosComProblema.add(ag.agendamento_id);
+        motivos.push(
+          `[${formatarData(bloco.data)} ${ag.hora}] ${problemas.join(' ')}`
+        );
+      } else if (pendente) {
+        classificacao = 'pendente';
+        agendamentosPendentes.add(ag.agendamento_id);
+        motivosPendentes.push(
+          `[${formatarData(bloco.data)} ${ag.hora}] Sessão não teve frequência processada.`
+        );
+      }
+
+      const temProblema = classificacao === 'inconsistencia';
+
+      const algumPacCompareceu = ag.pacientes.some((p) => ehCompareceu(p.frequencia));
+      const algumRespCompareceu = ag.algum_responsavel_compareceu;
+
+      for (const p of ag.pacientes) {
+        linhas.push({
+          data: bloco.data,
+          hora: ag.hora,
+          freqResp: ag.frequencia_responsavel,
+          prontuario: p.prontuario,
+          nomePaciente: p.paciente_nome ?? '—',
+          freqPac: p.frequencia,
+          tipoSessao: ag.tipo_sessao,
+          agendamentoId: ag.agendamento_id,
+          statusAgendamento: ag.status_agendamento ?? null,
+          categoria: ag.categoria ?? null,
+          classificacao: classificacao,
+          inconsistente: temProblema,
+          algumPacienteCompareceu: algumPacCompareceu,
+          algumResponsavelCompareceu: algumRespCompareceu,
+        });
+      }
+    }
+  }
+
+  linhas.sort((a, b) => {
+    if (a.data !== b.data) return a.data.localeCompare(b.data);
+    return a.hora.localeCompare(b.hora);
+  });
+
+  return {
+    linhas,
+    agendamentosComProblema,
+    agendamentosPendentes,
+    motivos,
+    motivosPendentes,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────
+//  Variante para o relatório de Agenda por Período
+//
+//  O backend do /relatorio/agenda-periodo envia a LISTA COMPLETA
+//  de responsáveis do atendimento (em vez de um único
+//  `frequencia_responsavel` já consolidado). Esta variante
+//  existe para refletir essa diferença estrutural sem forçar
+//  uma adaptação que esconderia o formato.
+// ─────────────────────────────────────────────────────────────
+
+export type ResponsavelComFrequencia = {
+  nome: string;
+  frequencia: string | null;
+};
+
+export type AgendamentoComLista = {
+  hora: string;
+  sala: string | null;
+  status_agendamento?: string | null;
+  categoria?: string | null;
+  pacientes: PacienteInconsistencia[];
+  responsaveis: ResponsavelComFrequencia[];
+};
+
+/**
+ * Detecta inconsistências num atendimento cujo payload traz a lista
+ * completa de responsáveis (formato do /relatorio/agenda-periodo).
+ *
+ * Regra 1 — Paciente com frequência "Compareceu" e SEM prontuário.
+ * Regra 2 — Algum paciente compareceu, mas NENHUM responsável compareceu.
+ */
+export function detectarInconsistenciasLista(
+  ag: AgendamentoComLista,
+  sessaoIniciada: boolean = true,
+): string[] {
+
+  return _detectarBasicas({
+    hora: ag.hora,
+    sala: ag.sala,
+    pacientes: ag.pacientes,
+    responsaveis: ag.responsaveis,
+  }, sessaoIniciada);
+}
+
+// ─────────────────────────────────────────────────────────────
+//  Classificação unificada: Inconsistência × Sessão Pendente
+//
+//  Cada agendamento pode ser:
+//    - 'inconsistencia' (vermelho): dados inconsistentes
+//    - 'pendente'       (amarelo):  sessão ainda não processada
+//    - null             (sem destaque)
+//
+//  Precedência: inconsistência > pendente.
+//
+//  Regras:
+//    Inconsistência (vermelho):
+//      status_agendamento = 'F'  E
+//      (COMP sem prontuário OU paciente COMP sem resp COMP)
+//
+//    Pendente (amarelo):
+//      status_agendamento = 'A'
+//      Modo relatório: sempre
+//      Modo operacional: só se passou do gate (default 15 min após
+//                        o início da sessão)
+// ─────────────────────────────────────────────────────────────
+
+export type ClassificacaoTipo = 'inconsistencia' | 'pendente' | 'desmarcado' | null;
+
+export type ClassificacaoAgendamento = {
+  tipo: ClassificacaoTipo;
+  motivos: string[];
+};
+
+export type OpcoesClassificacao = {
+  /** 'operacional' (Agenda do Dia) aplica o gate de tempo. 'relatorio' não aplica. */
+  modo: 'operacional' | 'relatorio';
+  /** Data do agendamento (ISO ou BR). Só usada no modo operacional. */
+  data: string;
+  /** Momento atual (default = new Date()). Útil em testes. */
+  agora?: Date;
+  /** Minutos do gate operacional (default 15). */
+  minutosGate?: number;
+};
+
+export function classificarAgendamento(
+  ag: AgendamentoComLista,
+  opts: OpcoesClassificacao,
+): ClassificacaoAgendamento {
+  const status = (ag.status_agendamento ?? '').trim().toUpperCase();
+  const categoria = (ag.categoria ?? '').trim().toUpperCase();
+
+  // ── 1. Inconsistência (decisão do backend via vw_agendamento_categoria) ──
+  // A partir de 12/11/2026, o frontend NÃO decide se é inconsistente —
+  // só gera os motivos textuais quando o backend já sinalizou INCONS.
+  if (categoria === 'INCONS') {
+    const motivos = _detectarBasicas({
+      hora: ag.hora,
+      sala: ag.sala,
+      pacientes: ag.pacientes,
+      responsaveis: ag.responsaveis,
+    }, true);
+    return {
+      tipo: 'inconsistencia',
+      motivos: motivos.length > 0
+        ? motivos
+        : ['Atendimento com inconsistência não classificada automaticamente.'],
+    };
+  }
+
+  // ── 2. Desmarcado (categoria DESM — prevalece sobre a flag `desmarcou`) ──
+  // A view agora retorna DESM quando o flag está marcado OU quando todos
+  // os pacientes/responsáveis estão DESM. O frontend apenas consome.
+  if (categoria === 'DESM') {
+    return { tipo: 'desmarcado', motivos: [] };
+  }
+
+  // ── 3. Sessão Pendente (categoria NOFREQ ou status 'A') ──
+  if (categoria === 'NOFREQ' || status === 'A') {
+    if (opts.modo === 'relatorio') {
+      return {
+        tipo: 'pendente',
+        motivos: [
+          `Atendimento de ${ag.hora} (sala ${ag.sala ?? '—'}) não teve frequência processada.`
+        ],
+      };
+    }
+
+    const agora = opts.agora ?? new Date();
+    const minutos = opts.minutosGate ?? 15;
+    if (passouDoGate(opts.data, ag.hora, minutos, agora)) {
+      return {
+        tipo: 'pendente',
+        motivos: [
+          `Atendime

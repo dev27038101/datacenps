@@ -1,0 +1,302 @@
+nte verificado que não seria utilizado o mesmo processo antigo de importação. Todas as evoluções já desenvolvidas deveriam permanecer no fluxo.
+Quatro pontos principais foram incorporados.
+20.13.1. Decodificação de caracteres brasileiros
+O migrar_legado_final.py manteve a rotina de conversão dos bytes provenientes do Firebird, com tentativa de decodificação em CP1252 e fallback em Latin-1:
+def decodificar_para_texto(valor):
+    if isinstance(valor, bytes):
+        try:
+            return valor.decode('cp1252')
+        except UnicodeDecodeError:
+            return valor.decode('latin-1')
+Essa rotina foi preservada para evitar que nomes e textos legados fossem importados com caracteres corrompidos.
+20.13.2. Hash de senhas com bcrypt
+O criar_novo_db_cenps.py continuou utilizando:
+from passlib.context import CryptContext
+
+pwd_context = CryptContext(
+    schemes=["bcrypt"],
+    deprecated="auto"
+)
+Dessa forma, a reconstrução não sacrificou a evolução realizada anteriormente no mecanismo de autenticação.
+20.13.3. Chave composta dos primeiros atendimentos
+A correção estrutural permaneceu:
+PRIMARY KEY (agendamento_id, nome_paciente)
+permitindo que vários pacientes ocupem o mesmo agendamento quando se trata de um atendimento em grupo.
+20.13.4. ON CONFLICT compatível com cada chave
+O comportamento final passou a respeitar a estrutura específica de cada tabela:
+ON CONFLICT (agendamento_id, nome_paciente) DO NOTHING
+para agendaprimeiroatendimento, e:
+ON CONFLICT (agendamento_id) DO NOTHING
+para agenda_externa.
+Assim, as duas tabelas passaram a conservar suas regras próprias, sem misturar seus modelos de negócio.
+
+20.14. Criação do novo banco de produção PostgreSQL
+Após a confirmação da integridade do staging, o script criar_novo_db_cenps.py foi reconfigurado para trabalhar com as novas bases.
+Na configuração de origem:
+"dbname": "legado_clips_20260921",
+e, no destino:
+"dbname": "novo_db_cenps_20260921",
+A alteração foi novamente realizada por substituição textual precisa e confirmada com grep.
+O novo banco de destino foi, portanto, criado sob um nome datado:
+novo_db_cenps_20260921
+enquanto os bancos anteriores permaneceram preservados.
+Em seguida foi executada a reconstrução completa:
+cd ~/projetos/cenps
+source venv/bin/activate
+python3 criar_novo_db_cenps.py
+O processo utilizou o staging recém-criado como origem e aplicou as transformações previstas pelo modelo novo. Ao final, o banco apresentava, entre outros dados:
+PACIENTES     12.409
+AGENDAMENTOS 161.250
+O número de agendamentos coincidiu com o Firebird recém-reconstruído.
+
+20.15. Verificação dos primeiros atendimentos após a reconstrução
+A validação mais importante do dia foi realizada diretamente no novo banco:
+docker exec postgres_cenps \
+  psql -U postgres -d novo_db_cenps_20260921 -c "
+SELECT 'agendaprimeiroatendimento (total)' AS metrica,
+       COUNT(*) AS valor
+FROM agendaprimeiroatendimento
+UNION ALL
+SELECT 'agendaprimeiroatendimento (sem orfao)',
+       COUNT(*)
+FROM agendaprimeiroatendimento pa
+WHERE EXISTS (
+    SELECT 1
+    FROM agendamentos a
+    WHERE a.id = pa.agendamento_id
+)
+UNION ALL
+SELECT 'pacientes com acento (JOÃO)',
+       COUNT(*)
+FROM pacientes
+WHERE nome ILIKE '%joão%'
+UNION ALL
+SELECT 'colaboradores com senha hash',
+       COUNT(*)
+FROM colaboradores
+WHERE senha_hash IS NOT NULL
+  AND senha_hash <> '';
+"
+O resultado foi:
+agendaprimeiroatendimento (total)       15906
+agendaprimeiroatendimento (sem orfao)   15906
+pacientes com acento (JOÃO)               155
+colaboradores com senha hash             1595
+O resultado demonstrou quatro fatos importantes:
+    1. o número de primeiros atendimentos subiu de 13.091 para 15.906;
+    2. portanto, foram recuperados 2.815 registros que anteriormente estavam ausentes no PostgreSQL;
+    3. todos os 15.906 registros atualmente presentes possuem um agendamento correspondente;
+    4. os dados de nomes com caracteres acentuados foram preservados;
+    5. os 1.595 colaboradores possuem senhas em formato compatível com o mecanismo de autenticação adotado.
+A diferença entre o valor bruto do Firebird, de 16.601, e os 15.906 registros finais deve ser interpretada à luz dos 693 registros órfãos previamente identificados. O cálculo puramente aritmético produziria 15.908, enquanto a base final apresentou 15.906; o diário registra essa diferença residual de dois registros, mas não documenta uma explicação conclusiva para ela. Essa pequena divergência deve, portanto, permanecer registrada como uma ressalva documental, e não ser artificialmente explicada.
+
+20.16. Reconexão do backend ao banco reconstruído
+Concluída a reconstrução do banco, a aplicação deixou de utilizar o PostgreSQL anterior.
+Antes da alteração do main.py, foi criado um backup específico:
+cd ~/projetos/cenps
+cp main.py main.py.bkp_$(date +%Y%m%d_%H%M%S)
+O arquivo produzido foi:
+main.py.bkp_20260921_170221
+com aproximadamente 155 KB.
+Somente após esse backup foram alterados os pontos relevantes do main.py.
+A descrição do aplicativo passou a registrar:
+description="Backend para gestão da clínica CENPS - Banco novo_db_cenps_20260921"
+e a conexão principal passou a utilizar:
+dbname="novo_db_cenps_20260921"
+A alteração foi verificada com:
+grep -n "novo_db_cenps_20260817\|novo_db_cenps_20260921" main.py
+obtendo somente as referências ao novo banco:
+100: description="Backend para gestão da clínica CENPS - Banco novo_db_cenps_20260921",
+127: dbname="novo_db_cenps_20260921",
+Além disso, a sintaxe Python foi validada antes do reinício:
+✅ Sintaxe OK
+
+20.17. Reinício do backend e confirmação da nova conexão
+O backend foi então reiniciado com:
+cd ~/projetos/cenps
+source venv/bin/activate
+uvicorn main:app --reload --port 8000
+O servidor iniciou normalmente:
+INFO: Uvicorn running on http://127.0.0.1:8000
+INFO: Started server process
+INFO: Waiting for application startup.
+INFO: Application startup complete.
+A documentação OpenAPI passou a apresentar explicitamente:
+Backend para gestão da clínica CENPS - Banco novo_db_cenps_20260921
+Essa etapa confirmou que o backend estava de fato executando o main.py modificado e trabalhando contra a nova base de produção.
+
+20.18. Validação funcional: login e primeiros atendimentos em grupo
+A validação não terminou na conferência dos números do banco.
+O sistema foi aberto no frontend e o login foi executado com sucesso. O usuário confirmou que conseguiu entrar e que o sistema funcionava normalmente sobre a nova base.
+Em seguida, foi feita a verificação diretamente na tela relacionada aos primeiros atendimentos, com atenção especial aos casos de atendimento em grupo.
+A homologação confirmou que os participantes que antes desapareciam durante a migração agora apareciam onde deveriam aparecer.
+A validação foi comparada diretamente com o sistema atualmente utilizado sobre o Firebird, e o resultado relatado foi:
+“perfeito. Todos aparecendo onde deveriam, como aparecem no sistema em uso com o DB do firebird”
+Essa verificação é particularmente importante porque fecha o ciclo completo da correção: a alteração não ficou apenas comprovada matematicamente no PostgreSQL, mas também passou a produzir o mesmo comportamento observável esperado na aplicação.
+
+20.19. Resultado consolidado da intervenção
+Ao final do dia, ficou estabelecido o seguinte estado técnico:
+Componente	Situação ao final de 21/09/2026
+Backup integral do projeto	Concluído e verificado em nível 3
+Banco Firebird reconstruído	legado_novo_20260921.fdb
+Staging PostgreSQL	legado_clips_20260921
+Novo banco de produção	novo_db_cenps_20260921
+AGENDAPRIMEIROATENDIMENTO	PK composta corrigida
+Atendimentos em grupo	Registros anteriormente perdidos recuperados
+Decodificação de caracteres	CP1252 preservado
+Senhas	bcrypt preservado
+agenda_externa	Regra independente preservada após correção do erro de substituição global
+Backend	Apontado para o novo banco
+Login	Validado
+Frontend	Validado
+Comparação com sistema Firebird	Comportamento dos grupos confirmado
+O resultado mais expressivo foi a recuperação de 2.815 registros que anteriormente não estavam presentes no PostgreSQL por causa da modelagem inadequada da tabela de primeiros atendimentos. O sistema novo passou a conter 15.906 registros válidos nessa tabela, todos relacionados a agendamentos existentes, enquanto os 693 registros sem correspondência na AGENDA permaneceram fora do modelo operacional por não haver informações suficientes para reconstruí-los sem fabricar dados.
+
+20.20. Importância histórica e técnica do trabalho de 21/09/2026
+O trabalho realizado em 21 de setembro de 2026 representa uma etapa de consolidação da migração.
+Até então, o desenvolvimento havia avançado principalmente sobre o modelo novo, a interface, os endpoints e a homologação. Nesse dia, foi necessário retornar deliberadamente ao legado para responder a uma questão fundamental: a nova aplicação estava realmente preservando o conteúdo histórico do CENPS?
+A resposta exigiu reconstruir a cadeia inteira.
+O processo revelou que:
+    • a extração do Firebird para o staging podia ser realizada sem perda;
+    • a perda anterior dos primeiros atendimentos não estava na fonte Firebird;
+    • o problema estava na modelagem da chave e no tratamento de conflitos do ETL;
+    • os atendimentos em grupo exigiam uma representação diferente daquela inicialmente utilizada;
+    • o legado possuía ainda registros órfãos, consequência de sua limitada integridade referencial histórica;
+    • alterações aparentemente simples em scripts de migração podiam atingir módulos independentes e, por isso, precisavam ser verificadas contextualmente;
+    • as melhorias acumuladas ao longo do projeto precisavam ser reaplicadas explicitamente na reconstrução integral.
+A intervenção foi, portanto, mais do que uma simples “nova importação”. Tratou-se de uma reconstrução controlada da cadeia de dados, com preservação do ambiente anterior, recuperação das informações que haviam sido perdidas, correção estrutural do ETL, validação quantitativa e homologação funcional diante do sistema legado.
+Ao final do dia, o projeto passou a dispor simultaneamente de uma nova base reconstruída, de uma camada intermediária fiel ao conteúdo do Firebird e de uma base PostgreSQL operacional já incorporando as correções identificadas durante o próprio processo de migração.
+20.21. Estado para continuidade do projeto
+Ao encerrar o dia, permaneceram como referências para a continuidade:
+    • manutenção do novo_db_cenps_20260921 como banco de trabalho;
+    • preservação dos bancos anteriores como fallback;
+    • continuidade da homologação das telas após a reimportação;
+    • revisão técnica e limpeza do código;
+    • versionamento oficial com Git;
+    • aperfeiçoamento dos scripts de replicação e instalação;
+    • persistência de filtros e melhorias de interface;
+    • otimizações de desempenho;
+    • implementação posterior das operações de escrita;
+    • documentação formal do fluxo Firebird;
+    • ajustes cosméticos ainda não essenciais.
+Conclusão do capítulo: em 21/09/2026, a migração deixou de ser apenas uma transformação do banco legado para um novo modelo e passou a contar com uma reconstrução controlada da fonte, com recuperação efetiva de dados anteriormente perdidos e validação funcional do resultado. A correção dos primeiros atendimentos em grupo, em particular, eliminou uma perda estrutural introduzida pelo próprio processo de migração e tornou a nova base capaz de representar corretamente situações que o modelo anterior não conseguia preservar.
+
+Capítulo 21 — Homologação dos relatórios, harmonização das regras de retorno e criação do Relatório por Paciente
+21.1 Homologação do tratamento de atendimentos desmarcados
+Durante a homologação dos relatórios de agenda, foi identificada a existência de filtros no backend que excluíam registros desmarcados em consultas destinadas à visualização dos atendimentos.
+Em situações nas quais o objetivo do relatório era apresentar o histórico ou a composição da agenda, a utilização de condições como:
+AND a.desmarcou = false
+impedia que os atendimentos desmarcados fossem apresentados.
+No endpoint GET /relatorio/agenda-dia, esse filtro foi removido. Com a alteração, os atendimentos desmarcados passaram a permanecer visíveis no relatório, permitindo distinguir a situação do agendamento sem eliminá-lo da composição da agenda.
+Essa correção manteve a informação de desmarcação no registro e adequou a apresentação do relatório ao comportamento esperado da agenda.
+21.2 Correção da identificação do próximo atendimento
+Também foi identificada uma inconsistência entre os comportamentos dos endpoints GET /agenda/dia e GET /relatorio/agenda-periodo.
+Na lógica anterior, a consulta utilizada pela Agenda do Dia desconsiderava determinado atendimento futuro quando ele estava marcado como desmarcado e, em consequência, podia retornar um atendimento posterior como sendo o próximo compromisso do paciente.
+A consulta foi ajustada com a remoção da condição:
+AND ag.desmarcou = false
+Com isso, a determinação do próximo atendimento passou a considerar cronologicamente o primeiro atendimento futuro encontrado, independentemente de estar marcado ou desmarcado.
+A alteração eliminou a diferença de comportamento existente entre os relatórios e passou a preservar a sequência cronológica dos atendimentos.
+21.3 Harmonização da regra de retorno
+A regra de retorno dos pacientes foi uniformizada entre os diferentes pontos do sistema que apresentam informações de agenda e acompanhamento.
+Para pacientes cuja situação esteja como Em andamento, o retorno passa a ser determinado pelo próximo atendimento cronológico existente.
+Para situações com status específico, como Alta, Cancelado, Encaminhado e Primeiros Atendimentos, a informação de retorno corresponde ao próprio estado registrado para o paciente.
+A mesma lógica foi alinhada nos seguintes endpoints:
+GET /agenda/dia
+GET /relatorio/agenda-dia
+GET /relatorio/agenda-periodo
+Essa padronização evita que a mesma situação seja interpretada de maneira diferente dependendo da tela ou do relatório utilizado.
+21.4 Correção do relatório de supervisores
+Na análise do relatório de supervisores, foi identificada uma limitação na forma como os responsáveis pelo agendamento eram recuperados.
+A estrutura utilizada anteriormente considerava apenas o campo:
+agendamentos.responsavel_id
+Entretanto, o modelo de dados permite que um agendamento possua múltiplos responsáveis por meio da tabela:
+agenda_responsaveis
+A consulta foi então corrigida para considerar conjuntamente o responsável principal registrado em agendamentos.responsavel_id e os responsáveis adicionais relacionados por agenda_responsaveis.
+A implementação passou a utilizar uma CTE para consolidar essas duas origens, fazendo com que todos os responsáveis associados ao agendamento fossem considerados no relatório.
+Com isso, deixou de existir a limitação que fazia com que apenas o responsável armazenado diretamente em agendamentos aparecesse na consulta.
+21.5 Adequação dos cartões dos relatórios
+A expansão da relação de responsabilidades também exigiu a revisão dos cartões de resumo apresentados nos relatórios.
+O antigo cartão Total de atendimentos não representava mais adequadamente uma entidade única do modelo, uma vez que um mesmo agendamento pode estar associado a múltiplos responsáveis.
+Os cartões foram então reorganizados de acordo com as entidades efetivamente representadas em cada relatório.
+No relatório de Supervisores, passaram a ser apresentados:
+Agendamentos
+Responsáveis
+Pacientes
+No relatório de Responsáveis, passaram a ser apresentados:
+Agendamentos
+Supervisores
+Pacientes
+Os totais passaram a utilizar contagens distintas, evitando que a multiplicidade dos relacionamentos produzisse duplicações nos números apresentados.
+21.6 Criação do Relatório de Atendimentos por Paciente
+Foi criado o endpoint:
+GET /relatorio/atendimentos-paciente
+O objetivo do novo relatório é fornecer uma visão consolidada do histórico de atendimentos de um paciente, sem limitação por período.
+A estrutura do relatório contempla os dados básicos do paciente:
+id
+nome
+prontuario
+Além dessas informações, são apresentados totais consolidados de:
+Agendamentos
+Responsáveis
+Supervisores
+A relação detalhada de atendimentos apresenta:
+Data
+Hora
+Tipo de Sessão
+Frequência do Paciente
+Responsáveis
+Supervisores
+O relatório foi concebido para reunir, em uma única consulta, os principais elementos necessários ao acompanhamento histórico do paciente.
+21.7 Tratamento de responsáveis duplicados no relatório por paciente
+Durante a implementação do novo relatório, foi identificada uma possibilidade de duplicação de responsáveis.
+Um responsável pode aparecer simultaneamente como responsável principal do agendamento e também estar relacionado pela tabela agenda_responsaveis.
+Para evitar a apresentação duplicada do mesmo profissional, a lógica do backend passou a ignorar, na composição da lista adicional, os responsáveis que já haviam sido incluídos como responsáveis principais.
+Dessa forma, cada responsável passa a ser apresentado uma única vez por atendimento, mesmo quando sua associação com o agendamento ocorre por mais de uma origem.
+21.8 Padronização das frequências
+Também foi iniciada a padronização da apresentação das frequências de atendimento.
+A implementação anterior utilizava siglas como:
+COMP
+NC
+DESM
+A apresentação passou a ser orientada pelas descrições completas:
+Compareceu
+Não Compareceu
+Desmarcou
+A consulta do relatório do paciente foi corrigida para utilizar a descrição armazenada em tipo_frequencia, substituindo gradualmente a utilização direta da sigla tf.sigla por tf.descricao.
+A mesma padronização começou a ser aplicada aos relatórios de responsáveis e supervisores, mantendo uma nomenclatura uniforme para os estados de frequência apresentados nas diferentes telas.
+21.9 Reconstrução do frontend do relatório por paciente
+Para a implementação da nova tela, foi inicialmente utilizada como referência a estrutura existente em AtendimentosResponsavel.tsx.
+Durante a adaptação, verificou-se que a estrutura daquela tela não era diretamente compatível com os requisitos do novo relatório.
+Em razão disso, a tela de atendimentos por paciente foi reconstruída praticamente do início, mantendo somente os elementos conceituais que poderiam ser aproveitados da implementação existente.
+A nova estrutura foi organizada especificamente para o fluxo de consulta por paciente e para a apresentação do histórico completo.
+21.10 Estrutura final do Relatório por Paciente
+O relatório passou a apresentar, na parte superior, cartões com as seguintes informações:
+Paciente
+Prontuário
+Agendamentos
+Responsáveis
+Supervisores
+A tabela de atendimentos foi estruturada com as colunas:
+Data
+Hora
+Freq. Pac.
+Tipo de Sessão
+Responsável
+Freq. Resp.
+Supervisor
+Quando existem múltiplos responsáveis associados ao mesmo atendimento, eles passaram a ser apresentados individualmente, cada um em sua própria linha.
+Esse comportamento foi alinhado ao padrão já utilizado nos relatórios de Agenda do Dia e Agenda do Período, evitando a concentração de múltiplos responsáveis em uma única apresentação textual.
+21.11 Implementação da busca de pacientes
+A consulta do relatório passou a utilizar a busca existente em:
+GET /cadastros/pacientes/busca
+A pesquisa permite localizar o paciente por:
+Nome parcial
+Prontuário exato
+Quando os dois campos são informados simultaneamente, o prontuário possui prioridade absoluta na identificação do paciente.
+O fluxo da tela foi organizado para que a consulta ocorra da seguinte forma:
+Pesquisar paciente
+        ↓
+Selecionar paciente
+        ↓
+Abrir automaticamente o relatório
+Com e

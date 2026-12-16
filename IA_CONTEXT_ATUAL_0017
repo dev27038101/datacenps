@@ -1,0 +1,589 @@
+r()
+        query = """
+            SELECT id, nome, ativo
+            FROM colaboradores
+            WHERE responsavel = true
+        """
+        params = []
+        if ativo is not None:
+            query += " AND ativo = %s"
+            params.append(ativo)
+        if supervisor_id is not None:
+            query += """
+              AND id IN (
+                  SELECT a.responsavel_id
+                  FROM agendamentos a
+                  WHERE (a.supervisor_id = %s OR a.supervisor_2_id = %s)
+                    AND a.responsavel_id IS NOT NULL
+                  UNION
+                  SELECT ar.responsavel_id
+                  FROM agendamentos a
+                  INNER JOIN agenda_responsaveis ar ON a.id = ar.agendamento_id
+                  WHERE (a.supervisor_id = %s OR a.supervisor_2_id = %s)
+                    AND ar.responsavel_id IS NOT NULL
+              )
+            """
+            params.extend([supervisor_id, supervisor_id, supervisor_id, supervisor_id])
+        query += " ORDER BY nome"
+        cur.execute(query, params)
+        responsaveis = cur.fetchall()
+        cur.close()
+        conn.close()
+        return {"total": len(responsaveis), "dados": responsaveis}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+# 2.4. LISTA DE SUPERVISORES (para dropdown)
+# Retorna colaboradores com supervisor = true.
+# Filtro opcional por ativo. Se omitido, retorna todos (ativos e inativos).
+# ------------------------------------------------------------
+@app.get("/cadastros/colaboradores/supervisores", tags=["Cadastros"])
+def listar_supervisores(
+    current_user: dict = Depends(get_current_user),
+    ativo: Optional[bool] = Query(None, description="Filtrar por ativo (true/false). Se omitido, retorna todos.")
+):
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        query = """
+            SELECT id, nome, ativo
+            FROM colaboradores
+            WHERE supervisor = true
+        """
+        params = []
+        if ativo is not None:
+            query += " AND ativo = %s"
+            params.append(ativo)
+        query += " ORDER BY nome"
+        cur.execute(query, params)
+        supervisores = cur.fetchall()
+        cur.close()
+        conn.close()
+        return {"total": len(supervisores), "dados": supervisores}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+# 2.5. FICHA COMPLETA DO COLABORADOR (por ID)
+# (Deve vir por último, pois tem caminho com parâmetro)
+# ------------------------------------------------------------
+@app.get("/cadastros/colaboradores/verificar-nome", tags=["Cadastros"])
+def verificar_nome_colaborador(
+    current_user: dict = Depends(get_current_user),
+    nome: str = Query(..., description="Nome a verificar"),
+    excluir_id: Optional[int] = Query(None, description="ID do colaborador sendo editado")
+):
+    """
+    Verifica se já existe colaborador com o mesmo nome (comparação
+    unaccent/lower/trim/colapso). Retorna dados de matrícula, função
+    e status para o operador conferir se é homônimo.
+    """
+    try:
+        nome_limpo = (nome or '').strip()
+        if not nome_limpo:
+            raise HTTPException(status_code=400, detail="Informe um nome.")
+
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        if excluir_id is not None:
+            cur.execute("""
+                SELECT c.id, c.nome, c.matricula, c.ativo, f.descricao AS funcao
+                FROM colaboradores c
+                LEFT JOIN funcoes f ON c.funcao_id = f.id
+                WHERE c.id <> %s
+                  AND unaccent(LOWER(regexp_replace(TRIM(c.nome), '\\s+', ' ', 'g')))
+                      = unaccent(LOWER(regexp_replace(TRIM(%s), '\\s+', ' ', 'g')))
+                LIMIT 1
+            """, (excluir_id, nome_limpo))
+        else:
+            cur.execute("""
+                SELECT c.id, c.nome, c.matricula, c.ativo, f.descricao AS funcao
+                FROM colaboradores c
+                LEFT JOIN funcoes f ON c.funcao_id = f.id
+                WHERE unaccent(LOWER(regexp_replace(TRIM(c.nome), '\\s+', ' ', 'g')))
+                    = unaccent(LOWER(regexp_replace(TRIM(%s), '\\s+', ' ', 'g')))
+                LIMIT 1
+            """, (nome_limpo,))
+        conflito = cur.fetchone()
+        cur.close()
+        conn.close()
+
+        if not conflito:
+            return {"conflito": False, "dados": None}
+
+        return {
+            "conflito": True,
+            "dados": {
+                "colaborador_id": conflito["id"],
+                "nome": conflito["nome"],
+                "matricula": conflito["matricula"],
+                "funcao": conflito["funcao"],
+                "ativo": conflito["ativo"],
+            },
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+
+@app.get("/cadastros/colaboradores/verificar-matricula", tags=["Cadastros"])
+def verificar_matricula_colaborador(
+    current_user: dict = Depends(get_current_user),
+    matricula: str = Query(..., description="Matrícula a verificar"),
+    excluir_id: Optional[int] = Query(None, description="ID do colaborador sendo editado")
+):
+    """
+    Verifica se a matrícula já está em uso por outro colaborador.
+    Retorna {conflito: bool, dados: {colaborador_id, nome, matricula} | null}.
+    """
+    try:
+        mat_limpa = (matricula or '').strip()
+        if not mat_limpa:
+            raise HTTPException(status_code=400, detail="Informe uma matrícula.")
+
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        if excluir_id is not None:
+            cur.execute("""
+                SELECT id, nome, matricula FROM colaboradores
+                WHERE matricula = %s AND id <> %s
+                LIMIT 1
+            """, (mat_limpa, excluir_id))
+        else:
+            cur.execute("""
+                SELECT id, nome, matricula FROM colaboradores
+                WHERE matricula = %s
+                LIMIT 1
+            """, (mat_limpa,))
+        conflito = cur.fetchone()
+        cur.close()
+        conn.close()
+
+        if not conflito:
+            return {"conflito": False, "dados": None}
+
+        return {
+            "conflito": True,
+            "dados": {
+                "colaborador_id": conflito["id"],
+                "nome": conflito["nome"],
+                "matricula": conflito["matricula"],
+            },
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+
+@app.get("/cadastros/colaboradores/{colaborador_id}", tags=["Cadastros"])
+def cadastros_obter_colaborador(
+    colaborador_id: int,
+    current_user: dict = Depends(get_current_user)
+):
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        query = """
+            SELECT 
+                c.id,
+                c.nome,
+                c.funcao_id,
+                f.descricao AS funcao,
+                c.matricula,
+                c.responsavel,
+                c.supervisor,
+                c.administrativo,
+                c.ativo
+            FROM colaboradores c
+            LEFT JOIN funcoes f ON c.funcao_id = f.id
+            WHERE c.id = %s;
+        """
+        cur.execute(query, (colaborador_id,))
+        colaborador = cur.fetchone()
+        cur.close()
+        conn.close()
+        
+        if not colaborador:
+            raise HTTPException(status_code=404, detail="Colaborador não encontrado")
+            
+        return colaborador
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+
+# ------------------------------------------------------------
+# 2.5. CRIAR COLABORADOR (POST)
+# Cria um novo colaborador. Senha inicial fixa (123456) por
+# replicar o comportamento do sistema legado. O próprio
+# colaborador altera depois via "Alterar Senha".
+# ------------------------------------------------------------
+
+class ColaboradorNovo(BaseModel):
+    nome: str
+    matricula: str
+    funcao_id: Optional[int] = None
+    responsavel: bool = False
+    supervisor: bool = False
+    administrativo: bool = True
+    ativo: bool = True
+
+
+@app.post("/cadastros/colaboradores", tags=["Cadastros"])
+def criar_colaborador(
+    dados: ColaboradorNovo,
+    current_user: dict = Depends(get_current_user)
+):
+    import bcrypt
+    conn = None
+    try:
+        def norm(v):
+            if isinstance(v, str):
+                v = v.strip()
+                return v if v else None
+            return v
+
+        # 1) Validações
+        nome = norm(dados.nome)
+        if not nome:
+            raise HTTPException(status_code=400, detail="O nome do colaborador é obrigatório")
+
+        matricula = norm(dados.matricula)
+        if not matricula:
+            raise HTTPException(status_code=400, detail="A matrícula é obrigatória")
+
+        if dados.funcao_id is None:
+            raise HTTPException(
+                status_code=400,
+                detail="A função do colaborador é obrigatória"
+            )
+
+        if not (dados.administrativo or dados.responsavel or dados.supervisor):
+            raise HTTPException(
+                status_code=400,
+                detail="Marque pelo menos um: Administrativo, Responsável ou Supervisor"
+            )
+
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # 2) Matrícula única
+        cur.execute("SELECT id, nome FROM colaboradores WHERE matricula = %s LIMIT 1", (matricula,))
+        conflito = cur.fetchone()
+        if conflito:
+            raise HTTPException(
+                status_code=400,
+                detail=f"A matrícula {matricula} já está em uso pelo(a) colaborador(a) {conflito['nome']}."
+            )
+
+        # 3) Nome único: NÃO bloqueia mais. Homônimos são legítimos — o
+        # frontend alerta (verificar-nome) e o operador confirma no modal antes do POST.
+
+        # 4) Função existe (se informada)
+        if dados.funcao_id is not None:
+            cur.execute("SELECT 1 FROM funcoes WHERE id = %s", (dados.funcao_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=400, detail="Função inválida")
+
+        # 4) Senha inicial fixa (replica o legado)
+        senha_inicial = "123456"
+        senha_bytes = senha_inicial.encode('utf-8')[:72]
+        salt = bcrypt.gensalt()
+        senha_hash = bcrypt.hashpw(senha_bytes, salt).decode('utf-8')
+
+        # 5) INSERT
+        cur.execute("""
+            INSERT INTO colaboradores (
+                nome, funcao_id, matricula, responsavel, supervisor,
+                administrativo, ativo, senha_hash
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
+        """, (
+            nome,
+            dados.funcao_id,
+            matricula,
+            dados.responsavel,
+            dados.supervisor,
+            dados.administrativo,
+            dados.ativo,
+            senha_hash,
+        ))
+        novo_id = cur.fetchone()["id"]
+        conn.commit()
+        cur.close()
+
+        return {
+            "criado": True,
+            "colaborador_id": novo_id,
+            "senha_inicial": senha_inicial,
+        }
+
+    except HTTPException:
+        if conn:
+            conn.rollback()
+        raise
+    except Exception as e:
+        if conn:
+            conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+# ------------------------------------------------------------
+# 2.6. ATUALIZAR CADASTRO DE COLABORADOR (PATCH)
+# Edita os campos administrativos do colaborador.
+# Regras:
+#   - Nome obrigatório
+#   - Função deve existir (se informada)
+#   - Matrícula não pode duplicar outro colaborador
+#   - Autobloqueio: o admin logado não pode remover o próprio
+#     acesso (ativo=false ou administrativo=false)
+# ------------------------------------------------------------
+
+class ColaboradorUpdate(BaseModel):
+    nome: str
+    funcao_id: Optional[int] = None
+    matricula: Optional[str] = None
+    responsavel: bool = False
+    supervisor: bool = False
+    administrativo: bool = False
+    ativo: bool = True
+
+
+@app.patch("/cadastros/colaboradores/{colaborador_id}", tags=["Cadastros"])
+def atualizar_colaborador(
+    colaborador_id: int,
+    dados: ColaboradorUpdate,
+    current_user: dict = Depends(get_current_user)
+):
+    conn = None
+    try:
+        def norm(v):
+            if isinstance(v, str):
+                v = v.strip()
+                return v if v else None
+            return v
+
+        # 1) Nome obrigatório
+        nome = norm(dados.nome)
+        if not nome:
+            raise HTTPException(status_code=400, detail="O nome do colaborador é obrigatório")
+
+        # 1.1) Matrícula obrigatória
+        if not norm(dados.matricula):
+            raise HTTPException(status_code=400, detail="A matrícula é obrigatória")
+
+        # 1.2) Função obrigatória
+        if dados.funcao_id is None:
+            raise HTTPException(
+                status_code=400,
+                detail="A função do colaborador é obrigatória"
+            )
+
+        # 1.3) Pelo menos um flag de atuação
+        if not (dados.administrativo or dados.responsavel or dados.supervisor):
+            raise HTTPException(
+                status_code=400,
+                detail="Marque pelo menos um: Administrativo, Responsável ou Supervisor"
+            )
+
+        # 2) Autobloqueio: admin logado alterando a si mesmo
+        if current_user["id"] == colaborador_id:
+            if not dados.ativo:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Você não pode remover seu próprio acesso (desmarcar Ativo)."
+                )
+            if not dados.administrativo:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Você não pode remover seu próprio acesso (desmarcar Administrativo)."
+                )
+
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # 3) Colaborador existe?
+        cur.execute("SELECT id, nome FROM colaboradores WHERE id = %s", (colaborador_id,))
+        atual = cur.fetchone()
+        if not atual:
+            raise HTTPException(status_code=404, detail="Colaborador não encontrado")
+
+        # 3.1) Nome único: NÃO bloqueia mais. Homônimos são legítimos — o
+        # frontend alerta (verificar-nome) e o operador confirma no modal antes do PATCH.
+
+        # 4) Função deve existir (se informada)
+        if dados.funcao_id is not None:
+            cur.execute("SELECT 1 FROM funcoes WHERE id = %s", (dados.funcao_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=400, detail="Função inválida")
+
+        # 5) Matrícula única (se informada e diferente do próprio)
+        matricula = norm(dados.matricula)
+        if matricula:
+            cur.execute("""
+                SELECT id, nome FROM colaboradores
+                WHERE matricula = %s AND id <> %s
+                LIMIT 1
+            """, (matricula, colaborador_id))
+            conflito = cur.fetchone()
+            if conflito:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"A matrícula {matricula} já está em uso pelo(a) colaborador(a) {conflito['nome']}."
+                )
+
+        # 6) UPDATE
+        cur.execute("""
+            UPDATE colaboradores SET
+                nome = %s,
+                funcao_id = %s,
+                matricula = %s,
+                responsavel = %s,
+                supervisor = %s,
+                administrativo = %s,
+                ativo = %s
+            WHERE id = %s
+        """, (
+            nome,
+            dados.funcao_id,
+            matricula,
+            dados.responsavel,
+            dados.supervisor,
+            dados.administrativo,
+            dados.ativo,
+            colaborador_id,
+        ))
+        conn.commit()
+        cur.close()
+
+        return {"atualizado": True, "colaborador_id": colaborador_id}
+
+    except HTTPException:
+        if conn:
+            conn.rollback()
+        raise
+    except Exception as e:
+        if conn:
+            conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+# ------------------------------------------------------------
+# 2.5.1. REATRIBUIR VÍNCULOS DE UM COLABORADOR (POST)
+# Move TODOS os vínculos do colaborador de origem (A) para o
+# colaborador de destino (B). Feito numa única transação.
+#
+# Regras:
+#   - Exige senha do usuário logado
+#   - A e B precisam existir
+#   - A != B
+#   - B precisa estar ativo
+#   - Se houver colisão em agenda_responsaveis (mesmo agendamento
+#     com entrada para ambos), bloqueia — senão o UPDATE viola a
+#     chave composta (agendamento_id, responsavel_id)
+# ------------------------------------------------------------
+
+class ReatribuirPayload(BaseModel):
+    destino_id: int
+    senha_operador: str
+    segundo_matricula: str
+    segundo_senha: str
+
+
+@app.post("/cadastros/colaboradores/{colaborador_id}/reatribuir", tags=["Cadastros"])
+def reatribuir_vinculos_colaborador(
+    colaborador_id: int,
+    dados: ReatribuirPayload,
+    current_user: dict = Depends(get_current_user)
+):
+    conn = None
+    try:
+        # 1) Validações básicas
+        if dados.destino_id == colaborador_id:
+            raise HTTPException(status_code=400, detail="Origem e destino não podem ser o mesmo colaborador.")
+
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # 2) Dupla confirmação: operador logado + segundo administrador
+        validar_dupla_confirmacao(
+            cur,
+            current_user,
+            dados.senha_operador,
+            dados.segundo_matricula,
+            dados.segundo_senha,
+        )
+
+        # 3) Origem e destino existem?
+        cur.execute("SELECT id, nome FROM colaboradores WHERE id = %s", (colaborador_id,))
+        origem = cur.fetchone()
+        if not origem:
+            raise HTTPException(status_code=404, detail="Colaborador de origem não encontrado")
+
+        cur.execute("SELECT id, nome, ativo FROM colaboradores WHERE id = %s", (dados.destino_id,))
+        destino = cur.fetchone()
+        if not destino:
+            raise HTTPException(status_code=404, detail="Colaborador de destino não encontrado")
+
+        # 4) Destino precisa estar ativo
+        if not destino["ativo"]:
+            raise HTTPException(
+                status_code=400,
+                detail="O colaborador de destino precisa estar ativo."
+            )
+
+        # 5) Colisão em agenda_responsaveis?
+        #    Verifica se existe algum agendamento em que AMBOS têm entrada.
+        cur.execute("""
+            SELECT COUNT(*) AS qtd
+            FROM agenda_responsaveis ar_orig
+            INNER JOIN agenda_responsaveis ar_dest
+                ON ar_dest.agendamento_id = ar_orig.agendamento_id
+               AND ar_dest.responsavel_id = %s
+            WHERE ar_orig.responsavel_id = %s
+        """, (dados.destino_id, colaborador_id))
+        colisoes = cur.fetchone()["qtd"]
+
+        if colisoes > 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Esta reatribuição não pode ser realizada! Inative o cadastro, se for necessário."
+            )
+
+        # 6) Executa os UPDATEs (mesma transação)
+        cur.execute(
+            "UPDATE agendamentos SET responsavel_id = %s WHERE responsavel_id = %s",
+            (dados.destino_id, colaborador_id),
+        )
+        mov_ag_resp = cur.rowcount
+
+        cur.execute(
+            "UPDATE agendamentos SET supervisor_id = %s WHERE supervisor_id = %s",
+            (dados.destino_id, colaborador_id),
+        )
+        mov_ag_sup = cur.rowcount
+
+        cur.execute(
+            "UPDATE agendamentos SET supervisor_2_id = %s WHERE supervisor_2_id = %s",
+            (dados.destino_id, colaborador_id),
+        )
+        mov_ag_sup2 = cur.rowcount
+
+        cur.execute(
+            "UPDATE atendimentos SET responsavel_id = %s WHERE responsavel_id 

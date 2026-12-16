@@ -1,0 +1,260 @@
+eriormente, e o usuário confirmou o resultado como correto.
+Também foi definida uma regra visual simples para esses cards: quando não existir ocorrência, o número deve aparecer como 0, e não como uma célula vazia.
+23.17 Revisão dos “Profissionais que Atuaram”
+Foi identificado que os números dos profissionais apresentados em Estatísticas Mensais não são diretamente equivalentes aos números de “Responsáveis por função” encontrados no Detalhamento.
+Essa diferença foi reconhecida como intencional porque as duas métricas respondem perguntas distintas.
+As Estatísticas Mensais buscam medir o conjunto de profissionais que efetivamente participaram da atividade estatística definida para o relatório.
+Já as tabelas do Detalhamento representam relações entre pessoas e vínculos profissionais, particularmente pares de responsável e supervisor.
+Por isso, a diferença entre esses números não foi tratada automaticamente como erro. O ponto foi registrado para documentação e para posterior generalização das regras.
+23.18 Inclusão da seção “Por Supervisor”
+A principal expansão das Estatísticas Mensais foi a criação de uma nova tabela de análise por supervisor.
+Foi decidido que não seria necessário criar uma nova página nem um novo relatório independente. O endpoint existente poderia fornecer um novo bloco de dados no mesmo retorno JSON.
+Assim, o endpoint GET /relatorio/estatisticas-mensais passou a fornecer também:
+por_supervisor
+O backend foi ampliado para produzir informações específicas de cada supervisor no período.
+Antes da implementação, foram definidas cinco regras fundamentais:
+    1. porcentagens de sexo devem ser calculadas sobre pacientes distintos atendidos por aquele supervisor no período;
+    2. porcentagens de faixa etária seguem a mesma base de pacientes distintos;
+    3. acolhimentos realizados dependem de comparecimento do paciente e conversão em paciente;
+    4. acolhimentos agendados incluem todos os primeiros atendimentos daquele supervisor no período, independentemente do resultado;
+    5. quando um mesmo supervisor aparece como supervisor_id e supervisor_2_id, ele é uma única pessoa, mas um atendimento que possui dois supervisores participa da estatística de ambos.
+Essas regras foram aprovadas explicitamente pelo usuário antes da implementação.
+23.19 Estrutura da tabela “Números por Supervisor(a)”
+A nova seção passou a utilizar o título:
+Números por Supervisor(a)
+e foi organizada com cabeçalho hierárquico em dois níveis.
+A estrutura final agrupa as métricas em:
+Supervisor(a)
+Função
+Pac. Atendidos
+
+Sexo
+  % Fem.
+  % Masc.
+
+Faixa Etária
+  % Infantil
+  % Adolesc.
+  % Adulto
+  % Idoso
+
+Acolhimentos
+  Acolh. Agend.
+  Acolh. Realiz.
+  Efetividade
+  % Acolhidos
+O cabeçalho agrupado foi escolhido para tornar a relação entre as métricas imediatamente compreensível sem expandir excessivamente a largura visual da tabela.
+23.20 Definição das métricas de acolhimento por supervisor
+A análise por supervisor recebeu duas medidas complementares.
+Acolhimentos Agendados representa todos os primeiros atendimentos agendados para aquele supervisor no período, independentemente de terem ocorrido ou não.
+Acolhimentos Realizados representa os primeiros atendimentos em que houve comparecimento e efetiva conversão do paciente, conforme a regra de negócio definida.
+Com essas duas medidas foi acrescentada a coluna:
+Efetividade
+calculada como:
+Acolhimentos Realizados ÷ Acolhimentos Agendados × 100
+Também foi preservado o indicador:
+% Acolhidos
+cuja base é o número de pacientes atendidos pelo supervisor, conforme a decisão tomada no início da implementação.
+O backend recebeu o campo:
+pct_efetividade_acolhimentos
+e o frontend foi adaptado para exibi-lo dentro do grupo de Acolhimentos.
+23.21 Refinamento das legendas das Estatísticas Mensais
+Após a implementação da nova tabela, foi criada uma legenda explicativa para seus agrupamentos e indicadores.
+Um dos refinamentos solicitados foi especificamente textual: uma frase utilizava a letra E maiúscula como operador lógico na descrição do cálculo de acolhimentos. O usuário solicitou que apenas isso fosse alterado, substituindo o operador visual por uma construção textual natural.
+A alteração foi feita de maneira pontual, sem modificar qualquer regra ou cálculo.
+Posteriormente, a legenda também foi ajustada para substituir a expressão “pacientes efetivos” por “acolhimentos realizados”, alinhando o vocabulário com a métrica real exibida pela tabela.
+23.22 Ajuste da Tabela Consolidada
+O título da tabela consolidada das Estatísticas Mensais foi simplificado.
+O cabeçalho anterior continha referência à finalidade de cópia e uma orientação adicional de seleção. O título foi reduzido para:
+Tabela Consolidada
+A alteração foi meramente visual e não afetou seu conteúdo ou estrutura.
+23.23 Legenda para “Faltas e Desmarcações”
+Ao revisar a interpretação dos números estatísticos, foi identificada a necessidade de explicar explicitamente por que os indicadores de faltas e desmarcações não podem ser somados diretamente ao número de atendimentos.
+Foi acrescentada uma legenda dentro da seção Faltas e Desmarcações, contendo três ideias centrais:
+Faltas e Desmarcações → contam pessoas, não sessões.
+
+Bloco “Atendimentos” → conta sessões.
+
+Por isso, os números não podem ser comparados como se representassem a mesma unidade.
+A legenda utiliza como exemplo a possibilidade de um atendimento em grupo gerar várias faltas para diferentes pacientes, enquanto continua representando uma única sessão.
+A alteração foi validada pelo usuário, que informou que o resultado estava perfeito.
+
+23.24 Situação dos arquivos ao final da etapa
+Ao final de 24/09/2026, foram efetivamente trabalhados os seguintes arquivos e componentes:
+frontend/src/utils/inconsistencias.ts
+
+frontend/src/pages/Relatorios/AtendimentosResponsavel.tsx
+frontend/src/pages/Relatorios/AtendimentosSupervisor.tsx
+frontend/src/pages/Relatorios/AtendimentosPaciente.tsx
+
+frontend/src/pages/Relatorios/DetalhamentoAtendimentos.tsx
+frontend/src/pages/Relatorios/EstatisticasMensais.tsx
+
+~/projetos/cenps/main.py
+O trabalho do dia abrangeu, portanto, tanto a camada de apresentação quanto a camada de consulta e preparação dos dados. No frontend, foram centralizadas regras e acrescentadas diferentes formas de visualização. No backend, foram corrigidas consultas específicas e ampliada a resposta de Estatísticas Mensais.
+23.25 Resultados efetivamente concluídos
+A etapa produziu, de forma consolidada:
+Família de relatórios de atendimento
+    • AtendimentosResponsavel.tsx com consolidação e filtro de realizados;
+    • AtendimentosSupervisor.tsx com consolidação e filtro de realizados;
+    • AtendimentosPaciente.tsx com consolidação, filtro e detecção de inconsistências;
+    • semântica de “realizado” específica para Paciente, Responsável e Supervisor;
+    • integração das três telas ao módulo compartilhado;
+    • alerta de inconsistência condicionado ao modo de apresentação;
+    • manutenção da distinção entre inconsistência e visualização simplificada.
+Detalhamento de Atendimentos
+    • correção e validação da interpretação da contagem de não realizados;
+    • reorganização integral das colunas da tabela detalhada;
+    • separação de responsável e frequência;
+    • separação de supervisor e função;
+    • tratamento específico de Primeiros Atend.;
+    • melhoria do comportamento de células vazias;
+    • criação e evolução das tabelas auxiliares de supervisores e responsáveis;
+    • inclusão de atendimentos agendados, realizados e efetividade;
+    • consolidação de totais de pessoas distintas.
+Estatísticas Mensais
+    • revisão comparativa das regras em relação aos demais relatórios;
+    • manutenção deliberada de algumas diferenças para avaliação posterior;
+    • correção dos quatro cards de situação;
+    • definição explícita da regra de faltas como ocorrência de pessoas, não sessões;
+    • revisão das regras de profissionais;
+    • criação do bloco por_supervisor no backend;
+    • criação da tabela Números por Supervisor(a);
+    • inclusão de porcentagens por sexo e faixa etária;
+    • inclusão de acolhimentos agendados e realizados;
+    • inclusão da efetividade de acolhimentos;
+    • refinamento das legendas;
+    • simplificação do título da Tabela Consolidada;
+    • inclusão da legenda explicativa de Faltas e Desmarcações.
+23.26 Validação e estado final
+A família dos três relatórios de atendimento foi testada funcionalmente e considerada correta pelo usuário.
+O DetalhamentoAtendimentos.tsx também passou por testes funcionais sucessivos, incluindo as novas tabelas auxiliares e seus indicadores, tendo recebido confirmação positiva do usuário.
+Na parte de Estatísticas Mensais, os patches de backend foram validados sintaticamente, a seção por supervisor foi implementada e os refinamentos visuais e textuais posteriores foram aplicados. A última alteração validada pelo usuário foi a legenda de Faltas × Realizados.
+23.27 Pendências e planejamento para 25/09/2026
+Ao final do dia, ficou estabelecida uma nova fila de trabalho para 25/09/2026.
+Estatísticas Mensais
+Permaneceu pendente um pequeno ajuste conceitual no bloco Situação dos Pacientes.
+O conteúdo representa a situação atual do paciente, enquanto a seleção do relatório se refere à ocorrência de atendimento no período. A proposta registrada foi alterar o título para algo como:
+Situação Atual dos Pacientes
+(última sessão no período)
+ou, alternativamente, esclarecer essa natureza por meio de legenda.
+Detalhamento de Atendimentos
+Foi programada a criação de legendas explicativas em pelo menos três áreas:
+    1. resumo geral;
+    2. tabelas auxiliares;
+    3. tabela detalhada.
+A intenção é documentar o significado das métricas, suas fórmulas e, principalmente, suas unidades de medida, diferenciando sessões, pessoas, relações profissionais e acolhimentos.
+Primeiros Atendimentos
+Foi registrada uma etapa específica de revisão do relatório antes da criação das legendas.
+A revisão deverá verificar, entre outros pontos:
+    • significado exato de Total ocorridos;
+    • base dos indicadores por sexo;
+    • base dos indicadores por faixa etária;
+    • relação entre agendamentos e acolhimentos realizados;
+    • tratamento dos acolhimentos que não foram convertidos em pacientes;
+    • estrutura da tabela consolidada;
+    • possíveis diferenças de regra em relação às Estatísticas Mensais.
+Somente depois dessa revisão deverão ser construídas as legendas definitivas, seguindo o mesmo padrão das Estatísticas Mensais.
+Demais itens da fila
+Também permaneceram registrados:
+SituacaoPacientes.tsx
+→ tratamento do catch silencioso do dropdown de status
+
+Padronização de formatarNumeroBR / CartaoNumero / Secao
+→ refatoração futura
+
+Hack _g
+→ revisão da forma de disparo do useApiQuery
+
+View unificada de frequência do responsável por agendamento
+→ refatoração estrutural de backend/DB
+Esses itens foram conscientemente mantidos para uma etapa posterior, pois não estavam impedindo o uso dos relatórios naquele momento.
+23.28 Encerramento da etapa
+A etapa de 24/09/2026 representou uma mudança de natureza no projeto: além da correção de bugs e da estabilização das telas, os relatórios passaram a ser tratados como diferentes visões sobre o mesmo conjunto de dados, cada uma com sua própria pergunta operacional ou estatística.
+A centralização das regras de inconsistência, a criação das três semânticas de Atendimento Realizado?, a ampliação das tabelas auxiliares e a introdução da análise por supervisor nas Estatísticas Mensais consolidaram uma estrutura mais adequada para as próximas etapas de generalização do sistema.
+O encerramento do dia deixou como próximo objetivo não apenas corrigir pendências, mas também melhorar a capacidade de interpretação dos próprios relatórios por meio de legendas, fórmulas documentadas e explicações explícitas das unidades estatísticas utilizadas.
+
+Capítulo 24 — Consolidação da leitura dos relatórios, aprimoramento de Primeiros Atendimentos e unificação da frequência dos responsáveis — 25/09/2026
+24.1. Abertura dos trabalhos e redefinição da prioridade
+Os trabalhos de 25/09/2026 foram iniciados com a revisão das telas estatísticas que vinham sendo estruturadas nos dias anteriores, especialmente Estatísticas Mensais, Detalhamento de Atendimentos e Primeiros Atendimentos. O ponto inicial da manhã foi a avaliação da conveniência de acrescentar blocos explicativos do tipo “Como ler os números deste bloco” e “Como ler os números desta tabela”.
+Foi realizado um inventário das seções existentes nas duas primeiras telas. Em Estatísticas Mensais estavam presentes os blocos de Atendimentos, Faltas e Desmarcações, Acolhimentos, Pacientes, Situação dos Pacientes, Sexo, Faixa Etária, Profissionais, Números por Supervisor(a) e Tabela Consolidada. Em Detalhamento de Atendimentos estavam presentes Resumo Geral, Atendimentos por Tipo, Responsáveis por Função, Supervisores por Função, Status dos Pacientes, Atendimentos Detalhados, Supervisores, Responsáveis e Tabela Consolidada.
+Foi então elaborada uma proposta de nove novos blocos explicativos, considerando tanto a necessidade de explicar regras de cálculo quanto a distinção entre seções autoexplicativas e seções que apresentavam maior risco de interpretação equivocada.
+Entretanto, antes da implementação, foi tomada uma decisão de escopo importante: essas explicações seriam adiadas. O entendimento foi de que se tratavam de informações acessórias, sem impacto direto na operação, enquanto a prioridade naquele momento deveria permanecer na validação da leitura, exatidão dos dados e conclusão da camada de leitura do sistema, com posterior início da fase de escrita e edição.
+Assim, a inclusão das novas legendas deixou de fazer parte das tarefas imediatas do dia.
+
+24.2. Reavaliação da tela Primeiros Atendimentos
+A principal frente de desenvolvimento do dia passou então para a tela Primeiros Atendimentos, acessada pelo endpoint:
+GET /relatorio/primeiros-atendimentos
+A tela já possuía caráter estatístico, com filtros por mês/ano ou intervalo, cartões de resumo, tabelas de distribuição e lista detalhada dos primeiros atendimentos. O backend retornava, entre outros elementos, total_agendados, total_ocorridos, distribuições por sexo, faixa etária e status, além das estruturas de detalhamento e da lista completa dos primeiros atendimentos.
+A análise identificou que a tela já funcionava como relatório estatístico, mas ainda havia espaço para transformá-la em uma visão mais útil do processo de acolhimento. Entre as possibilidades discutidas estavam taxa de conversão, distribuição por responsável e supervisor, dia da semana, faixa de horário e outras métricas. Também foram identificados dados existentes na antiga estrutura de ACOLHIMENTO que não haviam sido migrados, tais como origem do usuário, diagnóstico e dados socioeconômicos.
+Foi decidido não retomar, neste momento, os dados estatísticos históricos provenientes do antigo ACOLHIMENTO. Segundo a definição estabelecida durante o trabalho, essas funcionalidades estavam há muito tempo fora de uso, não haviam passado pelos testes no sistema atualmente utilizado e não havia horizonte definido para sua retomada.
+24.3. Definição das novas métricas da tela Primeiros Atendimentos
+A primeira ampliação confirmada foi a Taxa de Conversão, entendida como a relação entre acolhimentos realizados e acolhimentos agendados.
+Também foi definido que a distribuição por supervisor seria ampliada significativamente, passando a contemplar tanto os números absolutos como o perfil dos pacientes acolhidos. A distribuição de sexo e faixa etária passou a ser calculada sobre o conjunto de pacientes efetivamente acolhidos de cada supervisor.
+Já a tentativa de subdividir “Não Acolhido” por diferentes motivos foi rejeitada. A justificativa foi operacional: a frequência registrada pelo operador não era considerada suficientemente precisa para sustentar interpretações estatísticas mais específicas. Assim, a distinção relevante permaneceria essencialmente entre comparecimento e não comparecimento.
+Foram ainda aprovadas duas novas dimensões:
+    • distribuição dos acolhimentos por dia da semana;
+    • distribuição dos acolhimentos por horário, com manhã definida como 08h–12h e tarde como 13h–18h.
+
+24.4. Nova organização dos cartões estatísticos
+A organização dos cartões de resumo foi completamente definida.
+A primeira linha passou a conter:
+Total Agendados | Total Realizados | Taxa de Conversão
+A segunda:
+Feminino | Masculino
+com quantidade e percentual.
+A terceira:
+Infantil | Adolescente | Adulto | Idoso
+também com quantidade e percentual.
+A quarta linha passou a conter os cinco estados:
+Em andamento | Encam. Outro Local | Alta | Cancelado | Não Acolhido
+Essa organização tornou mais clara a distinção entre volume, conversão, perfil demográfico e situação dos pacientes.
+
+24.5. Três visões estatísticas por supervisor
+Em vez de uma única tabela, foram estabelecidas três visões distintas.
+Acolhimentos por Supervisor(a)
+Supervisor | Função | Acolh. Agendados | Acolh. Realizados | Taxa de Conversão
+Acolhimentos por Supervisor(a) e Faixa Etária
+Supervisor | Pac. Acolhidos | % Infantil | % Adolesc. | % Adulto | % Idoso
+Acolhimentos por Supervisor(a) e Sexo
+Supervisor | Pac. Acolhidos | % Fem | % Masc
+As porcentagens de sexo e faixa etária passaram a ter como base exclusivamente os acolhimentos realizados daquele supervisor.
+Também foi definida uma segunda métrica, distinta da taxa de conversão: a porcentagem de pacientes de cada supervisor que haviam sido acolhidos no próprio período. A fórmula estabelecida foi:
+Pacientes do supervisor acolhidos no período
+÷
+Pacientes distintos atendidos pelo supervisor no período
+× 100
+O denominador é formado por pacientes distintos com comparecimento no período. O acolhimento só pertence ao período quando o primeiro atendimento ocorreu naquele intervalo e houve conversão em paciente. O crédito do acolhimento permanece vinculado a quem realizou o primeiro atendimento. Não foram previstos totais agregados entre responsáveis e supervisores, evitando duplicação em acolhimentos com múltiplos responsáveis.
+
+24.6. Reconstrução das tabelas de faixa etária e sexo
+A tabela anteriormente denominada “Detalhamento — Faixa Etária × Sexo” foi redefinida para:
+Detalhamento de Faixa Etária e Sexo
+O layout passou a ser:
+Faixa Etária | Feminino | Masculino | Total
+Infantil
+Adolescente
+Adulto
+Idoso
+Total
+Assim, o total passou a existir tanto por linha quanto no fechamento geral da tabela. Um ponto fundamental da revisão foi a correção conceitual da idade: o cálculo deveria considerar a idade no final do período, impedindo que o resultado variasse de forma inadequada para pacientes que fizeram aniversário durante o intervalo consultado.
+24.7. Reconstrução do detalhamento por status
+A segunda tabela foi renomeada para:
+Detalhamento de Status de Atendimento
+A estrutura foi simplificada: o sexo deixou de fazer parte do cruzamento e passou a existir uma única tabela, organizada por blocos de faixa etária e status.
+Foram estabelecidas as siglas:
+PRI = Primeiros Atend.
+AND = Em andamento
+ALT = Alta
+CAN = Cancelado
+ENF = Encam. Fila Espera
+ENO = Encam. Outro Local
+A regra de classificação também foi formalizada:
+status_id preenchido
+    → usa o status do banco
+
+status_id nulo + virou_paciente = false
+    → PRI
+
+status_id nulo + virou_paciente = true
+    → AND
+A tabela teria uma única linha de resumo numérico, com totais por segmento e uma linha final de totais gerais. A necessidade de l

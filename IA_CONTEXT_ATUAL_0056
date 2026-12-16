@@ -1,0 +1,432 @@
+
+     FormReserva
+
+   Todas são exceções por natureza (não têm "título de página").
+
+Conclusão: Frente 4 formalizada sem refatoração de código.
+Padrão já em prática nas 33 páginas do frontend.
+
+6.62. Modais — limpeza de órfãos e estado (14/12/2026)
+------------------------------------------------------------
+
+A. LIMPEZA DE MODAIS ÓRFÃOS (Frente 5a)
+
+   1 arquivo removido em 14/12/2026:
+   - components/ModalAguardarRetorno.tsx (98 linhas)
+     -> ModalAguardarRetorno.tsx.REMOVED_<ts>
+
+   Verificação (sonda):
+   - Refs: 0 (imports, <ModalAguardarRetorno>, rota, menu)
+   - Propósito original: alternar aguardar_retorno via
+     PATCH /agenda/agendamentos/:id/aguardar-retorno
+   - Provavelmente substituído por ModalFrequencia ou similar
+
+   Estado após remoção:
+   - 24 arquivos com <Modal> (era 25)
+   - 25 tags <Modal> (era 26)
+
+B. RECONCILIAÇÃO 41 vs 26 (auditoria 19/11)
+
+   A auditoria inicial (54.3.1, 19/11/2026) reportou
+   "41 modais sem centered". A sonda de 14/12 encontrou
+   26 tags <Modal> (25 pós-remoção).
+
+   Diferença de 15: metodologia distinta ou arquivos
+   removidos entre 19/11 e 14/12:
+   - 16/11/2026: Reservas.tsx, PrimeiroAtendimento.tsx,
+     NovoAgendamento.tsx, Ocupacao.tsx (4 arquivos)
+   - 02/12/2026: Disponibilidade.tsx, HistoricoPaciente.tsx
+
+   Métricas atuais (14/12):
+   - 26 tags <Modal>
+   - 230 menções a "Modal"
+   - 28 arquivos importam Modal (Mantine)
+   - 0 com centered
+   - 0 com Dialog/Drawer
+
+   Ação: aceitar 26 (25 pós-remoção) como número real.
+   Não há "15 modais perdidos" — a base mudou.
+
+C. PENDENTE (Frente 5b)
+
+   Política de modais dos ativos (24 arquivos):
+   - Qual padrão de size/fullScreen?
+   - Quais são legítimos sem centered?
+   - Quais são divergentes?
+   Ver 6.63 (a ser criada na próxima sonda).
+
+6.63. Modais — política formalizada (15/12/2026)
+------------------------------------------------------------
+
+Frente 5b: formaliza o que já é prática. Sem refatoração de código.
+
+A. POSICIONAMENTO — centered É PADRÃO UNIVERSAL
+
+   24/24 modais ativos com centered:
+     - 21 arquivos com <Modal> (25 modais diretos, todos centered)
+     - 3 hosts via <ModalXxx> (AgendaDia, HistoricoPacienteSecao,
+       ListaPADiaSecao — renderizam modais dos 21 diretos)
+     - 0 sem centered
+     - 0 fullScreen
+
+   CORREÇÃO — a auditoria de 19/11/2026 reportou "41 sem
+   centered". Número incorreto: o grep antigo buscava
+   "centered" na MESMA linha do <Modal>. Em Mantine, centered
+   fica em linha separada. Novo grep (com -A 8) confirma
+   24/24 centered.
+
+B. TAMANHO — size varia por contexto
+
+   size="md" (default Mantine): maioria
+   size="lg": BuscaGeral, Diagnostico, FormNovoAgendamento modal 2,
+              FormPrimeiroAtendimento
+   size="xl": ModalGerenciarAtendimento
+   size={1200}: ModalFrequencia modal 2 (custom px + h="90vh")
+   sem size: default md
+
+   Não há tamanho único. Cada modal escolhe size conforme
+   natureza do conteúdo. Não forçar padronização.
+
+C. HOSTS — arquivos com <ModalXxx> sem <Modal> direto
+
+   3 arquivos (0 <Modal, 0 </Modal>, 0 ModalDetalheCelula):
+   - Agenda/AgendaDia
+   - Agenda/HistoricoPacienteSecao
+   - Agenda/ListaPADiaSecao
+
+   Renderizam modais via componentes importados. Os modais
+   usados estão nos 21 diretos — todos centered.
+
+D. REGRA
+
+   - Modal pequeno/confirmação: centered + size md/sm
+   - Modal médio: centered + size lg
+   - Modal grande: centered + size xl ou custom px
+   - Host: usar <ModalXxx> componente; o centered é interno
+   - fullScreen: reservado (nunca usar sem decisão explícita)
+
+Conclusão: Frente 5b formalizada sem refatoração de código.
+
+Backlog de alta complexidade ZERADO em 15/12/2026:
+  - Item 2 (Hex hardcoded)       -> resolvido em lotes anteriores
+  - Item 3 (Fontes divergentes)  -> NÃO APLICÁVEL (14/12)
+  - Item 4 (Padrões de página)   -> FORMALIZADO (14/12, ver 6.61)
+  - Item 5 (Política de modais)  -> FORMALIZADO (15/12, ver 6.63)
+
+6.64. Contagem de resultados — padronização (15/12/2026)
+------------------------------------------------------------
+
+Padroniza a mensagem de contagem em TODAS as telas com form
+de busca/filtro. Antes havia 4 padrões diferentes:
+  - "Badge Total: N" + "Text Registros retornados: N"  (Cadastros)
+  - "Total: N" em Badge cinza                          (Relatorios)
+  - "N resultado(s) para <b>\"termo\"</b>"            (BuscaGeral)
+  - "Mostrando X de Y agendamento(s)"                  (Agenda/AgendaDia)
+
+A. REGRA UNIVERSAL
+
+   Toda contagem de resultado de busca com filtro usa:
+     total > 0  ->  "N resultado(s) para este(s) filtro(s)"
+     total = 0  ->  "Sem resultados para este filtro. Se necessário,
+                     modifique a pesquisa."
+
+   Notação "(s)" é literal — não há pluralização dinâmica.
+   NÃO exibe o termo de busca (os filtros são múltiplos e variam
+   por tela — nome, prontuário, período, status, etc.).
+
+B. HELPER — frontend/src/utils/contagem.ts
+
+   export function contagemResultados(total: number): string
+
+C. TELAS PADRONIZADAS (6)
+
+   1. Cadastros/Pacientes
+      - Removia <Badge>Total: N</Badge> + <Text>Registros
+        retornados: N</Text>
+      - Agora: só <Text size="sm" c="dimmed">(contagem)
+      - Imports Badge/Group removidos (não usados mais)
+
+   2. Cadastros/Colaboradores — idem
+   3. Cadastros/Atendimentos  — idem
+
+   4. Legado/BuscaGeral (linha 198, resultado da busca)
+      - Removia <b>{total}</b> resultado(s) para <b>"{q}"</b>
+      - Agora: <Text size="sm" c="dimmed">{contagemResultados(total)}</Text>
+        (sem negrito, sem termo)
+
+   5. Legado/BuscaGeral (linha 310, paginação)
+      - Era: "N resultado(s) · Página X de Y" (Text size="xs")
+      - Agora: "N resultado(s) - Exibindo (X resultados) - Página X de Y"
+        com Text size="sm" c="dimmed" (mesmo tamanho/estilo do aviso acima)
+
+   6. Agenda/AgendaDia (linha 467, filtro local)
+      - Era: "Mostrando <b>X</b> de <b>Y</b> agendamento(s)"
+      - Agora: {contagemResultados(agendamentosFiltrados.length)}
+
+D. RELATORIOS AGENDA DIA e AGENDA PERIODO
+
+   Antes: <Group> com 2 Badges (data+total):
+     - Badge preenchido com a data (ou período formatado)
+     - Badge cinza com "Total: N"
+
+   Removido <Group> inteiro. Motivo:
+     - A data já aparece no título e na caixa de busca (redundante)
+     - O total deve seguir o padrão como nas demais telas
+
+   Agora: <Text size="sm" c="dimmed">{contagemResultados(dados.total)}</Text>
+   posicionado DEPOIS dos alertas de inconsistências/pendentes e
+   ANTES da tabela — mesmo local que Agenda/AgendaDia.
+
+   Imports Badge/Group removidos (não usados mais).
+
+E. EXCEÇÕES — NÃO TOCAR
+
+   - Agenda/AgendaDia L430: "Total: X ocorrência(s) em Y
+     atendimento(s)" — contador de inconsistências (semântica
+     diferente de busca)
+   - KPIs (Total de pacientes, Total de atendimentos, Total de
+     Responsáveis, Total de Supervisores, etc.) — blocos
+     destacados, não são contagem de resultado de busca
+   - Alertas e notificações em geral
+
+Conclusão: padronização de contagem concluída em 15/12/2026.
+Helper reutilizável em utils/contagem.ts.
+
+6.65. Alertas e destaque — padronização (15/12/2026)
+------------------------------------------------------------
+
+Padronização visual e terminológica dos 134 alertas +
+destaque de linhas em tabela. Abordagem: outline +
+texto preto + hierarquia via borda/ícone (sem fundo
+colorido).
+
+A. ESTILO BASE — via theme
+
+   theme.ts — Alert.extend:
+     - defaultProps: { variant: 'outline' }
+     - styles.root: { borderWidth: 2, backgroundColor: white }
+     - styles.title/message: { color: black }
+
+   Scanner JSX removeu variant="light" de 35 alerts e
+   c="red.9/yellow.9" de ~38 Text (c → "black"). Alerts
+   sem variant explícito herdam outline do theme (67).
+   Padrão 3 (outline 1px amarelo) ganhou 2px via theme.
+
+B. ÍCONES SEMÂNTICOS — iconeAlerta
+
+   utils/alertas.ts:
+     red    → ⛔
+     yellow → ⚠️
+     green  → ✅
+     blue   → ℹ️
+     gray   → 📌
+     orange → ⚠️ (fallback)
+
+   134 alerts uniformizados (antes: 30/134 com icon),
+   size 20 (era 18 ou 22).
+
+C. HALF+HALF INCONSISTÊNCIA+PENDÊNCIA
+
+   SimpleGrid cols={(a && b) ? 2 : 1} spacing="md".
+   Pendência ESQUERDA, inconsistência DIREITA.
+   Full width quando só um. Não renderiza quando nenhum.
+
+   7 arquivos: Agenda/AgendaDia, Relatorios/AgendaDia,
+   AgendaPeriodo, AtendimentosPaciente,
+   AtendimentosResponsavel, AtendimentosSupervisor,
+   DetalhamentoAtendimentos.
+
+D. TERMINOLOGIA "PROBLEMAS"
+
+   "Inconsistência" reservado para problemas REAIS do
+   banco legado. Regras sobre prontuário/frequência
+   (Regra 1, Regra 2) → "problemas".
+
+   Títulos:
+     - Amarelo: "Atenção — Existem sessões com registro
+       de frequência pendente." (curto)
+     - Vermelho: "Atenção — Existem problemas na
+       frequência dos atendimentos destacados!"
+
+   Corpo (3 arquivos com qtdRegra1/2):
+     - Regra 1: "{verbo} {n} {ocorrência} de atendimento
+       em que é preciso atribuir número de prontuário."
+     - Regra 2: "{verbo} {n} {ocorrência} de atendimento
+       em que o paciente compareceu mas o responsável não
+       estava presente. É necessário corrigir a frequência."
+
+   Removido: bullet "•", "Total: X ocorrência(s) em Y
+   atendimento(s)."
+
+   Aplicado em: Agenda/AgendaDia, Relatorios/AgendaDia,
+   AgendaPeriodo (com qtdRegra1/2).
+
+   4 arquivos complementares (título+corpo uniformizado):
+   AtendimentosPaciente, Responsavel, Supervisor,
+   DetalhamentoAtendimentos.
+
+E. PLURALIZAÇÃO DINÂMICA
+
+   utils/alertas.ts:
+     - verboExistir(n): "Existe" / "Existem"
+     - pluralOcorrencia(n): "ocorrência" / "ocorrências"
+     - pluralAtendimento(n): "atendimento" / "atendimentos"
+
+F. DESTAQUE DE LINHAS — borderLeft
+
+   COR_LINHA_INCONSISTENTE: red-1 → red-6
+   COR_LINHA_PENDENTE: yellow-1 → yellow-6
+
+   style={{ backgroundColor: corFundo }} →
+   style={{ borderLeft: corFundo ? `6px solid ${corFundo}` : undefined }}
+
+   7 arquivos: Agenda/AgendaDia + 6 relatórios.
+   Agenda/AgendaDia combina opacity 0.45 (desmarcados) +
+   borderLeft.
+
+G. ALTERAÇÕES PONTUAIS
+
+   - ModalFrequencia:516 — size="md" → "sm" (outlier 16px)
+   - ModalExcluirAgendamento:107 — orange → yellow
+     (alerta de grupo = aviso)
+
+------------------------------------------------------------
+6.66. Seções Legado — contagem padronizada (15/12/2026)
+------------------------------------------------------------
+
+5 seções do /legado/diagnostico no esquema BuscaGeral.
+
+A. 4 SEÇÕES PADRÃO
+
+   SecaoSemResponsavel, SecaoPAExcluidoSemProntuario,
+   SecaoCadastroSemAtendimento, SecaoAgendamentoTemporario.
+
+   - Topo: contagemResultados(total) (era "{total}
+     registro(s) — página X de Y")
+   - Bottom (total_pages > 1): "{total} resultado(s) -
+     Exibindo {n} resultados - Página X de Y" (size="sm",
+     era "xs")
+   - Empty: "Nenhum resultado encontrado." (era "Nenhum
+     registro encontrado com os filtros atuais.")
+
+B. SecaoPAMantidoSemProntuario — DUPLO
+
+   Único com contagem dupla (agendamento + paciente).
+   Topo: "{total} agendamento(s) e {total_pacientes}
+   paciente(s) para este(s) filtro(s)".
+   Bottom: formato BuscaGeral (sem pacientes — óbvio
+   nas linhas por rowSpan).
+
+C. REMOÇÃO DE PARÊNTESES
+
+   "{total} resultado(s) - Exibindo ({n} resultados) -
+   Página X de Y"
+   → "{total} resultado(s) - Exibindo {n} resultados -
+   Página X de Y"
+
+   6 arquivos: BuscaGeral + 5 seções Legado.
+
+------------------------------------------------------------
+6.67. Cadastros — paginação (15/12/2026)
+------------------------------------------------------------
+
+A. BACKEND — 3 endpoints de busca
+
+   /cadastros/pacientes/busca
+   /cadastros/colaboradores/busca
+   /cadastros/atendimentos/busca
+
+   Padrão BuscaGeral:
+   - page: int = Query(1, ge=1)
+   - total via COUNT(*) com filtros (real, não len)
+   - total_pages = (total + limit - 1) // limit
+   - OFFSET no SELECT
+
+   BUG PRÉ-EXISTENTE em atendimentos/busca (não
+   corrigido): se prontuário não encontrado + nenhum
+   outro filtro → retorna todos (paginado). Pacientes
+   tem guarda para esse caso; atendimentos não. Fica
+   como nota.
+
+B. FRONTEND — 3 arquivos
+
+   Cadastros/Pacientes, Colaboradores, Atendimentos:
+   - type RespostaBusca: +page, +total_pages
+   - buscar(novaPagina = 1) com params.page
+   - onSubmit: buscar(1) (reset)
+   - JSX paginação igual BuscaGeral
+   - Imports @mantine/core (Group, Text, Button)
+
+------------------------------------------------------------
+6.68. Relatórios — categoria restaurada (15/12/2026)
+------------------------------------------------------------
+
+BUG: backend dos relatórios (agenda-dia e agenda-periodo)
+não retornava "categoria" — ausência do LEFT JOIN com
+vw_agendamento_categoria. classificarAgendamento via
+categoria=undefined → INCONS nunca disparava → alerta
+vermelho nunca aparecia nos relatórios.
+
+CORREÇÃO:
+- main.py (2 endpoints): LEFT JOIN vw_agendamento_categoria
+  + vc.categoria AS categoria no SELECT + "categoria":
+  ag["categoria"] no resultado.append.
+- Type Atendimento (AgendaDia, AgendaPeriodo): +categoria:
+  string | null
+- Payload (classificarAgendamento): +categoria: at.categoria
+
+EFEITO: mesma fonte (vw_agendamento_categoria) nos 2 lados
+(Agenda/Dia e relatórios). Detecção de INCONS uniformizada.
+
+------------------------------------------------------------
+6.69. Backlog F6 — encerramento (15/12/2026)
+------------------------------------------------------------
+
+F6 (Padronização de alertas e contagem) — status:
+
+FECHADOS (docs em 6.64–6.68):
+  - F6-1a/b/c  Seções Legado (6.66)
+  - F6-2       Half+half (6.65.C)
+  - F6-3       SituacaoPacientes (6.65.A — outline)
+  - F6-4       Alertas outline+preto+2px (6.65.A)
+  - F6-4b      "Problemas" + bullets Regra 1/2 (6.65.D)
+  - F6-4c      categoria nos relatórios (6.68)
+  - F6-5       Padrão 3 outline (6.65.A — 2px via theme)
+  - F6-7       size="md" ModalFrequencia (6.65.G)
+  - F6-8a      orange→yellow (6.65.G)
+  - F6-8b      cenps.8 — falso positivo (não em alerts)
+  - F6-9       COR_LINHA → borderLeft (6.65.F)
+  - F6-10      6.65–6.68 (esta doc)
+  - F6-11      Paginação Cadastros (6.67)
+  - F6-12      Limit 50 (7 arquivos — não doc aqui)
+
+PENDENTES (próxima sessão):
+  - F6-13   REVISAR TERMINOLOGIA "INCONSISTÊNCIA"
+    Auditoria completa no codebase (frontend + backend +
+    docs). O que permanece "inconsistência" (DB legado) vs
+    o que muda para "problema" (regras de prontuário/
+    frequência).
+  - F6-14   REVISAR CONCEITO DE INCONSISTÊNCIA
+    Temporal (sessaoJaComecou), modo operacional vs
+    relatório (15 min), precedência INCONS>NOFREQ>DESM>OK,
+    Regra 2 (2 cenários), centralização
+    (classificarAgendamento, detectarInconsistencias*,
+    _detectarBasicas).
+
+============================================================
+ 11. COMO REGENERAR ESTE ARQUIVO
+============================================================
+
+Sempre que o projeto mudar significativamente:
+
+    bash ~/projetos/cenps/gerar_contexto_ia.sh
+
+O arquivo sera sobrescrito em:
+    ~/projetos/cenps/IA_CONTEXT_ATUAL.txt
+
+Este arquivo e incluido automaticamente no backup unificado
+gerado por bkp_projeto_cenps.sh (dentro do .7z).
+
+============================================================
+ FIM DO CONTEXTO
+============================================================

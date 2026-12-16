@@ -1,0 +1,452 @@
+lor: dados.inconsistentes },
+
+          // 2. Faltas e Desmarcações
+          { grupo: 'Faltas e Desmarcações', metrica: 'Faltas justificadas', valor: dados.faltas_justificadas },
+          { grupo: 'Faltas e Desmarcações', metrica: 'Média faltas justif./dia', valor: dados.media_faltas_justificadas_por_dia },
+          { grupo: 'Faltas e Desmarcações', metrica: 'Faltas não justificadas', valor: dados.faltas_nao_justificadas },
+          { grupo: 'Faltas e Desmarcações', metrica: 'Média faltas não justif./dia', valor: dados.media_faltas_nao_justificadas_por_dia },
+          { grupo: 'Faltas e Desmarcações', metrica: 'Desmarcações', valor: dados.total_desmarcacoes },
+          { grupo: 'Faltas e Desmarcações', metrica: 'Média desmarcações/dia', valor: dados.media_desmarcacoes_por_dia },
+
+          // 3. Acolhimentos
+          { grupo: 'Acolhimentos', metrica: 'Agendados', valor: dados.acolhimentos_agendados },
+          { grupo: 'Acolhimentos', metrica: 'Média agendados/dia', valor: dados.media_acolhimentos_agendados_por_dia },
+          { grupo: 'Acolhimentos', metrica: 'Realizados', valor: dados.acolhimentos_realizados },
+          { grupo: 'Acolhimentos', metrica: 'Média realizados/dia', valor: dados.media_acolhimentos_realizados_por_dia },
+
+          // 4. Pacientes
+          { grupo: 'Pacientes', metrica: 'Agendados', valor: dados.pacientes_agendados },
+          { grupo: 'Pacientes', metrica: 'Atendidos no período', valor: dados.pacientes_atendidos },
+          { grupo: 'Pacientes', metrica: 'Média atendimentos/paciente', valor: dados.media_atendimentos_por_paciente },
+
+          // 5. Situação dos Pacientes
+          { grupo: 'Situação dos Pacientes', metrica: 'Alta', valor: dados.pacientes_alta },
+          { grupo: 'Situação dos Pacientes', metrica: 'Cancelados', valor: dados.pacientes_cancelados },
+          { grupo: 'Situação dos Pacientes', metrica: 'Encam. Fila Espera', valor: dados.pacientes_fila_espera },
+          { grupo: 'Situação dos Pacientes', metrica: 'Encam. Outro Local', valor: dados.pacientes_outro_local },
+
+          // 6. Sexo
+          { grupo: 'Sexo', metrica: 'Feminino', valor: dados.sexo_feminino },
+          { grupo: 'Sexo', metrica: 'Feminino (%)', valor: dados.pct_sexo_feminino },
+          { grupo: 'Sexo', metrica: 'Masculino', valor: dados.sexo_masculino },
+          { grupo: 'Sexo', metrica: 'Masculino (%)', valor: dados.pct_sexo_masculino },
+
+          // 7. Faixa Etária
+          { grupo: 'Faixa Etária', metrica: 'Infantil', valor: dados.faixa_infantil },
+          { grupo: 'Faixa Etária', metrica: 'Infantil (%)', valor: dados.pct_faixa_infantil },
+          { grupo: 'Faixa Etária', metrica: 'Adolescente', valor: dados.faixa_adolescente },
+          { grupo: 'Faixa Etária', metrica: 'Adolescente (%)', valor: dados.pct_faixa_adolescente },
+          { grupo: 'Faixa Etária', metrica: 'Adulto', valor: dados.faixa_adulto },
+          { grupo: 'Faixa Etária', metrica: 'Adulto (%)', valor: dados.pct_faixa_adulto },
+          { grupo: 'Faixa Etária', metrica: 'Idoso', valor: dados.faixa_idoso },
+          { grupo: 'Faixa Etária', metrica: 'Idoso (%)', valor: dados.pct_faixa_idoso },
+
+          // 8. Profissionais
+          { grupo: 'Profissionais', metrica: 'Psicólogos atenderam', valor: dados.psicologos_atenderam },
+          { grupo: 'Profissionais', metrica: 'Estagiários atenderam', valor: dados.estagiarios_atenderam },
+          { grupo: 'Profissionais', metrica: 'Docentes atenderam', valor: dados.docentes_atenderam },
+          { grupo: 'Profissionais', metrica: 'Supervisores atuaram', valor: dados.supervisores_atuaram },
+        ]
+      : [];
+
+  return (
+    <Stack gap="md">
+      {dados ? (
+        <Breadcrumb
+          items={[
+            { label: 'Estatísticas Mensais', onClick: limpar },
+            {
+              label: formatarIntervaloComDias(
+                dados.data_inicio,
+                dados.data_fim,
+              ),
+            },
+          ]}
+        />
+      ) : (
+        <Breadcrumb items={[{ label: 'Estatísticas Mensais' }]} />
+      )}
+      <Grid gap="md">
+        <Grid.Col span={{ base: 12, md: 6 }}>
+          <Paper withBorder p="md" h="100%">
+            <form onSubmit={(e) => { e.preventDefault(); buscar(); }}>
+              <Stack gap="sm">
+                <SegmentedControl
+                  value={modo}
+                  onChange={(v) => setModo(v as 'mes_ano' | 'intervalo_datas')}
+                  data={[
+                    { label: 'Ano / Mês', value: 'mes_ano' },
+                    { label: 'Intervalo de datas', value: 'intervalo_datas' },
+                  ]}
+                />
+
+                {modo === 'mes_ano' ? (
+                  <Stack gap="sm">
+                    <Group align="flex-end">
+                      <NumberInput
+                        label="Ano"
+                        value={ano}
+                        onChange={(v) => setAno(typeof v === 'number' ? v : '')}
+                        min={2000}
+                        max={2100}
+                        w={130}
+                      />
+                      <NumberInput
+                        label="Mês"
+                        value={mes}
+                        onChange={(v) => setMes(typeof v === 'number' ? v : '')}
+                        min={1}
+                        max={12}
+                        w={100}
+                      />
+                      <NumberInput
+                        label="Dias úteis (opcional)"
+                        placeholder="Automático"
+                        value={diasUteis}
+                        onChange={(v) => setDiasUteis(typeof v === 'number' ? v : '')}
+                        min={1}
+                        max={31}
+                        w={180}
+                      />
+                    </Group>
+                    <Group>
+                      <Button type="submit" loading={carregando}>Consultar</Button>
+                      <Button type="button" variant="default" onClick={limpar}>Limpar</Button>
+                    </Group>
+                  </Stack>
+                ) : (
+                  <Stack gap="sm">
+                    <Group align="flex-end">
+                      <DateInputBR
+                        label="Data inicial"
+                        value={dataInicio}
+                        onChange={setDataInicio}
+                        w={170}
+                      />
+                      <DateInputBR
+                        label="Data final"
+                        value={dataFim}
+                        onChange={setDataFim}
+                        w={170}
+                      />
+                      <NumberInput
+                        label="Dias úteis (opcional)"
+                        placeholder="Automático"
+                        value={diasUteis}
+                        onChange={(v) => setDiasUteis(typeof v === 'number' ? v : '')}
+                        min={1}
+                        max={366}
+                        w={180}
+                      />
+                    </Group>
+                    <Group>
+                      <Button type="submit" loading={carregando}>Consultar</Button>
+                      <Button type="button" variant="default" onClick={limpar}>Limpar</Button>
+                    </Group>
+                  </Stack>
+                )}
+              </Stack>
+            </form>
+          </Paper>
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, md: 6 }}>
+          <Alert
+            color="yellow"
+            variant="outline"
+            icon={<span style={{ fontSize: 20 }}>{iconeAlerta('yellow')}</span>}
+            h="100%"
+            styles={{
+              message: { color: 'black' },
+              body: { color: 'black' },
+            }}
+          >
+            <Stack gap={6}>
+              <Text size="sm" c="black" fw={600}>
+                Atenção — abrangência dos dados
+              </Text>
+              <Text size="sm" c="black">
+                Nesta tela, todas as informações são baseadas nos dados que se encontram na
+                <strong> agenda do sistema</strong>. Ou seja, não consideram atendimentos
+                realizados fora do espaço físico do CENPS, como os realizados em modalidade
+                online, Acompanhamento Terapêutico (AT) e outros sem registro na agenda.
+              </Text>
+              <Text
+                size="sm"
+                c="cenps.8"
+                fw={600}
+                onClick={() => setMostrarMais((v) => !v)}
+                style={{ cursor: 'pointer', userSelect: 'none' }}
+              >
+                {mostrarMais ? 'Ver menos ▲' : 'Ver mais ▼'}
+              </Text>
+              {mostrarMais && (
+                <>
+                  <Text size="sm" c="black">
+                    A mesma regra se aplica aos acolhimentos e sessões iniciais: apenas os que
+                    tiveram o primeiro atendimento no espaço físico do CENPS e registrado na
+                    agenda do sistema estão contemplados aqui.
+                  </Text>
+                  <Text size="sm" c="black">
+                    A tela <strong>Primeiros Atendimentos</strong> é a única que traz os dados que
+                    o sistema possui sobre a entrada de pacientes por outras vias, que não
+                    o acolhimento presencial.
+                  </Text>
+                </>
+              )}
+            </Stack>
+          </Alert>
+        </Grid.Col>
+      </Grid>
+
+      {erro && <Alert icon={<span style={{ fontSize: 20 }}>{iconeAlerta('red')}</span>} color="red" title="Erro na chamada">{erro}</Alert>}
+
+      {carregando && (
+        <Group><Loader size="sm" /><Text size="sm">Processando estatísticas…</Text></Group>
+      )}
+
+      {!consulta && !carregando && (
+        <Paper withBorder p="xl">
+          <Text c="dimmed" ta="center">
+            Escolha o período e clique em <strong>Consultar</strong>.
+          </Text>
+          <Text c="dimmed" ta="center" size="xs" mt="xs">
+            O relatório é pesado e só é gerado sob demanda.
+          </Text>
+        </Paper>
+      )}
+
+      {dados && !carregando && (
+        <>
+          {/* ---- Cabeçalho informativo ---- */}
+          <Group>
+            <Badge size="lg" color="cenps" variant="filled">
+              {formatarData(dados.data_inicio)} → {formatarData(dados.data_fim)}
+            </Badge>
+            <Badge size="lg" variant="light" color="gray">
+              {dados.dias_uteis_usado} dias úteis
+            </Badge>
+            {dados.tipo_relatorio === 'mes_ano' && dados.ano && dados.mes && (
+              <Badge size="lg" variant="light" color="blue">
+                {String(dados.mes).padStart(2, '0')}/{dados.ano}
+              </Badge>
+            )}
+          </Group>
+
+          {/* ---- 1. Atendimentos (v2 — partição) ---- */}
+          <Secao titulo="Atendimentos">
+            <SimpleGrid cols={{ base: 2, sm: 4 }}>
+              <CartaoComMedia
+                rotulo="Atendimentos Agend."
+                valor={dados.atendimentos_agendados}
+                media={dados.media_agendados_por_dia}
+              />
+              <CartaoComMedia
+                rotulo="Atendimentos Realiz."
+                valor={dados.atendimentos_realizados}
+                media={dados.media_realizados_por_dia}
+                cor="green.8"
+              />
+              <CartaoComMedia
+                rotulo="Faltas e Desmarc."
+                valor={dados.faltas_desmarcacoes}
+                media={dados.media_faltas_desmarcacoes_por_dia}
+                cor="orange.8"
+              />
+              <CartaoSemFreqInconsist
+                semFrequencia={dados.sem_frequencia}
+                inconsistentes={dados.inconsistentes}
+              />
+            </SimpleGrid>
+
+            <Paper withBorder p="sm" mt="sm" bg="gray.0">
+              <Text size="xs" fw={700} tt="uppercase" c="cenps.8" mb={6}>
+                Como ler os números deste bloco
+              </Text>
+              <Stack gap={4}>
+                <Text size="xs"><Text span fw={600}>Atendimentos Agendados</Text> — todas as sessões marcadas no período, mesmo as que não aconteceram.</Text>
+                <Text size="xs"><Text span fw={600}>Atendimentos Realizados</Text> — sessões em que pelo menos um paciente e um responsável compareceram, sem inconsistências detectadas.</Text>
+                <Text size="xs"><Text span fw={600}>Faltas e Desmarcações</Text> — sessões classificadas como falta (justificada, não justificada ou grupo) ou desmarcação.</Text>
+                <Text size="xs"><Text span fw={600}>Sem Freq. / Inconsistentes</Text> — sessões que ainda não tiveram frequência processada (Sem Freq.) e sessões com dados contraditórios (Inconsistentes).</Text>
+                <Text size="xs"><Text span fw={600}>Média/dia</Text> — quanto aconteceu, em média, em cada dia útil do período.</Text>
+                <Text size="xs" mt={6}>
+                  <Text span fw={600}>Importante:</Text> a soma das quatro categorias (Realizados + Faltas/Desmarc. + Sem Freq. + Inconsistentes) é igual ao total de Agendados. Sem sobreposição.
+                </Text>
+              </Stack>
+            </Paper>
+          </Secao>
+
+          {/* ---- 2. Faltas e Desmarcações ---- */}
+          <Secao titulo="Faltas e Desmarcações">
+            <SimpleGrid cols={{ base: 2, sm: 3, md: 6 }}>
+              <CartaoNumero
+                rotulo="Faltas justif."
+                valor={dados.faltas_justificadas}
+                cor="orange.8"
+              />
+              <CartaoNumero
+                rotulo="Média/dia"
+                valor={dados.media_faltas_justificadas_por_dia}
+                cor="dimmed"
+              />
+              <CartaoNumero
+                rotulo="Faltas não justif."
+                valor={dados.faltas_nao_justificadas}
+                cor="red.8"
+              />
+              <CartaoNumero
+                rotulo="Média/dia"
+                valor={dados.media_faltas_nao_justificadas_por_dia}
+                cor="dimmed"
+              />
+              <CartaoNumero
+                rotulo="Desmarcações"
+                valor={dados.total_desmarcacoes}
+                cor="yellow.8"
+              />
+              <CartaoNumero
+                rotulo="Média/dia"
+                valor={dados.media_desmarcacoes_por_dia}
+                cor="dimmed"
+              />
+            </SimpleGrid>
+
+            <Paper withBorder p="sm" mt="sm" bg="gray.0">
+              <Text size="xs" fw={700} tt="uppercase" c="cenps.8" mb={6}>
+                Como ler os números deste bloco
+              </Text>
+              <Stack gap={4}>
+                <Text size="xs">
+                  <Text span fw={600}>Faltas e Desmarcações</Text>
+                  {' — contam pessoas, não sessões. Um atendimento em grupo com 5 pacientes pode gerar até 5 faltas.'}
+                </Text>
+                <Text size="xs">
+                  <Text span fw={600}>Bloco "Atendimentos"</Text>
+                  {' — conta sessões (1 agendamento = 1).'}
+                </Text>
+                <Text size="xs">
+                  {'Por isso, a soma de Faltas + Desmarcações '}
+                  <Text span fw={600}>não bate</Text>
+                  {' com "Atendimentos Não Realizados". São unidades diferentes.'}
+                </Text>
+              </Stack>
+            </Paper>
+          </Secao>
+
+          {/* ---- 3. Acolhimentos ---- */}
+          <Secao titulo="Acolhimentos (Primeiros Atendimentos)">
+            <SimpleGrid cols={{ base: 2, sm: 4 }}>
+              <CartaoNumero
+                rotulo="Agendados"
+                valor={dados.acolhimentos_agendados}
+              />
+              <CartaoNumero
+                rotulo="Média/dia"
+                valor={dados.media_acolhimentos_agendados_por_dia}
+                cor="dimmed"
+              />
+              <CartaoNumero
+                rotulo="Realizados"
+                valor={dados.acolhimentos_realizados}
+                cor="green.8"
+              />
+              <CartaoNumero
+                rotulo="Média/dia"
+                valor={dados.media_acolhimentos_realizados_por_dia}
+                cor="dimmed"
+              />
+            </SimpleGrid>
+
+            <Paper withBorder p="sm" mt="sm" bg="gray.0">
+              <Text size="xs" fw={700} tt="uppercase" c="cenps.8" mb={6}>
+                Como ler os números deste bloco
+              </Text>
+              <Stack gap={4}>
+                <Text size="xs"><Text span fw={600}>Agendados</Text> — pessoas marcadas para o primeiro contato com o serviço.</Text>
+                <Text size="xs"><Text span fw={600}>Realizados</Text> — pessoas que compareceram ao acolhimento e se tornaram pacientes.</Text>
+                <Text size="xs"><Text span fw={600}>Média/dia</Text> — quantos acolhimentos, em média, em cada dia útil do período.</Text>
+              </Stack>
+            </Paper>
+          </Secao>
+
+          {/* ---- 4. Pacientes ---- */}
+          <Secao titulo="Pacientes">
+            <SimpleGrid cols={{ base: 2, sm: 3 }}>
+              <CartaoNumero
+                rotulo="Agendados"
+                valor={dados.pacientes_agendados}
+              />
+              <CartaoNumero
+                rotulo="Atendidos no mês"
+                valor={dados.pacientes_atendidos}
+                cor="green.8"
+              />
+              <CartaoNumero
+                rotulo="Média atend./paciente"
+                valor={dados.media_atendimentos_por_paciente}
+                cor="cenps.8"
+              />
+            </SimpleGrid>
+
+            <Paper withBorder p="sm" mt="sm" bg="gray.0">
+              <Text size="xs" fw={700} tt="uppercase" c="cenps.8" mb={6}>
+                Como ler os números deste bloco
+              </Text>
+              <Stack gap={4}>
+                <Text size="xs"><Text span fw={600}>Agendados</Text> — pacientes diferentes com pelo menos uma sessão marcada no período, mesmo que não tenham vindo.</Text>
+                <Text size="xs"><Text span fw={600}>Atendidos no mês</Text> — pacientes diferentes que vieram pelo menos uma vez.</Text>
+                <Text size="xs"><Text span fw={600}>Média atend./paciente</Text> — quantas sessões, em média, cada paciente atendido teve.</Text>
+              </Stack>
+            </Paper>
+          </Secao>
+
+          {/* ---- 5. Situação dos Pacientes ---- */}
+          <Secao titulo="Situação dos Pacientes (no período)">
+            <SimpleGrid cols={{ base: 2, sm: 4 }}>
+              <CartaoNumero
+                rotulo="Alta"
+                valor={dados.pacientes_alta}
+                cor="green.8"
+              />
+              <CartaoNumero
+                rotulo="Cancelados"
+                valor={dados.pacientes_cancelados}
+                cor="red.8"
+              />
+              <CartaoNumero
+                rotulo="Encam. Fila Espera"
+                valor={dados.pacientes_fila_espera}
+                cor="yellow.8"
+              />
+              <CartaoNumero
+                rotulo="Encam. Outro Local"
+                valor={dados.pacientes_outro_local}
+                cor="grape.8"
+              />
+            </SimpleGrid>
+
+            <Paper withBorder p="sm" mt="sm" bg="gray.0">
+              <Text size="xs" fw={700} tt="uppercase" c="cenps.8" mb={6}>
+                Como ler os números deste bloco
+              </Text>
+              <Stack gap={4}>
+                <Text size="xs">Aqui aparece a <Text span fw={600}>situação atual</Text> de cada paciente — não a do período. O filtro serve para mostrar quem teve alguma sessão dentro do período; a situação exibida é a de hoje.</Text>
+              </Stack>
+            </Paper>
+          </Secao>
+
+          {/* ---- 6. Sexo ---- */}
+          <Secao titulo="Distribuição por Sexo">
+            <SimpleGrid cols={{ base: 2, sm: 2 }}>
+              <CartaoNumero
+                rotulo="Feminino"
+                valor={dados.sexo_feminino}
+                sufixo={`(${formatarNumeroBR(dados.pct_sexo_feminino)}%)`}
+                cor="pink.8"
+              />
+              <CartaoNumero
+                rotulo="Masculino"
+                valor={dados.sexo_masculino}
+                sufixo={`(${formatarNumeroBR(dados.pct_sexo_masculino)}%)`}
+                cor="blue.8"
+              />
+  

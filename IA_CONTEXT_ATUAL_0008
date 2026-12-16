@@ -1,0 +1,391 @@
+�o -> texto puro)
+
+   Textos encurtados se aplicam aos 4 lugares; a cor só onde há
+   badge (2 componentes).
+
+E. Complemento ao 6.57F (fechamento da pendência de "PA")
+
+   6.57F deixou pendente "proposta 2 ainda tem 'PA'". Em 14/12/2026:
+   - D1: 3 ocorrências de "PA" no card de temporário -> "primeiro atendimento"
+   - D1b: "(data_inclusao)" removido do texto (parêntese técnico)
+   Bloco Legado agora 100% sem "PA" nas 5 legendas.
+
+------------------------------------------------------------
+
+6.60. Fase 2 residual — ultimas 3 tabelas + 2 ajustes finos (14/12/2026)
+------------------------------------------------------------
+
+A. SONDA — Fase 2 residual (14/12/2026)
+
+   Sonda de <Table> sem className="tabela-padrao" revelou 5 arquivos.
+   Destes, 2 eram do Legado e estavam OK (ver B), 3 precisavam migrar.
+
+B. 2 SECOES DO LEGADO — CONFERIDAS, OK
+
+   SecaoCadastroSemAtendimento.tsx e SecaoAgendamentoTemporario.tsx:
+   conferidas em 14/12/2026 — usam <Table> simples, sem rowSpan/
+   colSpan. NAO sao pendencia. A nota em 6.57D ("T4 e T5 nao foram
+   tocadas" na migracao de 11/12) era factual (so 3 das 5 receberam
+   className + fixed). Nao precisa de acao.
+
+C. 3 MIGRACOES
+
+   PacienteDetalhe.tsx -> TabelaPadrao
+     Tabela de familiares (3 colunas: Pront. HC, Nome, Parentesco).
+     Larguras: 15% / 45% / 40%. ALINHAR.numero / .nome / .texto.
+
+   FamiliaresEditor.tsx -> <Table className="tabela-padrao"> + fz="sm"
+   + tableLayout fixed
+     Nao migra para TabelaPadrao porque a tabela tem EDICAO INLINE
+     (inputs de texto aparecem no lugar dos valores quando editando).
+     TabelaPadrao exigiria render() condicional complexo + records[]
+     virtual. Larguras em %: 12 / 38 / 25 / 25.
+
+   FormReserva.tsx -> <Table className="tabela-padrao"> + withColumnBorders
+   + fz="sm" + tableLayout fixed
+     Nao migra para TabelaPadrao porque tem selecao MULTIPLA via
+     Set<number> (reservasParaExcluir) com checkbox "selecionar todas"
+     + indeterminate + envio agendamento_ids no DELETE. TabelaPadrao
+     suporta via selectedRecords mas o refactor de estado + API e
+     risco sem ganho. Larguras em %: 5 (checkbox) / 10 (Sala) / 10
+     (Horario) / 75 (Descricao).
+
+D. 2 AJUSTES FINOS
+
+   FamiliaresEditor — botoes no padrao:
+     - Salvar:  variant="light" color="green" size="sm"
+     - Cancelar: variant="light" color="gray" size="sm"
+     - + Adicionar Familiar: size="sm" variant="subtle"
+     - Editar/Excluir: size="sm" (ja estavam)
+     Motivo: Salvar/Cancelar eram size="xs" (30px) enquanto Editar/
+     Excluir ja eram size="sm" (36px). Diferenca de 6px + variant
+     filled/default causavam percepcao de "botao menor".
+
+   FormReserva — colunas estreitas + centralizacao:
+     - Sala 20% -> 10% + ta="center" no <Table.Td>
+     - Horario 15% -> 10% + ta="center" no <Table.Td>
+     - Descricao 60% -> 75% (compensa)
+     Motivo: Sala/Horario eram largos demais e valores nao estavam
+     centralizados. Descricao absorve o espaco liberado.
+
+E. IMPACTO DA MIGRACAO
+
+   Fase 2 — estado apos 14/12/2026:
+     - Tabelas com TabelaPadrao: 13 arquivos + as 3 novas (16 total)
+     - Tabelas com className="tabela-padrao" (rowSpan/colSpan/empilham/
+       inline-edit/checkbox multiplo): ~12 arquivos
+     - <Table> sem padrao: apenas as 2 secoes do Legado (OK, ver B)
+
+   Fase 2 considerada FECHADA apos 14/12/2026. A sonda de confirmacao
+   pode ser refeita a qualquer momento (comando em 6.60A).
+
+------------------------------------------------------------
+
+/home/maltos/projetos/cenps
+├── bkp
+│   ├── backend
+│   │   ├── backend_cenps_20260921_173524.7z
+│   │   ├── backend_cenps_20260922_145957.7z
+│   │   └── LEIA-ME.txt
+│   ├── colecao_bak_bkp_cenps
+│   │   ├── frontend_bkp_20260918_antes_correcao_tsx
+│   │   │   ├── public
+│   │   │   ├── src
+│   │   │   ├── frontend.zip
+│   │   │   ├── index.html
+│   │   │   ├── package.json
+│   │   │   ├── package-lock.json
+│   │   │   ├── README.md
+│   │   │   ├── setup-frontend.sh
+│   │   │   ├── tsconfig.app.json
+│   │   │   ├── tsconfig.json
+│   │   │   ├── tsconfig.node.json
+│   │   │   └── vite.config.ts
+│   │   ├── analise.txt
+│   │   ├── bkp func main.txt
+│   │   ├── bkp_projeto_cenps.sh.bkp_20261116_161429
+│   │   ├── busca_rastro1_20261007.txt
+│   │   ├── _casos_teste_busca.txt
+│   │   ├── _check_31jan2022_completo.txt
+│   │   ├── _check_31jan2022_corrigido.txt
+│   │   ├── comparacao_C_D_E_20261007.txt
+│   │   ├── comparacao_T1_T2_20261006.txt
+│   │   ├── criar_novo_db_cenps.py.bkp_20261007_165016
+│   │   ├── criar_novo_db_cenps.py.bkp_20261019_103429
+│   │   ├── criar_novo_db_cenps.py.bkp_20261020_131053
+│   │   ├── criar_novo_db_cenps.py.bkp_20261103_154930
+│   │   ├── criar_novo_db_cenps.py.bkp_20261103_164746
+│   │   ├── criar_novo_db_cenps.py.bkp_20261103_165101
+│   │   ├── criar_novo_db_cenps.py.bkp_20261104_094701
+│   │   ├── criar_novo_db_cenps.py.bkp_20261104_160635
+│   │   ├── criar_novo_db_cenps.py.bkp_20261109_174138
+│   │   ├── criar_novo_db_cenps.py.bkp_20261112_173313
+│   │   ├── _diag_31jan2022_legado.txt
+│   │   ├── _diag_busca_completa.txt
+│   │   ├── _diag_busca_geral.txt
+│   │   ├── _diag_caso2.txt
+│   │   ├── _diag_caso_peculiar.txt
+│   │   ├── _diag_escopo_conflito.txt
+│   │   ├── _diag_legado_155159.txt
+│   │   ├── diagnostico_acolhimentos_21a23set.txt
+│   │   ├── diagnostico_C_D_E_20261007.txt
+│   │   ├── diagnostico_F_20261007.txt
+│   │   ├── _diagnostico_grade.txt
+│   │   ├── diagnostico_responsavel_padrao.txt
+│   │   ├── diagnostico_responsavel_refeito.txt
+│   │   ├── diagnostico_R_N_20261002.txt
+│   │   ├── docs_relevantes.txt
+│   │   ├── _explain_proximos_otimizado.txt
+│   │   ├── _explain_proximos.txt
+│   │   ├── frontend_relevantes.txt
+│   │   ├── gerar_contexto_ia.sh.bkp_20261007_171821
+│   │   ├── gerar_contexto_ia.sh.bkp_20261009_123850
+│   │   ├── gerar_contexto_ia.sh.bkp_20261022_141849
+│   │   ├── gerar_contexto_ia.sh.bkp_20261022_180056
+│   │   ├── gerar_contexto_ia.sh.bkp_20261023_115900
+│   │   ├── gerar_contexto_ia.sh.bkp_20261023_140009
+│   │   ├── gerar_contexto_ia.sh.bkp_20261023_140123
+│   │   ├── gerar_contexto_ia.sh.bkp_20261023_152950
+│   │   ├── gerar_contexto_ia.sh.bkp_20261026_164524
+│   │   ├── gerar_contexto_ia.sh.bkp_20261104_113102
+│   │   ├── gerar_contexto_ia.sh.bkp_20261104_163508
+│   │   ├── gerar_contexto_ia.sh.bkp_20261106_131124
+│   │   ├── gerar_contexto_ia.sh.bkp_20261109_142518
+│   │   ├── gerar_contexto_ia.sh.bkp_20261109_175542
+│   │   ├── gerar_contexto_ia.sh.bkp_20261110_152408
+│   │   ├── gerar_contexto_ia.sh.bkp_20261110_152434
+│   │   ├── gerar_contexto_ia.sh.bkp_20261110_155436
+│   │   ├── gerar_contexto_ia.sh.bkp_20261110_164514
+│   │   ├── gerar_contexto_ia.sh.bkp_20261110_164653
+│   │   ├── gerar_contexto_ia.sh.bkp_20261110_164713
+│   │   ├── gerar_contexto_ia.sh.bkp_20261111_101809
+│   │   ├── gerar_contexto_ia.sh.bkp_20261111_162603
+│   │   ├── gerar_contexto_ia.sh.bkp_20261111_163044
+│   │   ├── gerar_contexto_ia.sh.bkp_20261113_114543
+│   │   ├── gerar_contexto_ia.sh.bkp_20261113_131022
+│   │   ├── gerar_contexto_ia.sh.bkp_20261113_134919
+│   │   ├── gerar_contexto_ia.sh.bkp_20261113_135247
+│   │   ├── gerar_contexto_ia.sh.bkp_20261116_111537
+│   │   ├── gerar_contexto_ia.sh.bkp_20261116_140050
+│   │   ├── gerar_contexto_ia.sh.bkp_20261116_150958
+│   │   ├── gerar_contexto_ia.sh.bkp_20261117_153752
+│   │   ├── gerar_contexto_ia.sh.bkp_20261124_100018
+│   │   ├── gerar_contexto_ia.sh.bkp_20261124_144621
+│   │   ├── gerar_contexto_ia.sh.bkp_20261202_133439
+│   │   ├── gerar_contexto_ia.sh.bkp_20261202_163704
+│   │   ├── gerar_contexto_ia.sh.bkp_20261202_163854
+│   │   ├── gerar_contexto_ia.sh.bkp_20261207_164641
+│   │   ├── gerar_contexto_ia.sh.bkp_20261208_164125
+│   │   ├── gerar_contexto_ia.sh.bkp_20261208_164158
+│   │   ├── gerar_contexto_ia.sh.bkp_20261209_153801
+│   │   ├── gerar_contexto_ia.sh.bkp_20261209_154904
+│   │   ├── gerar_contexto_ia.sh.bkp_20261209_164401
+│   │   ├── gerar_contexto_ia.sh.bkp_20261211_134648
+│   │   ├── gerar_contexto_ia.sh.bkp_20261211_152047
+│   │   ├── gerar_contexto_ia.sh.bkp_20261211_152704
+│   │   ├── gerar_contexto_ia.sh.bkp_20261214_133150
+│   │   ├── gerar_contexto_ia.sh.bkp_20261214_141958
+│   │   ├── gerar_contexto_ia.sh.bkp_20261214_151048
+│   │   ├── gerar_contexto_ia.sh.bkp_20261214_152044
+│   │   ├── gerar_contexto_ia.sh.bkp_20261214_152352
+│   │   ├── gerar_contexto_ia.sh.bkp_20261214_154552
+│   │   ├── gerar_contexto_ia.sh.bkp_20261214_155254
+│   │   ├── gerar_contexto_ia.sh.bkp_20261214_161706
+│   │   ├── gerar_contexto_ia.sh.bkp_20261215_085209
+│   │   ├── gerar_contexto_ia.sh.bkp_20261215_090655
+│   │   ├── gerar_contexto_ia.sh.bkp_20261215_091205
+│   │   ├── gerar_contexto_ia.sh.bkp_20261215_104926
+│   │   ├── gerar_contexto_ia.sh.bkp_20261215_115057
+│   │   ├── gerar_contexto_ia.sh.bkp_20261215_120826
+│   │   ├── gerar_contexto_ia.sh.bkp_20261215_133236
+│   │   ├── gerar_contexto_ia.sh.bkp_20261215_152715
+│   │   ├── gerar_contexto_ia.sh.bkp_20261215_171908
+│   │   ├── inventario_arquivos.txt
+│   │   ├── investigacao_192778.txt
+│   │   ├── investigacao_192782.txt
+│   │   ├── investigacao_orfaos_virouN.txt
+│   │   ├── investigacao_pa_at_20261005.txt
+│   │   ├── main.py.bkp_20261008_163502
+│   │   ├── main.py.bkp_20261009_110759
+│   │   ├── main.py.bkp_20261009_123618
+│   │   ├── main.py.bkp_20261009_124216
+│   │   ├── main.py.bkp_20261009_151427
+│   │   ├── main.py.bkp_20261009_151439
+│   │   ├── main.py.bkp_20261009_151503
+│   │   ├── main.py.bkp_20261013_162147
+│   │   ├── main.py.bkp_20261013_162654
+│   │   ├── main.py.bkp_20261013_162800
+│   │   ├── main.py.bkp_20261013_162950
+│   │   ├── main.py.bkp_20261013_163406
+│   │   ├── main.py.bkp_20261014_145642
+│   │   ├── main.py.bkp_20261014_150214
+│   │   ├── main.py.bkp_20261016_100445
+│   │   ├── main.py.bkp_20261016_100729
+│   │   ├── main.py.bkp_20261016_101150
+│   │   ├── main.py.bkp_20261016_102435
+│   │   ├── main.py.bkp_20261016_110703
+│   │   ├── main.py.bkp_20261016_112916
+│   │   ├── main.py.bkp_20261016_113325
+│   │   ├── main.py.bkp_20261016_114210
+│   │   ├── main.py.bkp_20261016_114314
+│   │   ├── main.py.bkp_20261016_114356
+│   │   ├── main.py.bkp_20261016_114449
+│   │   ├── main.py.bkp_20261016_114630
+│   │   ├── main.py.bkp_20261016_115107
+│   │   ├── main.py.bkp_20261016_115246
+│   │   ├── main.py.bkp_20261016_115410
+│   │   ├── main.py.bkp_20261016_120455
+│   │   ├── main.py.bkp_20261016_134722
+│   │   ├── main.py.bkp_20261016_134804
+│   │   ├── main.py.bkp_20261016_134939
+│   │   ├── main.py.bkp_20261016_135326
+│   │   ├── main.py.bkp_20261016_135426
+│   │   ├── main.py.bkp_20261016_135937
+│   │   ├── main.py.bkp_20261016_143324
+│   │   ├── main.py.bkp_20261019_134419
+│   │   ├── main.py.bkp_20261019_135017
+│   │   ├── main.py.bkp_20261019_162425
+│   │   ├── main.py.bkp_20261020_100653
+│   │   ├── main.py.bkp_20261020_100727
+│   │   ├── main.py.bkp_20261020_100850
+│   │   ├── main.py.bkp_20261020_103927
+│   │   ├── main.py.bkp_20261020_111822
+│   │   ├── main.py.bkp_20261020_111913
+│   │   ├── main.py.bkp_20261020_131233
+│   │   ├── main.py.bkp_20261020_131332
+│   │   ├── main.py.bkp_20261020_131508
+│   │   ├── main.py.bkp_20261020_132401
+│   │   ├── main.py.bkp_20261020_153347
+│   │   ├── main.py.bkp_20261022_121530
+│   │   ├── main.py.bkp_20261022_134754
+│   │   ├── main.py.bkp_20261022_171942
+│   │   ├── main.py.bkp_20261023_121817
+│   │   ├── main.py.bkp_20261023_123805
+│   │   ├── main.py.bkp_20261023_124949
+│   │   ├── main.py.bkp_20261023_125550
+│   │   ├── main.py.bkp_20261023_134056
+│   │   ├── main.py.bkp_20261023_140321
+│   │   ├── main.py.bkp_20261023_140829
+│   │   ├── main.py.bkp_20261023_141116
+│   │   ├── main.py.bkp_20261023_141254
+│   │   ├── main.py.bkp_20261023_141710
+│   │   ├── main.py.bkp_20261023_142132
+│   │   ├── main.py.bkp_20261023_142553
+│   │   ├── main.py.bkp_20261023_151407
+│   │   ├── main.py.bkp_20261023_152341
+│   │   ├── main.py.bkp_20261026_104722
+│   │   ├── main.py.bkp_20261026_113042
+│   │   ├── main.py.bkp_20261026_131914
+│   │   ├── main.py.bkp_20261026_132147
+│   │   ├── main.py.bkp_20261026_134333
+│   │   ├── main.py.bkp_20261026_155310
+│   │   ├── main.py.bkp_20261026_160302
+│   │   ├── main.py.bkp_20261026_163552
+│   │   ├── main.py.bkp_20261026_164106
+│   │   ├── main.py.bkp_20261026_164818
+│   │   ├── main.py.bkp_20261026_172227
+│   │   ├── main.py.bkp_20261027_152503
+│   │   ├── main.py.bkp_20261027_152846
+│   │   ├── main.py.bkp_20261027_174151
+│   │   ├── main.py.bkp_20261029_095110
+│   │   ├── main.py.bkp_20261029_100604
+│   │   ├── main.py.bkp_20261029_120856
+│   │   ├── main.py.bkp_20261029_121017
+│   │   ├── main.py.bkp_20261029_122715
+│   │   ├── main.py.bkp_20261029_123328
+│   │   ├── main.py.bkp_20261029_123519
+│   │   ├── main.py.bkp_20261104_094849
+│   │   ├── main.py.bkp_20261104_095007
+│   │   ├── main.py.bkp_20261104_095057
+│   │   ├── main.py.bkp_20261104_102957
+│   │   ├── main.py.bkp_20261104_115145
+│   │   ├── main.py.bkp_20261104_132657
+│   │   ├── main.py.bkp_20261104_163022
+│   │   ├── main.py.bkp_20261105_155629
+│   │   ├── main.py.bkp_20261105_174704
+│   │   ├── main.py.bkp_20261109_145026
+│   │   ├── main.py.bkp_20261109_155156
+│   │   ├── main.py.bkp_20261109_174138
+│   │   ├── main.py.bkp_20261110_104146
+│   │   ├── main.py.bkp_20261110_105743
+│   │   ├── main.py.bkp_20261110_141244
+│   │   ├── main.py.bkp_20261110_142046
+│   │   ├── main.py.bkp_20261110_150005
+│   │   ├── main.py.bkp_20261110_150538
+│   │   ├── main.py.bkp_20261110_151341
+│   │   ├── main.py.bkp_20261110_151558
+│   │   ├── main.py.bkp_20261110_154927
+│   │   ├── main.py.bkp_20261110_161812
+│   │   ├── main.py.bkp_20261110_163209
+│   │   ├── main.py.bkp_20261111_095944
+│   │   ├── main.py.bkp_20261111_104314
+│   │   ├── main.py.bkp_20261111_142729
+│   │   ├── main.py.bkp_20261111_151356
+│   │   ├── main.py.bkp_20261111_153407
+│   │   ├── main.py.bkp_20261111_162150
+│   │   ├── main.py.bkp_20261112_173824
+│   │   ├── main.py.bkp_20261112_173842
+│   │   ├── main.py.bkp_20261112_173859
+│   │   ├── main.py.bkp_20261112_174006
+│   │   ├── main.py.bkp_20261112_174454
+│   │   ├── main.py.bkp_20261112_175244
+│   │   ├── main.py.bkp_20261124_120155
+│   │   ├── main.py.bkp_20261124_143050
+│   │   ├── main.py.bkp_20261124_144227
+│   │   ├── main.py.bkp_20261125_120854
+│   │   ├── main.py.bkp_20261208_160010
+│   │   ├── main.py.bkp_20261211_143511
+│   │   ├── main.py.bkp_atendimentos_paciente_20260922_163901
+│   │   ├── migracao_etl.txt
+│   │   ├── orfaos_recentes_completo.txt
+│   │   ├── orfaos_virou_N_20261007.txt
+│   │   ├── _pa_20220131.txt
+│   │   ├── populacoes_orfas_pg_anon.txt
+│   │   ├── populacoes_orfas_pg.txt
+│   │   ├── python_relevantes.txt
+│   │   └── snapshotA_inventario_20261006.txt
+│   ├── Essencial
+│   │   ├── IA_CONTEXT
+│   │   │   ├── backend
+│   │   │   ├── database
+│   │   │   ├── docs
+│   │   │   ├── frontend
+│   │   │   ├── IA_CONTEXT_COMPLETO.txt
+│   │   │   └── tree.txt
+│   │   ├── gerar_ia_context.sh
+│   │   └── Lista de Arquivos Importantes.txt
+│   ├── frontend
+│   │   ├── frontend_cenps_20260921_161744.7z
+│   │   ├── frontend_cenps_20260921_173524.7z
+│   │   ├── frontend_cenps_20260922_145957.7z
+│   │   └── LEIA-ME.txt
+│   ├── Relatorios_bkp_20261016_143624
+│   │   ├── DetalhamentoAtendimentos.tsx
+│   │   └── EstatisticasMensais.tsx
+│   ├── scripts
+│   │   ├── corrigir_encoding_db.py
+│   │   ├── etl_legado.py
+│   │   ├── etl_para_db_cenps.py
+│   │   ├── importar_legado_clips_correto.py
+│   │   ├── importar_legado_clips_definitivo.py
+│   │   ├── importar_legado_clips.py
+│   │   ├── importar_legado_clips_ultimate.py
+│   │   ├── migracao_cenps.py
+│   │   ├── migracao_cenps_teste.py
+│   │   ├── migrar_dados.py
+│   │   ├── migrar_legado.py
+│   │   └── migrar_legado_teste.py
+│   ├── temp
+│   │   ├── cenps_20261023_145540
+│   │   │   └── cenps
+│   │   ├── cenps_20261202_163927
+│   │   │   └── cenps
+│   │   ├── cenps_20261207_164705
+│   │   │   └── cenps
+│   │   ├── cenps_20261211_152109
+│   │   │   └── cenps
+│   │   ├── cenps_20261214_154310
+│   │   │   └── cenps
+│   │   ├── cenps_20261214_154420
+│   │   │   └── cenps
+│   │   ├�

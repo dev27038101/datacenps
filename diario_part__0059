@@ -1,0 +1,186 @@
+vel, mas seu conteúdo fica vazio.
+A decisão respeita a Política 4.4: ausência de conteúdo deve permanecer vazia, sem inserir automaticamente hífen ou texto artificial.
+A validação visual foi realizada pelo usuário, que confirmou: “tudo perfeito”.
+A pendência da seção 6.33 foi atualizada para RESOLVIDO em 11/11/2026, e a solução foi registrada na seção 6.36.
+49.9. Item 7 — Marcador de pacientes resgatados: cancelamento permanente
+O Item 7 tratava da possibilidade de substituir o marcador textual utilizado para identificar pacientes resgatados por uma coluna própria no banco de dados.
+Atualmente, quando um paciente criado antes de 2007, sem registro de Primeiro Atendimento naquele período, é agendado pela primeira vez no sistema novo, o backend acrescenta uma mensagem ao campo pacientes.observacoes.
+A mensagem utiliza o delimitador |#|#|#|#| e explica que o cadastro foi provavelmente criado antes da implantação do CLIPS, que o prontuário foi preservado e que o paciente pode ser agendado. Também informa expressamente que a mensagem não deve ser apagada.
+A proposta técnica seria criar uma coluna própria, como resgatado_antes_2007 BOOLEAN, com alteração de schema, migração, preenchimento retroativo dos registros existentes, mudança do endpoint de criação e apresentação de um indicador próprio na ficha do paciente.
+Após discutir a utilidade real dessa mudança, o usuário concluiu que a solução atual é satisfatória.
+Não existe demanda operacional concreta para filtrar os pacientes resgatados, gerar relatórios específicos ou contabilizar esse grupo. O risco de apagar o marcador também foi considerado teórico: seria necessário que o operador editasse as observações daquele paciente específico e removesse a mensagem sem perceber, apesar do aviso explícito para não apagá-la.
+Decisão final: Item 7 CANCELADO permanentemente.
+Ficou estabelecido que:
+    • Não será criada uma coluna própria para o marcador;
+    • Não será realizada migração ou atualização retroativa;
+    • O POST /agenda/novo-agendamento permanecerá utilizando a mensagem em observacoes;
+    • O marcador atual será mantido;
+    • O item somente poderá ser reaberto se surgir uma demanda concreta, como filtragem, relatório ou auditoria institucional.
+A justificativa e a condição excepcional de reabertura foram registradas na seção 6.36.
+49.10. Atualização da documentação e geração do contexto
+Após a implementação das funcionalidades e correções, foi realizada a atualização do gerar_contexto_ia.sh.
+Foram criadas quatro seções novas ou atualizadas, além da correção da pendência registrada na seção 6.33.
+Seção	Conteúdo
+6.35	Consolidação das regras de inconsistência no frontend por meio do helper único
+6.36	Correção N3 em PacienteDetalhe e cancelamento permanente do Item 7
+6.37	Edição do campo Ag. Retorno
+6.38	Detecção de sobreposição de pessoas e remoção da guarda de conversão em limpar frequência
+6.33	Pendência de PacienteDetalhe atualizada para RESOLVIDO
+A seção 6.35 registra a extração de _detectarBasicas, a manutenção das funções públicas e a inclusão da sala nas mensagens dos relatórios de Responsável e Supervisor.
+A seção 6.36 registra a seção Observações sempre visível e a decisão de manter definitivamente o marcador de resgatados na forma atual.
+A seção 6.37 registra o endpoint de edição, o modal, a semântica de Sim/Não, a pré-seleção invertida e as cores do badge.
+A seção 6.38 registra as quatro fases da sobreposição de pessoas, a regra AND para considerar um agendamento ativo, os endpoints, os campos de senha, a identificação de PAs por nome, as limitações dessa identificação e a remoção da guarda de conversão em limpar_frequencia.
+49.10.1. Validações da documentação
+Após a inclusão das seções:
+    • bash -n gerar_contexto_ia.sh foi aprovado;
+    • As seções 6.37 e 6.38 foram localizadas no script;
+    • O comando bash gerar_contexto_ia.sh foi executado com sucesso;
+    • O arquivo IA_CONTEXT_ATUAL.txt foi regenerado com aproximadamente 940 KB e 24.331 linhas;
+    • As seções 6.37 e 6.38 foram confirmadas também no arquivo gerado.
+A geração foi registrada em 11/11/2026 às 16:31:10.
+49.10.2. Backup final
+O backup de nível 3 havia sido iniciado antes da atualização documental. Como a execução poderia ter capturado o IA_CONTEXT_ATUAL.txt anterior às seções 6.37 e 6.38, foi recomendada uma nova execução.
+O usuário confirmou expressamente: “refiz o backup”.
+Assim, o dia foi encerrado com a documentação regenerada e o backup final de nível 3 refeito após a atualização, incluindo Firebird, frontend e backend. O estado foi preservado em arquivo .7z autocontido, com código e documentação atualizados.
+49.11. Resultado consolidado do dia
+49.11.1. Itens e frentes encerrados
+Item ou frente	Resultado final
+Revisão dos cinco cards do Painel de Diagnóstico	Encerrada após a verificação dos cards 3 e 4
+Item 3 — INCONS	Encerrado sem separar os dois cenários; regras básicas consolidadas no frontend
+Item 4 — Card de vinculação cruzada	Encerrado como proposta inexistente e sem utilidade operacional; não será criado
+Item 2 — Sobreposição de pessoa	Implementado nas quatro fases
+Ag. Retorno editável	Implementado como funcionalidade adicional
+limpar_frequencia	Guarda indevida de conversão removida
+N3 — PacienteDetalhe	Resolvido e validado visualmente
+Item 7 — Marcador de resgatados	Cancelado permanentemente
+Documentação 6.35 a 6.38	Atualizada e regenerada
+Backup de nível 3	Realizado pela manhã e refeito ao final do dia
+49.11.2. Síntese quantitativa
+O registro final do trabalho contabilizou:
+Métrica	Resultado
+Itens do backlog fechados	3 — Itens 2, 3 e 4
+Itens cancelados permanentemente	2 — Item 7 e proposta do card de vinculação cruzada
+Funcionalidades novas implementadas	2 — Ag. Retorno editável e sobreposição de pessoas
+Correções adicionais	3 — sala nas mensagens INCONS, guarda de conversão e detecção de PAs nos alertas
+Seções documentais criadas	4 — 6.35, 6.36, 6.37 e 6.38
+Componente novo	1 — ModalAguardarRetorno.tsx
+Componentes frontend alterados	6 — FormNovoAgendamento, FormPrimeiroAtendimento, ModalFrequencia, ModalLimparFrequencia, AgendaDia e PacienteDetalhe
+Validações de TypeScript e Python	Aprovadas nas fases correspondentes
+Backups de nível 3	2 execuções no dia, sendo a segunda após a atualização documental
+A contagem de endpoints novos deve considerar as rotas efetivamente criadas: PATCH /agenda/agendamentos/{id}/aguardar-retorno, POST /agenda/verificar-sobreposicao e GET /agenda/verificar-sobreposicao-agendamento/{id}. Além disso, houve alterações nas operações de criação, Primeiro Atendimento e frequência, bem como nos relatórios de Responsável e Supervisor para inclusão da sala no payload.
+49.12. Backlog atualizado ao final de 11/11/2026
+O trabalho do dia alterou substancialmente a composição do backlog. A categoria de funcionalidades e regras operacionais foi esvaziada: os itens correspondentes foram implementados, encerrados ou cancelados por decisão expressa.
+O que permanece são débitos técnicos, atividades de preparação para produção, melhorias estéticas e duas investigações históricas.
+49.12.1. Funcionalidades e regras operacionais
+<badge color="success">Sem itens pendentes</badge>
+Item	Situação final
+Familiares no retorno	Concluído em 10/11
+Sobreposição da mesma pessoa	Concluído em 11/11
+Mensagem INCONS	Encerrado; não é necessário distinguir os cenários
+Card de vinculação cruzada	Cancelado como proposta de implementação
+Revisão dos cinco cards do diagnóstico	Concluída
+Marcador de pacientes resgatados	Cancelado permanentemente
+Bug de Observações em PacienteDetalhe	Resolvido
+A funcionalidade Ag. Retorno editável também foi implementada e não possui pendência registrada.
+49.12.2. Débitos técnicos e arquitetura
+Item	Pendência	Estado e observação
+8	Reconciliar as regras de inconsistência entre backend e frontend	Prioridade técnica principal. O frontend foi consolidado na seção 6.35; a fragmentação no backend permanece
+5	Investigar a tabela ATENDIMENTO	Investigação pendente. Deve esclarecer quando e como a tabela é escrita no PostgreSQL e comparar o comportamento com o Firebird
+10	E9 — histórico e auditoria	Adiado. A tabela historico_log_agenda existe, mas ainda não é utilizada
+Item 8 — reconciliação das regras de inconsistência
+O Item 8 ganhou importância após a consolidação do frontend.
+A situação atual pode ser resumida em cinco pontos de manutenção da mesma regra:
+    1. A view SQL vw_agendamento_categoria;
+    2. O endpoint Python /relatorio/atendimentos-paciente;
+    3. O endpoint Python /relatorio/atendimentos-responsavel;
+    4. O endpoint Python /relatorio/atendimentos-por-supervisor;
+    5. O módulo frontend inconsistencias.ts, agora consolidado por meio de _detectarBasicas.
+O frontend já possui uma implementação interna mais organizada, mas ainda há cópias da lógica no backend. A view SQL e os endpoints Python precisam ser examinados para identificar quais regras são efetivamente iguais, quais são específicas de cada contexto e qual deve ser a fonte de referência.
+O objetivo da próxima etapa não é simplesmente copiar a lógica de um lugar para outro. Será necessário comparar os critérios de classificação, os dados utilizados, as exceções e os estados temporais, preservando as diferenças legítimas entre telas e relatórios.
+A consolidação deve evitar que uma mudança futura na regra seja aplicada em um ponto e esquecida nos demais.
+Item 5 — investigação da tabela ATENDIMENTO
+A investigação continua pendente. Deve esclarecer o momento em que os registros de ATENDIMENTO são criados no PostgreSQL, quais operações os escrevem e como esse comportamento se compara ao Firebird legado.
+Essa investigação pode fornecer informações importantes para a reconciliação do Item 8 e para a interpretação dos vínculos entre agendamentos, atendimentos e sessões.
+49.12.3. Segurança e preparação para produção
+Item	Pendência	Estado
+11	RBAC — controle de acesso por função	Adiado; atividade de maior porte
+12	Preparação para produção	Pendente; requer sessão dedicada
+O Item 12 compreende:
+    • HTTPS;
+    • SECRET_KEY em variável de ambiente;
+    • Configuração de Cache-Control;
+    • Inclusão de versão no endpoint /status;
+    • Desativação do Swagger na configuração de produção.
+O sistema já apresenta maturidade funcional suficiente para que essa frente seja considerada, mas a preparação exige uma etapa própria, com atenção à infraestrutura e às condições institucionais de implantação.
+49.12.4. Revisão estética e de apresentação
+Item	Pendência	Tamanho registrado
+13	Remover textos de “endpoint consumido” e “JSON bruto” do frontend	Pequeno
+14	Substituir o menu lateral por menu superior, ampliando a largura útil das telas	Médio
+15	Padronização visual global — A2	Médio-grande
+Esses itens permanecem adiados para uma sessão de revisão visual. Não devem ser confundidos com correções funcionais ou de regras de negócio.
+49.12.5. Investigações descobertas em 10 e 11/11
+Item	Investigação	Situação
+N1	PA residual em agendamento regular — 104 registros	Pendente de investigação própria
+N2	Reutilização de AGECODIGO no Firebird — registros 140835 e 141698	Pendente de investigação
+N1 — PA residual em agendamento regular
+Durante a revisão do card de agendamento temporário, foram identificados 104 registros classificados inicialmente como ativos, mas que não correspondiam ao fenômeno de agendamento temporário que o card deveria representar.
+Esses registros foram retirados do escopo daquele card e separados como um fenômeno próprio: PA residual associado a agendamento regular.
+A investigação deverá esclarecer sua origem e natureza antes de decidir se há razão para criar uma nova apresentação no Painel de Diagnóstico. Não existe decisão de implementação neste momento.
+N2 — AGECODIGO 140835 e 141698
+Os dois casos apresentaram evidências de que um mesmo identificador foi utilizado em momentos diferentes: primeiro associado a um PA que foi convertido e apagado; posteriormente associado a uma Reserva.
+A hipótese registrada é que o Firebird 1.5 reutilizava identificadores após exclusões. Como os dados atuais podem representar o vínculo posterior, não é seguro atribuir automaticamente à Reserva a data, o horário ou a sala do PA original.
+A investigação continua aberta, mas não existe correção definida. O objetivo é compreender o comportamento histórico antes de qualquer tentativa de reconstrução.
+49.12.6. Ordem de prioridade para as próximas sessões
+A ordem registrada ao final do dia foi:
+    1. Item 8 — Reconciliar regras backend × frontend. É o débito técnico mais relevante, especialmente após a consolidação das funções do frontend.
+    2. Item 12 — Preparação para produção. O sistema está suficientemente amadurecido para uma sessão dedicada à segurança e configuração de implantação.
+    3. Itens 13, 14 e 15 — Revisão estética. Podem ser tratados em uma frente própria de acabamento visual.
+    4. Item 5 — Investigar ATENDIMENTO. Continua importante por fornecer elementos para a compreensão das regras do backend e apoiar o Item 8.
+    5. N1 e N2 — Investigações históricas. Permanecem disponíveis para retomada quando houver necessidade ou prioridade concreta.
+Os itens 10 (E9 — histórico/auditoria) e 11 (RBAC) permanecem adiados, por serem trabalhos maiores que exigem planejamento e sessões específicas.
+49.13. Conclusão e estado de continuidade
+O dia 11/11/2026 representou uma mudança significativa na etapa de desenvolvimento do sistema CENPS. O trabalho deixou de se concentrar predominantemente na inclusão de funcionalidades e passou a priorizar a consistência entre fluxos, a proteção contra operações conflitantes, a simplificação de regras duplicadas e a preservação correta do histórico operacional.
+Foram concluídas a detecção de sobreposição de pessoas em quatro fluxos, a edição do indicador Ag. Retorno, a consolidação das regras básicas de INCONS no frontend, a correção da limpeza de frequências de pacientes convertidos e o ajuste da apresentação de Observações na ficha do paciente.
+Também foram tomadas decisões explícitas de não implementação: não criar o card de vinculação cruzada e não substituir o marcador atual de pacientes resgatados por uma estrutura própria. Essas decisões evitam que o sistema acumule funcionalidades sem utilidade operacional demonstrada.
+A revisão dos cinco cards do Painel de Diagnóstico foi encerrada sem alterações adicionais nos cards 3 e 4. A documentação foi ampliada e regenerada, com as seções 6.35 a 6.38, e o backup de nível 3 foi refeito após a atualização.
+Ao final, não restaram funcionalidades ou regras operacionais pendentes do conjunto de itens que vinha sendo trabalhado. O principal débito técnico passou a ser o Item 8, isto é, a reconciliação das regras de inconsistência entre SQL, endpoints Python e frontend. As demais pendências estão concentradas na preparação para produção, na auditoria, no controle de acesso, no acabamento visual e nas investigações históricas ainda não priorizadas.
+O estado de continuidade do projeto fica, portanto, preservado no código, na documentação atualizada e no backup final de 11/11/2026.
+
+Capítulo 50 — Revisão da classificação de DESM, consolidação da fonte de verdade e propagação da categoria nos relatórios
+Data: 12/11/2026
+50.1. Retomada do projeto e definição da prioridade
+A sessão de 12/11/2026 foi iniciada com a retomada do estado alcançado no dia anterior. Ao final de 11/11, as funcionalidades de sobreposição de pessoas, edição do indicador Ag. Retorno e as correções de INCONS já estavam implementadas e documentadas. O backup de nível 3 também havia sido realizado após a atualização do contexto.
+A principal pendência técnica era o Item 8 — Reconciliar as regras de inconsistência entre backend e frontend.
+O Item 5 — investigação da tabela ATENDIMENTO — havia sido definido como a frente seguinte, mas somente depois de concluir o Item 8.
+O usuário confirmou expressamente essa ordem: primeiro o Item 8, depois o Item 5, e, somente após essas duas frentes, seria definida a continuidade do restante do backlog.
+A investigação começou com a comparação entre quatro implementações da classificação dos agendamentos:
+    1. A view SQL vw_agendamento_categoria, definida em criar_novo_db_cenps.py;
+    2. O cálculo Python dentro de /relatorio/atendimentos-paciente;
+    3. A CTE categoria_calc de /relatorio/atendimentos-responsavel;
+    4. A CTE equivalente de /relatorio/atendimentos-por-supervisor.
+Além desses pontos, havia uma implementação complementar no frontend, em inconsistencias.ts, responsável por detectar situações inconsistentes, gerar motivos e alimentar alertas.
+O problema não era apenas a repetição de código. As implementações apresentavam diferenças de comportamento e, consequentemente, podiam apresentar categorias distintas para o mesmo agendamento.
+50.2. A diferença entre relatórios estatísticos e relatórios de atendimentos
+Antes de decidir como corrigir a divergência, foi necessário definir o que cada tipo de relatório deve representar.
+O usuário ressaltou que os relatórios de Estatísticas Mensais e Detalhamento possuem finalidade de estimativa e visão geral. Neles, uma interpretação operacional mais abrangente pode ser aceitável, desde que represente adequadamente o fenômeno observado.
+Já os relatórios de Atendimentos por Paciente, por Responsável e por Supervisor têm natureza documental. Precisam apresentar informações rigorosas e precisas, sem transformar uma interpretação intuitiva em afirmação categórica.
+Essa distinção mudou a condução da investigação.
+A primeira proposta havia sido simplesmente fazer todos os relatórios utilizarem a mesma categoria. O usuário, entretanto, observou que uma divergência entre telas não deveria ser considerada automaticamente um erro: era necessário verificar o que os dados efetivamente representavam e se a diferença poderia decorrer de comportamentos históricos do sistema legado.
+A orientação passou a ser:
+    • Examinar o registro concreto;
+    • Identificar as frequências dos pacientes e responsáveis;
+    • Verificar o estado do agendamento;
+    • Entender o significado histórico das flags;
+    • Comparar a apresentação nas diferentes telas;
+    • Definir a regra de negócio antes de alterar o código.
+O princípio metodológico foi, portanto, não impor uniformidade técnica antes de compreender se a uniformidade semântica era realmente desejável.
+50.3. Diagnóstico inicial: quatro implementações e a divergência de DESM
+A comparação do código revelou que a view vw_agendamento_categoria já contemplava a regra de que um agendamento pode ser considerado desmarcado quando:
+    • desmarcou=true;
+    • Todos os responsáveis possuem frequência DESM;
+    • Todos os pacientes possuem frequência DESM.
+Essa regra havia sido desenvolvida anteriormente, na seção 6.22, com base nas observações sobre o comportamento do Firebird: a frequência DESM de todos os integrantes de uma classe podia representar a desmarcação do atendimento, mesmo sem a flag geral correspondente.
+O problema era que os três endpoints dos relatórios de atendimentos não haviam incorporado integralmente essa evolução.
+Na view, a condição DESM considerava a flag e os dois conjuntos de frequências. Nos três endpoints, a classificação local utilizava apenas desmarcou=true.
+Assim, o mesmo agendamento podia aparecer como DESM em Estatísticas Mensais e Detalhamento, mas ser classificado como INCONS nos relatórios de Atendimentos.
+A primeira hipótese de correção era substituir os cálculos locais dos três endpoints por consu

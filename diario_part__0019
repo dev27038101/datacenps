@@ -1,0 +1,255 @@
+egenda para as siglas foi mantida, inclusive com explicação de que PRI representa os primeiros atendimentos que não resultaram em acolhimento efetivo por falta ou desmarcação.
+
+24.8. Ampliação do endpoint existente
+Não foi criado um novo endpoint para atender às novas necessidades.
+O endpoint existente:
+GET /relatorio/primeiros-atendimentos
+foi enriquecido para retornar todas as novas estruturas.
+Entre as alterações planejadas e implementadas ficaram:
+    • taxa_conversao;
+    • nova estrutura de faixa etária e sexo;
+    • nova estrutura de status por faixa etária;
+    • por_supervisor_resumo;
+    • por_supervisor_perfil;
+    • por_dia_semana;
+    • por_horario;
+    • acolhidos_por_responsavel;
+    • acolhidos_por_supervisor.
+Foi mantida a decisão de concentrar as informações em um único endpoint, evitando a multiplicação desnecessária de chamadas independentes.
+
+24.9. Tabela Consolidada como estrutura de integração entre períodos
+Durante essa etapa foi reforçada uma premissa funcional importante: a Tabela Consolidada não é apenas uma visualização auxiliar.
+Ela é a estrutura destinada à cópia dos dados do período para uma planilha que reúne outros períodos e permite análises históricas e construção de gráficos.
+Por isso, foi definido que:
+    1. todas as informações presentes na tela devem aparecer na tabela consolidada;
+    2. o título deve ser simplesmente Tabela Consolidada;
+    3. a expressão “para cópia” não deve aparecer no título;
+    4. a estrutura precisa permanecer suficientemente estável para permitir a consolidação posterior em planilhas.
+
+24.10. Implementação e reconstrução do frontend de Primeiros Atendimentos
+O frontend de PrimeirosAtendimentos.tsx foi reestruturado para acomodar a nova organização estatística e as novas estruturas retornadas pelo backend. A implementação passou a contemplar os novos blocos, a tabela consolidada ampliada e os cruzamentos de dados por supervisor, faixa etária, sexo, dia e horário. O arquivo foi posteriormente submetido às verificações previstas para confirmar a presença das seções e da tabela consolidada.
+A validação visual mostrou que a implementação funcionava, mas também revelou necessidades de refinamento de legibilidade. A tabela de status recebeu diferenciação visual por faixa etária e cores específicas para os status, com a legenda reproduzindo as cores somente nas siglas e mantendo as descrições em preto. O alinhamento da linha de totais também foi ajustado para correspondência célula a célula com as siglas do cabeçalho.
+
+24.11. Controle de extensão da Tabela Consolidada
+Como a tabela consolidada passou a conter muitas informações, foi introduzido o controle:
+☐ Tabela Completa
+O estado padrão é desmarcado.
+No modo resumido, a tabela mostra apenas os grupos:
+Período
+Resumo
+Faixa × Sexo
+Status × Faixa
+Ao marcar Tabela Completa, passam a ser exibidos também os demais agrupamentos, incluindo informações por supervisor, responsável, dia da semana e horário.
+Posteriormente, foi ajustado também o conteúdo da consolidação para que o grupo Status × Faixa aparecesse somente na versão completa e apresentasse a descrição dos status, em vez das siglas.
+
+24.12. Separação da frequência do responsável na lista detalhada
+Outro ajuste de consistência foi realizado na lista detalhada dos primeiros atendimentos.
+Anteriormente, a frequência do responsável aparecia entre parênteses junto ao nome. Isso foi considerado inconsistente em relação às outras telas de relatório.
+A estrutura passou a utilizar colunas independentes:
+Responsável | Freq. Resp. | Supervisores
+Os nomes dos responsáveis passaram a aparecer sem parênteses, enquanto a frequência passou a ser exibida em coluna própria, na mesma ordem dos nomes. Essa solução também preservou o suporte a múltiplos responsáveis em um mesmo acolhimento.
+
+24.13. Fechamento da tela Primeiros Atendimentos
+Com esses ajustes, a tela Primeiros Atendimentos passou a integrar:
+    • indicadores estatísticos de volume;
+    • taxa de conversão;
+    • perfil por sexo;
+    • perfil por faixa etária;
+    • situação dos acolhimentos;
+    • detalhamento consolidado por status;
+    • distribuição por supervisor;
+    • distribuição por responsável;
+    • distribuição temporal por dia da semana;
+    • distribuição por período do dia;
+    • lista detalhada dos acolhimentos;
+    • tabela consolidada em modo resumido ou completo.
+A tela deixou, portanto, de ser apenas uma listagem estatística básica e passou a funcionar como uma visão analítica específica do fluxo de primeiros atendimentos.
+
+24.14. D1 — tratamento do erro silencioso em Situação dos Pacientes
+Concluída a principal frente de Primeiros Atendimentos, foi retomada a fila de pequenos problemas estruturais da camada de leitura.
+O primeiro foi o D1, relacionado ao carregamento do filtro de status na tela SituacaoPacientes.tsx.
+O problema era um catch silencioso no carregamento da lista de status. Em caso de falha da requisição, a lista era simplesmente zerada, sem informar ao usuário se o problema era ausência de dados ou falha de comunicação com o backend.
+A solução foi introduzir o estado erroListas, preservar o esvaziamento da lista e, simultaneamente, exibir um alerta específico para a falha no carregamento da lista auxiliar. O alerta foi separado do erro da consulta principal e tratado como aviso secundário.
+A verificação confirmou:
+erroListas: 3 ocorrências
+catch silencioso antigo: 0 ocorrências
+Com isso, D1 foi encerrado.
+
+24.15. D4 — substituição do mecanismo _g por refetch()
+O D4 tratou um padrão interno utilizado em quatro telas:
+DetalhamentoAtendimentos.tsx
+EstatisticasMensais.tsx
+PrimeirosAtendimentos.tsx
+SituacaoPacientes.tsx
+Essas telas mantinham um contador local gatilho e enviavam um parâmetro artificial _g junto à chamada da API. O backend não dependia desse parâmetro; ele existia somente para alterar a chave da consulta e provocar uma nova requisição.
+A análise mostrou que o próprio hook useApiQuery já possuía um mecanismo apropriado para essa finalidade:
+refetch()
+Assim, a estrutura passou a funcionar de forma explícita:
+setConsulta(...)
+refetch()
+Em SituacaoPacientes.tsx, que utiliza dois hooks, foram utilizados dois mecanismos independentes:
+refetchSituacao()
+refetchStatus()
+O resultado final foi confirmado pela verificação:
+Arquivos com _g restantes: 0
+
+refetch:
+Detalhamento: 2
+Estatísticas: 2
+Primeiros: 2
+Situação: 6
+O D4 foi, portanto, concluído sem necessidade de alteração no backend.
+
+24.16. D3 — tentativa de centralização de componentes e necessidade de recuperação
+Após o fechamento do D4, foi iniciado o D3, que tinha como objetivo retirar duplicações existentes em:
+formatarNumeroBR
+formatarPctBR
+CartaoNumero
+Secao
+A investigação confirmou que essas estruturas estavam duplicadas nos três principais relatórios:
+DetalhamentoAtendimentos.tsx
+EstatisticasMensais.tsx
+PrimeirosAtendimentos.tsx
+formatarNumeroBR era idêntica nos três arquivos. formatarPctBR aparecia em Estatísticas e Primeiros. Secao era funcionalmente equivalente nos três casos. Já CartaoNumero apresentava pequenas diferenças de assinatura, especialmente pela presença de sufixo em Estatísticas.
+Durante a tentativa de automatizar a remoção das funções locais e sua transferência para um módulo comum, o algoritmo de substituição utilizado mostrou-se inadequado para funções TypeScript com anotações de tipo. A lógica que tentava localizar o fechamento das funções confundiu a chave da anotação de tipo com a chave de abertura do corpo da função, deixando partes dos arquivos sintaticamente inválidas.
+Isso exigiu a interrupção do procedimento e recuperação dos arquivos.
+Foram identificados como snapshots íntegros os backups criados imediatamente antes das tentativas de D3:
+DetalhamentoAtendimentos.tsx.bak.20260925_123930
+EstatisticasMensais.tsx.bak.20260925_123930
+PrimeirosAtendimentos.tsx.bak.20260925_123930
+Os três arquivos foram restaurados a partir dessas cópias, recuperando o estado funcional anterior às tentativas de D3.
+Assim, o ponto importante para o registro histórico é: D3 foi investigado e tentado, mas a execução não foi concluída nessa etapa; a integridade do código foi priorizada e os arquivos foram restaurados ao estado seguro anterior à tentativa.
+
+24.17. D5 — criação da fonte unificada de frequência dos responsáveis
+O D5 tratou de um problema estrutural já identificado anteriormente: diferentes endpoints possuíam sua própria lógica para determinar a frequência do responsável em um agendamento.
+A proposta foi criar uma única fonte de consulta no PostgreSQL:
+vw_agendamento_responsavel
+O objetivo da view é representar, de forma unificada, a relação:
+Agendamento → Responsável → Frequência
+A view também preserva a distinção do responsável principal e dos demais responsáveis, permitindo recuperar a frequência correta do responsável específico em cada agendamento.
+Foi definida, na própria DDL, a regra de combinação entre agendamentos.responsavel_id e agenda_responsaveis, seguida da associação com tipo_frequencia.
+A view foi inicialmente criada no banco de desenvolvimento e, posteriormente, a DDL correspondente foi incorporada ao criar_novo_db_cenps.py, mantendo a política adotada de que alterações estruturais do banco devem permanecer registradas no script responsável pela criação da estrutura.
+A sincronização com o banco ativo foi executada utilizando diretamente o SQL extraído do script versionado.
+
+24.18. Auditoria da nova view
+A validação da nova view produziu:
+Linhas na view:                    120.802
+Linhas com frequência registrada: 120.736
+Agendamentos distintos:            113.574
+Isso significa que a unidade representada pela view é o par agendamento × responsável, razão pela qual o número de linhas pode ser superior ao número de agendamentos.
+A diferença entre esses números foi identificada como consequência da existência de agendamentos com múltiplos responsáveis.
+O caso específico utilizado como referência foi o agendamento 166544, que apresentou:
+Agendamento:      166544
+Responsável:      319
+Principal:        319
+Sigla:            DESM
+Descrição:        Desmarcou
+O resultado confirmou o comportamento esperado da nova estrutura.
+
+24.19. D5 — refatoração do endpoint de Atendimentos por Responsável
+Depois da validação da view, iniciou-se a segunda fase do D5: substituir a lógica duplicada nos endpoints.
+Foi utilizado o princípio de alterar um endpoint de cada vez, permitindo comparar o comportamento antes e depois sem introduzir duas fontes simultâneas de mudança.
+O primeiro endpoint refatorado foi:
+GET /relatorio/atendimentos-responsavel
+Os JOINs separados utilizados anteriormente para buscar a frequência do responsável principal e do responsável consultado foram substituídos pela consulta à vw_agendamento_responsavel.
+O COALESCE anteriormente utilizado para decidir qual frequência prevaleceria deixou de ser necessário, porque a view passou a fornecer diretamente a frequência correspondente ao responsável identificado.
+A verificação confirmou:
+Sintaxe Python: OK
+Ocorrências da view no endpoint: 3
+JOINs antigos:
+ar_principal
+ar_adicional
+tf_resp_principal
+tf_resp_adicional
+
+Resultado: 0
+O teste funcional mais importante foi feito cruzando as duas telas: o resultado de Atendimentos por Responsável foi comparado com Atendimentos por Supervisor, filtrando pelo mesmo responsável.
+O resultado foi considerado idêntico byte por byte. Isso constituiu a confirmação prática de que ambos estavam efetivamente seguindo a mesma regra de frequência.
+
+24.20. D5 — refatoração do endpoint de Atendimentos por Supervisor
+Na sequência, o endpoint de Atendimentos por Supervisor também passou a utilizar a mesma view.
+A alteração substituiu os JOINs específicos que anteriormente reconstruíam a frequência do responsável, fazendo com que o endpoint passasse a utilizar vw_agendamento_responsavel tanto para a identificação dos responsáveis como para suas frequências.
+Também foi ajustada a verificação de existência de responsável com comparecimento, passando a consultar a mesma fonte unificada.
+A checagem de resíduos de código antigo apresentou inicialmente uma falsa ocorrência. A investigação posterior mostrou que o termo encontrado pelo grep correspondia na realidade a um novo alias utilizado pela própria view, e não a um JOIN antigo remanescente. O resíduo apontado pela busca era, portanto, um falso positivo da própria expressão de pesquisa.
+Com isso, os dois endpoints passaram a compartilhar a mesma fonte de verdade para essa dimensão dos dados.
+
+24.21. Ajuste de apresentação em AgendaPeriodo
+Ainda dentro do processo de harmonização entre os relatórios, foi aplicado à tela AgendaPeriodo o mesmo padrão visual consolidado anteriormente em AgendaDia.
+O título passou a seguir o formato:
+Folha de Registro Diário do Período - [data inicial] à [data final]
+A ordem das colunas foi redefinida para:
+Data
+Hora
+Sala
+Responsável
+Freq. Resp.
+Supervisor
+Prontuário
+Pront. HC
+Nome do Paciente
+Freq. Pac.
+Retorno
+A estrutura de repetição das linhas também foi corrigida. O relatório passou a iterar exclusivamente pelos pacientes do atendimento, e as informações do agendamento passaram a usar rowSpan={totalPac}.
+Com isso, um atendimento com múltiplos responsáveis e um único paciente passou a manter os responsáveis empilhados em uma célula única, enquanto um atendimento com vários pacientes mantém corretamente as linhas correspondentes aos pacientes.
+A verificação planejada confirmou a retirada de maxCells, a utilização de rowSpan={totalPac} e a iteração direta sobre at.pacientes.
+
+24.22. Padronização do título de Ocupação de Salas
+Foi também corrigido o título da tela Ocupacao.tsx.
+Antes:
+Relação da Ocupação de Salas do dia [data] - [dia da semana]
+Depois:
+Relação da Ocupação de Salas - [data] - [dia da semana]
+A mudança foi puramente de padronização textual, colocando o hífen entre o título e a data, em conformidade com os demais relatórios. O código utilizado para formação da data permaneceu o mesmo.
+
+24.23. Nova pendência registrada: Tipo de Sessão nas folhas de registro
+Ao final dos ajustes de AgendaDia e AgendaPeriodo, foi identificada uma pequena inconsistência ainda pendente.
+As duas telas:
+Folha de Registro do dia
+Folha de Registro Diário do Período
+deverão futuramente receber uma coluna específica:
+Tipo de Sessão
+A alteração foi deliberadamente adiada, apesar de já ter sido identificada a disponibilidade do campo tipo_sessao no backend. O objetivo foi não interromper a sequência principal de estabilização da camada de leitura.
+
+24.24. Estado da camada de leitura ao final do dia
+Ao término dos trabalhos, a situação das principais frentes ficou estabelecida da seguinte forma:
+Frente	Situação em 25/09/2026
+Estatísticas Mensais	Estruturada e validada; novas legendas adiadas
+Detalhamento de Atendimentos	Estruturado e validado
+Primeiros Atendimentos	Ampliado, reorganizado e validado
+Situação dos Pacientes — D1	Concluído
+_g / refetch() — D4	Concluído
+vw_agendamento_responsavel — D5	Criada e validada
+Atendimentos por Responsável — D5	Refatorado para usar a view
+Atendimentos por Supervisor — D5	Refatorado para usar a view
+D3 — centralização dos componentes	Tentado, interrompido e arquivos restaurados
+Tipo de Sessão em AgendaDia/AgendaPeriodo	Adiado
+Legendas adicionais de Estatísticas Mensais	Adiadas
+Padronizações visuais adicionais	Mantidas para etapa posterior
+A camada de leitura encontrava-se, portanto, muito mais consolidada ao final do dia: as principais telas estatísticas haviam sido estruturadas, a lógica de frequência dos responsáveis havia sido centralizada e dois endpoints passaram a compartilhar a mesma fonte de dados. Paralelamente, permaneceu preservada a integridade do código após a tentativa malsucedida de D3.
+
+24.25. Significado técnico do fechamento de 25/09
+O trabalho de 25/09 marcou uma mudança de natureza no projeto.
+Até então, grande parte do esforço havia sido dedicada à reconstrução, migração, entendimento do modelo de dados e correção da camada de leitura. Neste dia, além de concluir os últimos refinamentos da apresentação dos dados, foram estabelecidos mecanismos mais permanentes de organização interna:
+    • substituição de mecanismos artificiais de recarga por refetch();
+    • tratamento explícito de falhas de listas auxiliares;
+    • centralização da lógica de frequência dos responsáveis;
+    • uniformização de endpoints que precisavam responder à mesma pergunta;
+    • reforço da Tabela Consolidada como mecanismo de integração histórica;
+    • consolidação da tela Primeiros Atendimentos como relatório estatístico próprio.
+Com isso, o sistema aproximou-se da condição necessária para a próxima etapa do projeto: começar a implementar, de forma controlada, as operações de escrita e edição de dados, mantendo o princípio já estabelecido para as alterações estruturais: mudanças no banco devem ser rastreáveis, reversíveis e incorporadas à fonte de verdade correspondente.
+A partir desse ponto, os itens de natureza exclusivamente estética ou documental poderiam ser retomados posteriormente sem comprometer o núcleo funcional do sistema.
+
+Capítulo 25 — Consolidação das legendas, refinamento semântico dos relatórios, fechamento do primeiro fluxo de escrita e ajustes de interface
+Data: 28/09/2026
+25.1. Início dos trabalhos e retomada da fila pendente
+Os trabalhos de 28/09/2026 foram iniciados com uma revisão da fila que havia sido registrada ao final do ciclo anterior. Três itens estavam formalmente pendentes:
+    1. Legenda na tela Estatísticas Mensais (D2) e questão do título “Situação”;
+    2. Padronização visual entre os relatórios;
+    3. Inclusão da coluna “Tipo de Sessão” em AgendaDia.tsx e AgendaPeriodo.tsx, na área de Relatórios.
+Também foi retomado o horizonte maior da chamada fase de escrita, identificada pelos blocos E1–E9. Essa fase foi mantida como etapa posterior, pois envolve operações que deixam de ser exclusivamente de leitura e passam a alterar dados e, em alguns casos, exigir mudanças estruturais no banco.
+25.1.1. Item D2 — Legendas em Estatísticas Mensais
+A ideia anteriormente discutida era acrescentar explicações curtas aos principais blocos numéricos da tela Estatísticas Mensais, utilizando o mesmo padrão visual de “Como ler os números” já adotado em outros relatórios. Na ocasião original, haviam sido mapeados cinco grupos principais: Atendimentos, Acolhimentos, Pacientes, Situação dos Pacientes e Profissionais que Atuaram. A questão do título “Situação dos Pacientes (no período)” também havia sido identificada, porque o dado efetivamente utilizado era o status atual do atendimento, filtrado a partir da última sessão ocorrida no período.
+Na revisão de 28/09, a solução foi retomada, mas com uma orientação explícita: as explicações deveriam usar linguagem humana, evitando fórmulas ou linguagem excessivamente matemática. Também ficou decidido que, para “Situação dos Pacientes”, a preferência seria por uma legenda explicativa, e não por uma alteração do título.
+25.1.2. Padronização visual
+O segundo item da fila continuou sendo tratado como um trabalho transversal a ser realizado ao final. Já existiam elementos compartilhados, entre eles funções e componentes extraídos para relatorios.tsx, além do módulo inconsistencias.ts. A futura revisão deveria abranger, entre outros pontos, cabeçalhos e larguras de tabelas, ordem de botões, estilo das legendas, títulos de seção, cards de resumo, tabelas consolidadas, formatação de datas e dimensões dos filtros.
+Nenhuma alteração concreta nesse item foi executada durante esta etapa; permaneceu como trabalh

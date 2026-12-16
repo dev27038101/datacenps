@@ -1,0 +1,267 @@
+ aprovado pelo usuário.
+2.4. Badge de Situação clicável
+Após concluir a padronização visual, foi solicitada uma melhoria funcional importante: o badge da coluna Situação deveria ser clicável, conduzindo diretamente ao cadastro do atendimento daquele paciente, permitindo alterar o status sem precisar procurar o registro manualmente.
+O destino definido foi:
+/cadastros/atendimentos/{id}
+A primeira análise identificou uma limitação: o objeto de paciente utilizado no frontend continha paciente_id, nome, prontuário e datas, mas não possuía atendimento_id.
+Foi apresentado o JSON retornado pelo backend, confirmando que o identificador do atendimento realmente não estava sendo enviado ao frontend.
+A investigação seguinte constatou que a view vw_situacao_pacientes já possuía o campo atendimento_id. Portanto, não era necessário alterar a definição da view ou realizar uma intervenção estrutural no banco de dados. O problema estava na consulta e na montagem da resposta do endpoint.
+2.5. Alterações no backend e frontend
+No backend, em main.py, foram realizadas duas alterações no endpoint responsável pelo relatório de situação dos pacientes:
+    1. Inclusão de atendimento_id no SELECT que consulta vw_situacao_pacientes.
+    2. Inclusão de atendimento_id no dicionário que monta cada paciente dentro do agrupamento por situação.
+No frontend, em SituacaoPacientes.tsx, foram realizadas as seguintes alterações:
+    • inclusão do import useNavigate de react-router-dom;
+    • inclusão de atendimento_id: number | null no tipo Paciente;
+    • instanciação do navigate;
+    • inclusão do comportamento de clique no badge da situação;
+    • navegação para /cadastros/atendimentos/{atendimento_id}.
+O comportamento foi implementado de maneira condicional: quando o registro não possui atendimento_id, o badge não recebe cursor de clique nem ação de navegação. Isso evita direcionamentos inválidos em eventuais registros sem identificador associado.
+A implementação aproveita o atendimento já selecionado pela view vw_situacao_pacientes, preservando a regra existente que determina qual atendimento representa cada paciente.
+2.6. Verificações
+Após a alteração:
+    • a sintaxe de main.py foi verificada com ast.parse;
+    • a presença de atendimento_id no SELECT e no dicionário foi conferida;
+    • a presença de useNavigate e da navegação no frontend foi conferida;
+    • a compilação TypeScript terminou com zero erros.
+O backend precisava ser reiniciado para carregar a alteração no endpoint. O patch foi aplicado e o funcionamento foi confirmado no decorrer da sessão.
+A melhoria passou a permitir que o operador consulte a situação do paciente e, pelo próprio badge, acesse diretamente o cadastro do atendimento correspondente.
+3. Relatório Acolhimentos
+Na continuidade da Fase 2, foi realizada a padronização da tela Relatorios/Acolhimentos.
+O trabalho contemplou onze estruturas de tabela, distribuídas entre:
+    • nove tabelas migradas para TabelaPadrao;
+    • duas tabelas mantidas em implementação manual.
+As tabelas manuais também receberam adequações visuais para acompanhar o padrão estabelecido, incluindo a fonte de 14px.
+Além da padronização visual, foram contemplados:
+    • recursos de ordenação;
+    • tratamento específico da visualização consolidada, sem paginação;
+    • ordenação cronológica dos dias com apoio de um mapa auxiliar DIA_NUM.
+O tratamento de DIA_NUM foi importante para assegurar que a sequência dos dias obedecesse à ordem cronológica esperada, em vez de depender de uma ordenação textual inadequada.
+A tela passou a integrar o conjunto de relatórios migrados, preservando a distinção entre as tabelas que utilizam o componente compartilhado e aquelas que permaneceram com renderização manual.
+Resultado registrado no fechamento da sessão: concluído.
+4. Relatório PrimeirosAtendimentos
+A próxima tela trabalhada foi Relatorios/PrimeirosAtendimentos.
+O trabalho contemplou cinco estruturas de tabela:
+    • três tabelas migradas para TabelaPadrao;
+    • duas tabelas mantidas em implementação manual.
+Assim como em Acolhimentos, as tabelas manuais também foram ajustadas visualmente para acompanhar a padronização, inclusive com fonte de 14px.
+Foram implementados ou preservados os seguintes aspectos:
+    • ordenação das tabelas;
+    • padronização visual;
+    • manutenção dos dados e comportamentos existentes;
+    • preservação dos asteriscos (*) apresentados em determinados valores.
+A preservação dos asteriscos foi tratada como requisito importante: a migração visual não deveria eliminar esses marcadores nem modificar a informação que eles representam.
+Resultado registrado no fechamento da sessão: concluído.
+5. Correção da numeração das seções da documentação
+Durante a atualização e regeneração do contexto do projeto, foi identificado um problema de duplicidade na numeração das seções da série 6.
+A situação encontrada era:
+Numeração	Conteúdo	Data
+6.53	Busca com acentos: MultiSelect nas telas de busca	26/11/2026
+6.54	DateInputBR no topo do modal: largura fixa	26/11/2026
+6.53	Padrões consolidados e revisões	02/12/2026
+6.54	Padronizações consolidadas — bloco de relatórios	02–08/12/2026
+As duas seções mais recentes haviam recebido números já utilizados por registros anteriores. O problema era semelhante à duplicidade anteriormente identificada na seção 6.41.
+A correção foi realizada diretamente em gerar_contexto_ia.sh, respeitando os registros originais de 26/11.
+As novas numerações passaram a ser:
+Numeração anterior	Numeração corrigida	Conteúdo
+6.53	6.55	Padrões consolidados e revisões (02/12/2026)
+6.54	6.56	Padronizações consolidadas — bloco de relatórios (02–08/12/2026)
+As seções originais 6.53 e 6.54, relativas a 26/11, permaneceram inalteradas.
+5.1. Verificação e regeneração
+Depois da alteração, foram executadas as seguintes verificações:
+    • bash -n gerar_contexto_ia.sh;
+    • regeneração do arquivo IA_CONTEXT_ATUAL.txt;
+    • busca de todas as seções numeradas de 6.50 a 6.56.
+A sintaxe do script foi aprovada e o arquivo de contexto foi regenerado com 28.067 linhas.
+A sequência final confirmada foi:
+Seção	Conteúdo	Data
+6.50	Verificações e fechamentos	24/11/2026
+6.51	MultiSelect: bloqueio de abertura após seleção	26/11/2026
+6.52	MultiSelect: padrão visual e limpeza	26/11/2026
+6.53	Busca com acentos: MultiSelect nas telas de busca	26/11/2026
+6.54	DateInputBR no topo do modal: largura fixa	26/11/2026
+6.55	Padrões consolidados e revisões	02/12/2026
+6.56	Padronizações consolidadas — bloco de relatórios	02–08/12/2026
+A verificação confirmou que não havia mais duplicidade nessa sequência e que os registros mais recentes estavam posicionados depois das seções originais.
+6. Resultado da Fase 2 — bloco de relatórios
+Com as três telas trabalhadas em 08/12, o bloco de relatórios chegou a nove telas concluídas de um total de dez.
+Tela	Situação
+AgendaDia	Concluída
+AgendaPeriodo	Concluída
+AtendimentosPaciente	Concluída
+AtendimentosResponsavel	Concluída
+AtendimentosSupervisor	Concluída
+DetalhamentoAtendimentos	Concluída
+SituacaoPacientes	Concluída
+Acolhimentos	Concluída
+PrimeirosAtendimentos	Concluída
+EstatisticasMensais	Pendente
+A única tela de relatório que permaneceu para concluir esse bloco foi EstatisticasMensais.tsx, com aproximadamente 895 linhas.
+Esse marco representa a conclusão de nove das dez telas previstas para essa frente de padronização. A última tela demanda uma análise própria, em razão da quantidade de código e da presença de métricas e cards.
+7. Verificações finais e checkpoint
+Ao final das alterações, foi confirmado que a compilação TypeScript permanecia sem erros:
+npx tsc -p tsconfig.app.json --noEmit → 0 erros
+Também foram concluídas a correção da numeração documental e a regeneração do contexto.
+Como o backup anterior havia sido produzido antes da inclusão da seção 6.56, da renumeração das seções e da regeneração final do contexto, foi necessário executar um novo checkpoint.
+O procedimento foi realizado com bkp_projeto_cenps.sh, resultando no arquivo:
+bkp/cenps_20261208_164225.7z
+<text>O backup possui aproximadamente 13 MB e foi concluído com verificação completa, conforme a opção 3 do procedimento.</text>
+7.1. Conteúdo e integridade do backup
+Componente	Resultado
+PostgreSQL legado_clips	3,3 MB — verificação completa
+PostgreSQL novo_db_cenps	3,3 MB — verificação completa
+Arquivo Firebird .fdb	51 MB
+Frontend	16 MB
+Backend	6 arquivos e 12 scripts históricos
+schema.sql	Regenerado, com 1.086 linhas
+IA_CONTEXT_ATUAL.txt	Incluído, com 28.067 linhas
+A verificação dos bancos PostgreSQL foi realizada com restauração em banco temporário por meio de pg_restore. O procedimento confirmou que as contagens de todas as tabelas coincidiam com as respectivas bases de origem.
+Assim, o backup foi concluído com verificação de integridade bem-sucedida nos dois bancos PostgreSQL, além da inclusão dos demais componentes registrados.
+8. Pendências para a próxima sessão
+Com o fechamento das atividades de 08/12, a fila de trabalho foi reduzida e reorganizada.
+8.1. Conclusão da Fase 2
+Prioridade	Atividade	Estado
+Alta	Relatorios/EstatisticasMensais.tsx	Única tela restante do bloco de relatórios
+8.2. Fila estética
+Continuam registradas as seguintes atividades:
+Item	Atividade
+6.28E	Revisar o </Group> órfão em Colaboradores.tsx
+1b	Unificar as três variantes de cartões de métrica
+1c	Revisar a colisão entre Secao e SecaoDetalhe
+2	Substituir os valores hexadecimais hardcoded pelos tokens correspondentes
+8.3. Diagnóstico do Legado
+Permanece pendente a revisão investigativa das cinco seções do painel de Diagnóstico do Legado.
+O escopo dessa revisão é relacionado aos dados, não à apresentação visual. Deve contemplar fontes de dados, relevância, relações, precisão e colunas utilizadas nas cinco seções.
+9. Orientação para a retomada
+Na próxima sessão, deverá ser mantido o procedimento já estabelecido para fornecer o contexto inicial do projeto, utilizando:
+    • IA_CONTEXT_ATUAL.txt;
+    • mapa_codigo.txt.
+O arquivo de contexto já contém a sequência corrigida das seções 6.50 a 6.56, incluindo a documentação das padronizações realizadas entre 02 e 08/12.
+10. Encerramento
+O dia 08/12/2026 representou um avanço importante na Fase 2 de padronização dos relatórios do CENPS.
+Foram concluídas três telas: SituacaoPacientes, Acolhimentos e PrimeirosAtendimentos. Além da padronização visual, o relatório de situação recebeu uma melhoria funcional relevante, permitindo acessar diretamente o cadastro do atendimento pelo badge de situação, com o identificador devidamente incorporado à resposta do backend.
+Também foram concluídos os ajustes de ordenação, a preservação de particularidades das tabelas e a correção da ordenação cronológica dos dias em Acolhimentos.
+Na documentação, foi corrigida a duplicidade de numeração das seções 6.53 e 6.54, preservando os registros anteriores e posicionando os novos conteúdos nas seções 6.55 e 6.56.
+A compilação TypeScript permaneceu sem erros, o contexto foi regenerado e um novo backup completo foi produzido, com verificação de integridade dos bancos PostgreSQL.
+O projeto encerrou o dia com nove das dez telas do bloco de relatórios padronizadas. A única tela restante nessa frente é EstatisticasMensais, que fica como prioridade para a próxima sessão.
+
+Capítulo 63 — Conclusão da padronização dos relatórios, unificação do componente Secao e fechamento de pendências
+Data: 9 de dezembro de 2026
+1. Retomada do projeto e confirmação do estado inicial
+A sessão começou com a retomada dos trabalhos após o fechamento de 08/12/2026. A primeira etapa foi verificar se o projeto permanecia no estado esperado antes de iniciar novas alterações.
+O último backup disponível era bkp/cenps_20261208_164225.7z, com aproximadamente 13 MB. A documentação também permanecia atualizada: as seções 6.55 e 6.56 continuavam presentes em IA_CONTEXT_ATUAL.txt, e as alterações realizadas no dia anterior foram encontradas nos respectivos arquivos.
+Entretanto, a compilação TypeScript apresentou uma diferença em relação ao fechamento anterior:
+npx tsc -p tsconfig.app.json --noEmit → 1 erro.
+A mensagem identificou o problema em frontend/src/pages/Relatorios/Acolhimentos.tsx:
+TS6133: 'useEffect' is declared but its value is never read.
+O import de useEffect havia permanecido no arquivo após as alterações que retiraram a paginação da tabela consolidada.
+1.1. Correção do import em Acolhimentos
+Foi realizada uma correção pontual, removendo somente useEffect da declaração de importação:
+Antes:
+import { useState, useMemo, useEffect } from 'react';
+Depois:
+import { useState, useMemo } from 'react';
+O arquivo foi previamente copiado para backup, e a substituição foi condicionada à existência exata da declaração esperada.
+A compilação seguinte retornou:
+tsc = 0
+A regressão identificada na verificação inicial ficou resolvida antes do início da padronização de EstatisticasMensais.
+2. Relatório EstatisticasMensais — última tela do bloco de relatórios
+A atividade principal do dia foi concluir a padronização de frontend/src/pages/Relatorios/EstatisticasMensais.tsx, última tela pendente do conjunto de dez relatórios.
+A sonda identificou aproximadamente 896 linhas no arquivo e revelou uma estrutura diferente das telas migradas anteriormente: havia apenas duas tabelas propriamente ditas, mas uma delas possuía cabeçalho de múltiplos níveis e estrutura de mesclagem complexa.
+As demais áreas eram compostas por filtros, cards de métricas, seções explicativas e legendas.
+2.1. Estrutura identificada
+Foram identificadas duas tabelas:
+Tabela	Estrutura	Tratamento
+Números por Supervisor	Crosstab com rowSpan e múltiplos colSpan	Manter Mantine <Table> com padronização manual
+Tabela Consolidada	Grupo, Métrica e Valor	Migrar para TabelaPadrao
+A crosstab apresentava cabeçalhos agrupados por Sexo, Faixa e Acolhimentos, exigindo a preservação da estrutura de múltiplos níveis.
+As nove seções existentes também precisavam permanecer intactas:
+    • Atendimentos;
+    • Faltas e Desmarcações;
+    • Acolhimentos;
+    • Pacientes;
+    • Situação;
+    • Sexo;
+    • Faixa Etária;
+    • Profissionais;
+    • Números por Supervisor.
+2.2. Primeira tentativa de patch e correção da âncora
+A primeira tentativa de aplicação do patch foi interrompida porque a âncora de substituição dos imports não correspondia à estrutura real do arquivo.
+A verificação retornou:
+[imports] 0x (esperado 1). Nada escrito.
+O arquivo permaneceu intacto nessa tentativa, e a compilação continuou sem erros.
+Foi realizada uma nova sonda dos imports, incluindo a apresentação dos caracteres invisíveis com cat -A. A análise revelou que a declaração original possuía uma distribuição diferente dos componentes entre as linhas de importação.
+Com a âncora corrigida, o patch foi executado com sucesso.
+2.3. Padronização da crosstab Números por Supervisor
+A tabela complexa foi mantida como <Table> do Mantine. A migração para TabelaPadrao não seria adequada nesse caso, pois a estrutura de cabeçalho com múltiplos níveis e mesclagens precisava ser preservada.
+Foram aplicadas as seguintes alterações:
+    • inclusão de className="tabela-padrao";
+    • remoção de withBorder do Paper que envolve a tabela;
+    • manutenção de striped;
+    • manutenção de highlightOnHover;
+    • manutenção de withTableBorder;
+    • manutenção de withColumnBorders;
+    • preservação de fz="sm", que já estava presente.
+A remoção de withBorder do Paper evitou duplicidade visual de bordas, mantendo a borda pertencente à tabela.
+O contêiner continuou preservando overflowX: 'auto', necessário para a largura natural da crosstab.
+Assim, a tabela permaneceu com sua estrutura complexa original, mas passou a utilizar a classe visual padrão do projeto e a distribuição de bordas adotada nas demais telas.
+2.4. Avaliação dos 11 Paper withBorder residuais
+Depois da primeira aplicação do patch, a verificação encontrou 11 ocorrências restantes de Paper withBorder no arquivo.
+Inicialmente, era necessário confirmar se alguma delas ainda envolvia uma tabela que deveria ter sido padronizada.
+A inspeção em contexto identificou que essas ocorrências pertenciam a elementos diferentes das duas tabelas-alvo:
+    • formulário de filtros;
+    • estado vazio, exibido quando ainda não havia período escolhido;
+    • legendas explicativas do tipo “Como ler os números deste bloco”.
+Nenhuma das 11 ocorrências restantes correspondia ao contêiner das duas tabelas tratadas.
+Por esse motivo, os elementos foram mantidos. Remover indiscriminadamente seus withBorder teria alterado componentes que não faziam parte da migração.
+2.5. Migração da Tabela Consolidada
+A tabela consolidada originalmente utilizava <Table> do Mantine e apresentava três colunas:
+    • Grupo;
+    • Métrica;
+    • Valor.
+Foi substituída por TabelaPadrao, com inclusão dos auxiliares de alinhamento e definição explícita das larguras.
+Coluna	Largura
+Grupo	20%
+Métrica	60%
+Valor	20%
+Total	100%
+Foram preservados:
+    • os registros provenientes de linhasTabela;
+    • a apresentação dos valores por formatarNumeroBR;
+    • o alinhamento do valor à direita;
+    • a ausência de paginação;
+    • a mensagem de ausência de dados;
+    • a organização geral do bloco “Tabela Consolidada”.
+Na primeira implementação, foi acrescentada ordenação nas três colunas, utilizando sortStatus, useMemo e um helper genérico ordenarPor.
+Entretanto, após avaliar a utilidade desse recurso, o usuário solicitou expressamente a retirada da ordenação da tabela consolidada.
+A justificativa foi que a reordenação poderia gerar confusão, pois a sequência apresentada pelo backend possui significado próprio.
+2.6. Retirada da ordenação da consolidada
+A decisão foi implementada removendo:
+    • sortable: true das três colunas;
+    • sortStatus;
+    • onSortStatusChange;
+    • o estado sortConsolidada;
+    • o processamento consolidadaOrdenada;
+    • a referência à ordenação na renderização da tabela.
+A propriedade records passou a receber diretamente linhasTabela, preservando a sequência original dos registros.
+Essa decisão é importante porque a tabela apresenta informações em uma sequência lógica, envolvendo elementos como Período, Resumo e agrupamentos de Faixa × Sexo. A ordenação alfabética ou numérica pelo usuário poderia separar informações relacionadas e prejudicar a leitura.
+2.7. Correção dos erros após a retirada do sorting
+Após a remoção da ordenação, a compilação apresentou dois erros.
+A saída original do TypeScript identificou:
+    1. TS6133: ordenarPor estava declarado, mas não era mais utilizado.
+    2. TS2304: DataTableSortStatus não era reconhecido, porque o import havia sido removido, mas o helper ainda permanecia no arquivo.
+A causa era consequência direta da retirada do sorting: o helper havia sido criado exclusivamente para ordenar linhasTabela e perdeu sua finalidade quando a tabela voltou a receber os registros originais.
+Foi então removido o bloco inteiro do helper ordenarPor.
+As verificações seguintes confirmaram:
+Verificação	Resultado
+Ocorrências de ordenarPor	0
+Ocorrências de DataTableSortStatus	0
+Bloco “Helper de ordenação” residual	0
+Compilação TypeScript	0 erros
+A tabela consolidada ficou definitivamente sem ordenação, mantendo a sequência de origem.
+2.8. Resultado da padronização de EstatisticasMensais
+Ao final da intervenção, a tela passou a combinar os dois tratamentos necessários:
+Elemento	Estado final
+Crosstab Números por Supervisor	Mantine <Table> com tabela-padrao
+Cabeçalho multinível	Preservado
+rowSpan e colSpan

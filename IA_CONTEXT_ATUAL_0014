@@ -1,0 +1,580 @@
+dos badges
+ *   - rótulos legíveis
+ * A LÓGICA de classificação fica no backend (view vw_agendamento_categoria).
+
+Imports (não-Mantine):
+
+Exports e tipos:
+21:export type Categoria = 'OK' | 'NOFREQ' | 'INCONS' | 'DESM' | 'NC' | 'NJ' | 'FALTA';
+23:export function categoriaLabel(cat: string | null | undefined): string {
+36:export function categoriaCor(cat: string | null | undefined): string {
+
+---
+
+### frontend/src/utils/contagem.ts — 15 linhas
+
+Propósito:
+/**
+ * Padronização de contagem de resultados de pesquisa com filtro.
+ * Regra (15/12/2026):
+ *   total > 0  -> "N resultado(s) para este(s) filtro(s)"
+ *   total = 0  -> "Sem resultados para este filtro. Se necessário, modifique a pesquisa."
+ * A notação "(s)" é literal — não há pluralização dinâmica.
+
+Imports (não-Mantine):
+
+Exports e tipos:
+10:export function contagemResultados(total: number): string {
+
+---
+
+### frontend/src/utils/coresDominio.ts — 40 linhas
+
+Propósito:
+// utils/coresDominio.ts
+/**
+ * Mapeamento central de STATUS DE ATENDIMENTO.
+ * Aceita tanto sigla (PRI, AND, ALT, CAN, ENF, ENO) quanto descrição
+ * (Primeiros Atend. / Em andamento / Alta / Cancelado / Encam. Fila Espera
+ * / Encam. Outro Local) — o backend retorna ora um, ora outro dependendo
+
+Imports (não-Mantine):
+
+Exports e tipos:
+18:export function corStatusAtendimento(entrada: string | null | undefined): string {
+
+---
+
+### frontend/src/utils/formatters.ts — 120 linhas
+
+Propósito:
+/** Converte "2026-09-15" em "15/09/2026" */
+/** Igual a formatarData, mas retorna null em vez de "—" (para etiquetas impressas) */
+
+Imports (não-Mantine):
+
+Exports e tipos:
+2:export function formatarData(iso: string | null | undefined): string {
+10:export function formatarDataEtiqueta(iso: string | null | undefined): string | null {
+18:export function formatarIntervalo(
+27:export function formatarIntervaloComDias(
+44:export function formatarDataComDiaSemanaParenteses(entrada: string | null | undefined): string {
+71:export function formatarDataComDiaSemana(iso: string | null | undefined): string {
+94:export function calcularIdade(iso: string | null | undefined): string {
+106:export function formatarDataHora(iso: string | null | undefined): string {
+117:export function ouTraco(valor: unknown): string {
+
+---
+
+### frontend/src/utils/inconsistencias.ts — 559 linhas
+
+Propósito:
+// ─────────────────────────────────────────────────────────────
+//  VALORES ACEITOS COMO "COMPARECEU"
+//  O backend historicamente mistura `sigla` e `descricao` de
+//  `tipo_frequencia` entre endpoints. Para não depender de qual
+//  formato está chegando, aceitamos as duas formas.
+//  Ajuste esta lista se a sua tabela `tipo_frequencia` usar
+
+Imports (não-Mantine):
+import { formatarData } from './formatters';
+
+Exports e tipos:
+13:const VALORES_COMPARECEU = [
+22:export const COR_LINHA_INCONSISTENTE = 'var(--mantine-color-red-6)';
+25:export const COR_LINHA_PENDENTE = 'var(--mantine-color-yellow-6)';
+31:export function normalizar(v: string | null | undefined): string {
+39:export function ehCompareceu(valor: string | null | undefined): boolean {
+53:export function sessaoJaComecou(
+92:export function passouDoGate(
+127:export type PacienteInconsistencia = {
+135:export type AgendamentoInconsistencia = {
+153:export type DataBlocoInconsistencia = {
+159:export type ItemComDatas = {
+163:export type LinhaInconsistencia = {
+
+---
+
+### frontend/src/utils/relatorios.tsx — 80 linhas
+
+Propósito:
+// ============================================================
+// Formatação — usada em várias telas de relatório
+// ============================================================
+
+Imports (não-Mantine):
+
+Exports e tipos:
+8:export function formatarNumeroBR(v: number | string | null | undefined): string {
+18:export function formatarPctBR(v: number | null | undefined): string {
+24:export function valorOuVazio(v: unknown): string | number | null {
+40:export function valorOuVazioHC(v: unknown): string | number | null {
+51:export function CartaoNumero({
+73:export function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
+
+---
+
+
+------------------------------------------------------------
+ ARQUIVO: backend/main.py
+ CAMINHO: /home/maltos/projetos/cenps/main.py
+------------------------------------------------------------
+from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi.openapi.utils import get_openapi
+from fastapi.middleware.cors import CORSMiddleware   # ⬅️ adicione aqui
+from fastapi.routing import APIRoute
+from datetime import date, datetime
+from typing import Optional, List, Callable
+import psycopg2
+from psycopg2.extras import RealDictCursor
+import locale
+import re
+import asyncio
+import io
+import csv
+
+# ============================================================
+# SEGURANÇA (JWT e bcrypt)
+# ============================================================
+from jose import JWTError, jwt
+#from passlib.context import CryptContext
+from datetime import timedelta
+#from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from fastapi import Depends, status, Body
+
+# Marcador de reservas criadas pelo novo sistema
+RESERVA_SUPERVISOR_ID = 18
+from pydantic import BaseModel
+
+
+# ============================================================
+# FUNÇÃO AUXILIAR: Formatação de data com dia da semana
+# ============================================================
+def formatar_data_com_dia_semana(data):
+    """Retorna data no formato dd/mm/aaaa - Nome do Dia da Semana (em português)"""
+    try:
+        locale.setlocale(locale.LC_TIME, 'pt_BR.UTF-8')
+    except:
+        try:
+            locale.setlocale(locale.LC_TIME, 'pt_BR')
+        except:
+            pass
+    
+    dias = ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 
+            'Sexta-feira', 'Sábado', 'Domingo']
+    dia_semana = dias[data.weekday()]
+    return data.strftime(f"%d/%m/%Y - {dia_semana}")
+
+
+# ============================================================
+# FUNÇÃO AUXILIAR: Resolver período de relatórios
+# ============================================================
+def _resolver_periodo(
+    ano: Optional[int] = None,
+    mes: Optional[int] = None,
+    data_inicio: Optional[date] = None,
+    data_fim: Optional[date] = None,
+):
+    """
+    Resolve o período de um relatório com fallbacks.
+
+    Regras:
+      - Se data_inicio e data_fim informados → usa esses (intervalo explícito)
+      - Se só data_inicio → usa data_inicio até hoje
+      - Se só data_fim → usa primeiro dia do mês de data_fim até data_fim
+      - Se ano e mes informados → primeiro dia até último dia do mês
+      - Se nada informado → mês atual (primeiro dia até hoje)
+
+    Retorna (data_inicio_calc, data_fim_calc, tipo_relatorio).
+    tipo_relatorio é 'intervalo_datas' ou 'mes_ano'.
+    """
+    # 1. Intervalo explícito de datas
+    if data_inicio is not None and data_fim is not None:
+        if data_inicio > data_fim:
+            raise HTTPException(
+                status_code=400,
+                detail="data_inicio deve ser menor ou igual a data_fim",
+            )
+        return data_inicio, data_fim, "intervalo_datas"
+
+    # 2. Só data_inicio
+    if data_inicio is not None:
+        return data_inicio, date.today(), "intervalo_datas"
+
+    # 3. Só data_fim
+    if data_fim is not None:
+        return date(data_fim.year, data_fim.month, 1), data_fim, "intervalo_datas"
+
+    # 4. Ano e mês informados
+    if ano is not None and mes is not None:
+        if mes < 1 or mes > 12:
+            raise HTTPException(status_code=400, detail="Mês deve ser entre 1 e 12")
+        di = date(ano, mes, 1)
+        if mes == 12:
+            df = date(ano + 1, 1, 1) - timedelta(days=1)
+        else:
+            df = date(ano, mes + 1, 1) - timedelta(days=1)
+        return di, df, "mes_ano"
+
+    # 5. Nada informado → mês atual até hoje
+    hoje = date.today()
+    di = date(hoje.year, hoje.month, 1)
+    return di, hoje, "mes_ano"
+
+
+# ============================================================
+# FUNÇÃO AUXILIAR: Buscar pacientes de um agendamento
+# ============================================================
+def _buscar_pacientes_do_agendamento(
+    cur,
+    agendamento_id: int,
+    atendimento_id: Optional[int] = None,
+    incluir_frequencia: bool = False,
+):
+    """
+    Retorna (pacientes, fonte) para um agendamento.
+
+    Faz união real:
+      - pacientes convertidos via atendimento_id ou atendimento_agenda
+      - + nomes em agendaprimeiroatendimento que NÃO estão entre os convertidos
+        (comparação por nome normalizado — único link disponível)
+
+    Nunca duplica, nunca perde ninguém.
+
+    fonte:
+      - 'atendimento_agenda' se houver ao menos 1 convertido
+      - 'primeiro_atendimento' se só houver acolhimento
+      - None se nada
+    """
+    freq_sql = ", tf.sigla AS frequencia_sigla" if incluir_frequencia else ""
+    freq_join = (
+        "LEFT JOIN tipo_frequencia tf ON aa.tipo_frequencia_id = tf.id"
+        if incluir_frequencia else ""
+    )
+    freq_pa_join = (
+        "LEFT JOIN tipo_frequencia tf ON pa.frequencia_id = tf.id"
+        if incluir_frequencia else ""
+    )
+
+    # 1. Convertidos
+    pacientes_aa = []
+    if atendimento_id:
+        cur.execute(f"""
+            SELECT p.id, p.prontuario, p.prontuario_hc, p.nome,
+                   at.status_id AS status_atendimento_id,
+                   at.id AS atendimento_paciente_id
+                   {freq_sql}
+            FROM atendimentos at
+            INNER JOIN pacientes p ON at.paciente_id = p.id
+            LEFT JOIN atendimento_agenda aa ON at.id = aa.atendimento_id AND aa.agendamento_id = %s
+            {freq_join}
+            WHERE at.id = %s
+        """, (agendamento_id, atendimento_id))
+        pacientes_aa = cur.fetchall()
+
+    if not pacientes_aa:
+        cur.execute(f"""
+            SELECT p.id, p.prontuario, p.prontuario_hc, p.nome,
+                   at.status_id AS status_atendimento_id,
+                   at.id AS atendimento_paciente_id
+                   {freq_sql}
+            FROM atendimento_agenda aa
+            INNER JOIN atendimentos at ON aa.atendimento_id = at.id
+            INNER JOIN pacientes p ON at.paciente_id = p.id
+            {freq_join}
+            WHERE aa.agendamento_id = %s
+        """, (agendamento_id,))
+        pacientes_aa = cur.fetchall()
+
+    # 2. Acolhimentos (pa)
+    cur.execute(f"""
+        SELECT NULL::integer AS id,
+               NULL::integer AS prontuario,
+               pa.prontuario_hc,
+               pa.nome_paciente AS nome,
+               pa.status_id AS status_atendimento_id,
+               NULL AS atendimento_paciente_id,
+               pa.virou_paciente
+               {freq_sql}
+        FROM agendaprimeiroatendimento pa
+        {freq_pa_join}
+        WHERE pa.agendamento_id = %s
+    """, (agendamento_id,))
+    pacientes_pa = cur.fetchall()
+
+    # 3. Filtrar pa: só os genuinamente NÃO-convertidos
+    #    Usa a flag virou_paciente — robusta a edições de nome no cadastro.
+    pacientes_pa_novos = [
+        p for p in pacientes_pa
+        if not p.get("virou_paciente")
+    ]
+
+    # 4. Fonte
+    if pacientes_aa:
+        fonte = "atendimento_agenda"
+    elif pacientes_pa_novos:
+        fonte = "primeiro_atendimento"
+    else:
+        fonte = None
+
+    return list(pacientes_aa) + pacientes_pa_novos, fonte
+
+
+def _buscar_pacientes_batch(
+    cur,
+    agendamento_ids: list,
+    incluir_frequencia: bool = False,
+):
+    """
+    Versão batch de _buscar_pacientes_do_agendamento.
+
+    Retorna dict: agendamento_id -> (lista_pacientes, fonte)
+
+    Regras (espelhando a versão singular):
+      - Se agendamento tem atendimento_id: pacientes via atendimento direto
+      - Senão: pacientes via atendimento_agenda
+      - Adiciona PA não-convertidos (virou_paciente = false)
+    """
+    if not agendamento_ids:
+        return {}
+
+    freq_sql = ", tf.sigla AS frequencia_sigla, tf.descricao AS frequencia_descricao" if incluir_frequencia else ""
+    freq_join_aa = (
+        "LEFT JOIN tipo_frequencia tf ON tf.id = aa.tipo_frequencia_id"
+        if incluir_frequencia else ""
+    )
+    freq_join_pa = (
+        "LEFT JOIN tipo_frequencia tf ON tf.id = pa.frequencia_id"
+        if incluir_frequencia else ""
+    )
+
+    # 1. Pacientes via atendimento_id direto
+    cur.execute(f"""
+        SELECT
+            a.id AS agendamento_id,
+            p.id, p.prontuario, p.prontuario_hc, p.nome,
+            at.status_id AS status_atendimento_id,
+            at.id AS atendimento_paciente_id
+            {freq_sql}
+        FROM agendamentos a
+        INNER JOIN atendimentos at ON at.id = a.atendimento_id
+        INNER JOIN pacientes p ON at.paciente_id = p.id
+        LEFT JOIN atendimento_agenda aa
+            ON aa.atendimento_id = at.id AND aa.agendamento_id = a.id
+        {freq_join_aa}
+        WHERE a.id = ANY(%s) AND a.atendimento_id IS NOT NULL
+    """, (agendamento_ids,))
+    via_direto = {}
+    for r in cur.fetchall():
+        via_direto.setdefault(r["agendamento_id"], []).append(r)
+
+    # 2. Pacientes via atendimento_agenda (fallback)
+    cur.execute(f"""
+        SELECT
+            aa.agendamento_id,
+            p.id, p.prontuario, p.prontuario_hc, p.nome,
+            at.status_id AS status_atendimento_id,
+            at.id AS atendimento_paciente_id
+            {freq_sql}
+        FROM atendimento_agenda aa
+        INNER JOIN atendimentos at ON aa.atendimento_id = at.id
+        INNER JOIN pacientes p ON at.paciente_id = p.id
+        {freq_join_aa}
+        WHERE aa.agendamento_id = ANY(%s)
+    """, (agendamento_ids,))
+    via_aa = {}
+    for r in cur.fetchall():
+        via_aa.setdefault(r["agendamento_id"], []).append(r)
+
+    # 3. PA não-convertidos
+    cur.execute(f"""
+        SELECT
+            pa.agendamento_id,
+            NULL::integer AS id,
+            NULL::integer AS prontuario,
+            pa.prontuario_hc,
+            pa.nome_paciente AS nome,
+            pa.status_id AS status_atendimento_id,
+            NULL AS atendimento_paciente_id,
+            pa.virou_paciente
+            {freq_sql}
+        FROM agendaprimeiroatendimento pa
+        {freq_join_pa}
+        WHERE pa.agendamento_id = ANY(%s)
+    """, (agendamento_ids,))
+    via_pa = {}
+    for r in cur.fetchall():
+        via_pa.setdefault(r["agendamento_id"], []).append(r)
+
+    # 4. Merge
+    resultado = {}
+    for ag_id in agendamento_ids:
+        pacientes_aa = via_direto.get(ag_id) or via_aa.get(ag_id) or []
+        pacientes_pa = via_pa.get(ag_id, [])
+        pacientes_pa_novos = [p for p in pacientes_pa if not p.get("virou_paciente")]
+
+        if pacientes_aa:
+            fonte = "atendimento_agenda"
+        elif pacientes_pa_novos:
+            fonte = "primeiro_atendimento"
+        else:
+            fonte = None
+
+        resultado[ag_id] = (list(pacientes_aa) + pacientes_pa_novos, fonte)
+
+    return resultado
+
+
+# ============================================================
+# FUNÇÃO AUXILIAR: Limpeza de strings
+# ============================================================
+def limpar_string(valor):
+    """
+    Remove quebras de linha, espaços extras e normaliza strings.
+    Aplica-se a nomes, descrições e campos de texto em geral.
+    """
+    if isinstance(valor, str):
+        valor = valor.replace('\n', ' ').replace('\r', ' ').strip()
+        valor = re.sub(r'\s+', ' ', valor)
+        return valor
+    return valor
+
+def sanitizar_dados(dados):
+    """
+    Aplica limpeza recursivamente em listas, dicionários e strings.
+    """
+    if isinstance(dados, dict):
+        return {k: sanitizar_dados(v) for k, v in dados.items()}
+    elif isinstance(dados, list):
+        return [sanitizar_dados(item) for item in dados]
+    elif isinstance(dados, str):
+        return limpar_string(dados)
+    else:
+        return dados
+
+import functools
+
+# ============================================================
+# CLASSE DE ROTA PERSONALIZADA (Sanitização automática)
+# ============================================================
+class SanitizedRoute(APIRoute):
+    """
+    Classe de rota que aplica sanitização automática em todas as respostas.
+    Remove quebras de linha e espaços extras de campos de texto.
+    """
+    def __init__(self, path: str, endpoint: Callable, **kwargs):
+        # Preserva a assinatura original do endpoint
+        @functools.wraps(endpoint)
+        def wrapper(*args, **kwargs):
+            res = endpoint(*args, **kwargs)
+            return sanitizar_dados(res)
+        
+        @functools.wraps(endpoint)
+        async def async_wrapper(*args, **kwargs):
+            res = await endpoint(*args, **kwargs)
+            return sanitizar_dados(res)
+
+        if asyncio.iscoroutinefunction(endpoint):
+            super().__init__(path, async_wrapper, **kwargs)
+        else:
+            super().__init__(path, wrapper, **kwargs)
+
+# ============================================================
+# FASTAPI INSTANCE
+# ============================================================
+app = FastAPI(
+    title="API CENPS",
+    description="Backend para gestão da clínica CENPS - Banco novo_db_cenps_20260921",
+    version="2.1.0"
+)
+
+# APLICA A SANITIZAÇÃO AUTOMÁTICA EM TODAS AS ROTAS
+app.router.route_class = SanitizedRoute
+
+
+# ============================================================
+# DOCUMENTAÇÃO OPENAPI: enriquece responses padrão em todos
+# os endpoints. Não altera o comportamento das rotas — só
+# a documentação exibida em /docs e /openapi.json.
+# ============================================================
+def custom_openapi():
+    if app.openapi_schema:
+        return app.openapi_schema
+    schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description,
+        routes=app.routes,
+    )
+    for path_data in schema.get("paths", {}).values():
+        for method in ("get", "post", "put", "patch", "delete"):
+            if method in path_data:
+                op = path_data[method]
+                responses = op.setdefault("responses", {})
+                responses.setdefault("400", {"description": "Erro de validação"})
+                responses.setdefault("500", {"description": "Erro interno do servidor"})
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = custom_openapi
+
+# ⬇️⬇️⬇️ ADICIONE ESTE BLOCO AQUI ⬇️⬇️⬇️
+from fastapi.middleware.cors import CORSMiddleware
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+# ⬆️⬆️⬆️ FIM DO BLOCO ⬆️⬆️⬆️
+
+
+# ============================================================
+# CONEXÃO COM O BANCO DE DADOS
+# ============================================================
+def get_db_connection():
+    return psycopg2.connect(
+        host="localhost",
+        port=5432,
+        dbname="novo_db_cenps_20260921",
+        user="postgres",
+        password="masterkey",
+        cursor_factory=RealDictCursor,
+        options="-c search_path=public"
+    )
+
+# ============================================================
+# CONFIGURAÇÕES DE SEGURANÇA
+# ============================================================
+SECRET_KEY = "sua-chave-secreta-muito-longa-e-aleatoria"  # EM PRODUÇÃO, USE VARIÁVEL DE AMBIENTE
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 8  # 8 horas
+
+#pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+
+# ============================================================
+# FUNÇÕES AUXILIARES DE SEGURANÇA
+# ============================================================
+def verify_password(plain_password, hashed_password):
+    import bcrypt
+    # Converte para bytes, trunca para 72 bytes (limite do bcrypt)
+    plain_bytes = plain_password.encode('utf-8')[:72]
+    hashed_bytes = hashed_password.encode('utf-8') if isinstance(hashed_password, str) else hashed_password
+    return bcrypt.checkpw(plain_bytes, hashed_bytes)
+
+def validar_dupla_confirmacao(
+    cur,
+    current_user: dict,
+    senha_operador: str,
+    matricula_2: str,
+    senha_2: str,
+):
+    """
+    Camada de dupla confirmacao para acoes criticas.
+    Exige duas pessoas fisicas diferentes: o operador logado e
+  

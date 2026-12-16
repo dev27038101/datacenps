@@ -1,0 +1,657 @@
+alGerenciarAtendimento({
+
+---
+
+### frontend/src/components/ModalLimparFrequencia.tsx — 138 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { api } from '../api/client';
+import { iconeAlerta } from '../utils/alertas';
+
+Exports e tipos:
+8:interface Props {
+24:export function ModalLimparFrequencia({ agendamentoId, onClose, onSucesso }: Props) {
+
+---
+
+### frontend/src/components/PaginaDetalhe.tsx — 51 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useNavigate } from 'react-router-dom';
+import { Breadcrumb, type BreadcrumbItem } from './Breadcrumb';
+
+Exports e tipos:
+6:type Props = {
+16:export function PaginaDetalhe({ titulo, subtitulo, breadcrumb, children, voltarPara }: Props) {
+
+---
+
+### frontend/src/components/tabelaAlinhamento.ts — 36 linhas
+
+Propósito:
+/**
+ * Constantes de alinhamento para colunas de TabelaPadrao.
+ * Regras (definidas 23/11/2026):
+ *   - Header: SEMPRE left (forçado via CSS em TabelaPadrao)
+ *   - Números, datas, horas, siglas, badges, tipo, sala, função, faixa: CENTER
+ *   - Nomes, textos longos, locais, telefone, email, endereço, observação: LEFT
+
+Imports (não-Mantine):
+
+Exports e tipos:
+16:export const ALINHAR = {
+
+---
+
+### frontend/src/components/TabelaHistoricoPaciente.tsx — 190 linhas
+
+Propósito:
+// ============================================================
+// Tabela compartilhada de Histórico do Paciente.
+// Usada em dois contextos:
+//   - FormNovoAgendamento (retorno de paciente convertido)
+//   - ModalGerenciarAtendimento (modo N/F, aberto pelo hub)
+// Colunas: Data | Hora | Sala | Tipo de sessão | Situação | Ações
+
+Imports (não-Mantine):
+import { formatarData, ouTraco } from '../utils/formatters';
+import { categoriaLabel, categoriaCor } from '../utils/categoria';
+import { TabelaPadrao } from './TabelaPadrao';
+import { ALINHAR } from './tabelaAlinhamento';
+
+Exports e tipos:
+27:export type HistoricoItem = {
+46:const PAGINA_TAMANHO = 10;
+48:type Props = {
+58:export function TabelaHistoricoPaciente({
+
+---
+
+### frontend/src/components/TabelaPAdia.tsx — 137 linhas
+
+Propósito:
+// ============================================================
+// Tabela compartilhada de Primeiros Atendimentos do Dia (PA).
+// Usada em dois contextos:
+//   - FormPrimeiroAtendimento (tela de agendar retorno de PA)
+//   - ModalGerenciarAtendimento (modo PA, aberto pelo hub de célula)
+// Colunas: Hora | Sala | Tipo | Paciente | Situação | Ações
+
+Imports (não-Mantine):
+import { ouTraco } from '../utils/formatters';
+import { categoriaLabel, categoriaCor } from '../utils/categoria';
+import { TabelaPadrao } from './TabelaPadrao';
+import { ALINHAR } from './tabelaAlinhamento';
+
+Exports e tipos:
+20:export type PAItem = {
+42:type Props = {
+50:function horaDe(item: PAItem): string {
+55:export function TabelaPAdia({
+
+---
+
+### frontend/src/components/TabelaPadrao.tsx — 52 linhas
+
+Propósito:
+/**
+ * TabelaPadrao — wrapper do mantine-datatable com os defaults do CENPS.
+ * Padrão (definido 19/11/2026, atualizado 23/11/2026):
+ *   - fontSize: 14px (fz="sm")
+ *   - striped, highlightOnHover, withTableBorder, withColumnBorders
+ *   - Header das colunas: sempre LEFT (forçado via CSS)
+
+Imports (não-Mantine):
+import { DataTable, type DataTableProps } from 'mantine-datatable';
+import './tabelaPadrao.css';
+
+Exports e tipos:
+19:export function TabelaPadrao<T = any>(props: DataTableProps<T>) {
+
+---
+
+### frontend/src/config/menuStyles.ts — 4 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+
+Exports e tipos:
+1:export const AZUL = 'var(--mantine-color-cenps-8)';
+2:export const FUNDO_HOVER = 'var(--mantine-color-cenps-0)';
+3:export const PRETO = 'var(--mantine-color-cenps-7)';
+4:export const FONTE_MENU = 16;
+
+---
+
+### frontend/src/config/menu.ts — 61 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+
+Exports e tipos:
+1:export type ItemMenu = {
+6:export type GrupoMenu = {
+11:export const MENU: GrupoMenu[] = [
+58:export const AJUDA_ITEM = {
+
+---
+
+### frontend/src/contexts/DevModeContext.tsx — 44 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+
+Exports e tipos:
+3:const STORAGE_KEY = 'cenps_dev_mode';
+5:type DevModeContextType = {
+10:const DevModeContext = createContext<DevModeContextType | null>(null);
+12:export function DevModeProvider({ children }: { children: ReactNode }) {
+38:export function useDevMode() {
+
+---
+
+### frontend/src/hooks/useApiQuery.ts — 65 linhas
+
+Propósito:
+/**
+ * Hook para carregar dados de um endpoint automaticamente
+ * quando `path` ou `params` mudam.
+
+Imports (não-Mantine):
+import { api } from '../api/client';
+
+Exports e tipos:
+4:type Estado<T> = {
+16:export function useApiQuery<T>(
+
+---
+
+### frontend/src/hooks/useAutoHideHeader.ts — 49 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+
+Exports e tipos:
+3:const ZONA_GATILHO = 10;
+4:const DELTA_SCROLL = 5;
+6:export function useAutoHideHeader() {
+
+---
+
+### frontend/src/main.tsx — 34 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import ReactDOM from 'react-dom/client';
+import { BrowserRouter } from 'react-router-dom';
+import dayjs from 'dayjs';
+import 'dayjs/locale/pt-br';
+import 'mantine-datatable/styles.css';
+import { theme } from './theme';
+import { AuthProvider } from './auth/AuthContext';
+import { DevModeProvider } from './contexts/DevModeContext';
+import App from './App';
+
+Exports e tipos:
+
+---
+
+### frontend/src/pages/Agenda/AgendaDia.tsx — 641 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import { ModalFrequencia } from '../../components/ModalFrequencia';
+import { ModalNovoAgendamento } from './ModalNovoAgendamento';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { api } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { formatarDataComDiaSemanaParenteses, ouTraco } from '../../utils/formatters';
+import { corStatusAtendimento } from '../../utils/coresDominio';
+import {
+import { contagemResultados } from '../../utils/contagem';
+import { iconeAlerta, verboExistir, pluralOcorrencia } from '../../utils/alertas';
+
+Exports e tipos:
+27:type Paciente = {
+39:type Agendamento = {
+53:type Resumo = {
+59:type Resposta = {
+65:type FiltrosDia = {
+69:const FILTROS_VAZIOS: FiltrosDia = {
+73:function normalizar(s: string): string {
+77:function hojeISO(): string {
+89:function corBadgeStatus(ag: {
+135:export function AgendaDia() {
+
+---
+
+### frontend/src/pages/Agenda/FormNovoAgendamento.tsx — 1099 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { api } from '../../api/client';
+import { useAuth } from '../../auth/AuthContext';
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { HistoricoPacienteSecao } from './HistoricoPacienteSecao';
+import { AZUL, FUNDO_HOVER, PRETO, FONTE_MENU } from '../../config/menuStyles';
+import { formatarData, formatarDataComDiaSemana } from '../../utils/formatters';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+19:type PacienteBusca = {
+27:type Familiar = {
+34:type AtendimentoForm = {
+40:type TipoSessao = 'Individual' | 'Grupo' | 'Familiar' | 'Grupo-família';
+42:type Colaborador = { id: number; nome: string; ativo?: boolean };
+43:type RespostaColaboradores = { total: number; dados: Colaborador[] };
+45:type RetornoInfo = {
+76:type CelulaForm = {
+83:type Props = {
+97:const TIPOS_SESSAO_VALIDOS: TipoSessao[] = [
+105:export function FormNovoAgendamento({
+
+---
+
+### frontend/src/pages/Agenda/FormPrimeiroAtendimento.tsx — 725 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { api } from '../../api/client';
+import { useAuth } from '../../auth/AuthContext';
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { formatarData, formatarDataComDiaSemana } from '../../utils/formatters';
+import { ListaPADiaSecao } from './ListaPADiaSecao';
+import { AZUL, FUNDO_HOVER, PRETO, FONTE_MENU } from '../../config/menuStyles';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+20:type Colaborador = { id: number; nome: string; ativo?: boolean };
+21:type RespostaColaboradores = { total: number; dados: Colaborador[] };
+23:type PacienteForm = {
+28:type CelulaForm = {
+35:type Mensagem = {
+40:type Props = {
+51:type RetornoInfo = {
+71:function pacienteVazio(): PacienteForm {
+83:export function FormPrimeiroAtendimento({
+
+---
+
+### frontend/src/pages/Agenda/FormReserva.tsx — 610 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { api } from '../../api/client';
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { DateInputBR } from '../../components/DateInputBR';
+import {
+import { formatarData, ouTraco } from '../../utils/formatters';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+22:type CelulaInicial = {
+29:type Reserva = {
+39:type RespostaReservas = {
+45:type Verificacao = {
+54:type Props = {
+62:const COR_SELECAO_RESERVAS = 'var(--mantine-color-blue-4)';
+68:export function FormReserva({
+
+---
+
+### frontend/src/pages/Agenda/GradeOcupacao.tsx — 434 linhas
+
+Propósito:
+/**
+ * GRADE DE OCUPAÇÃO — HUB UNIFICADO DE AGENDA
+ * ──────────────────────────────────────────────────────────
+ * A partir de 19/10/2026, esta tela substituiu quatro telas
+ * anteriores, reunindo todas as operações de agenda em um
+ * único lugar:
+
+Imports (não-Mantine):
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { DevInfo } from '../../components/DevInfo';
+import { DateInputBR } from '../../components/DateInputBR';
+import { useAuth } from '../../auth/AuthContext';
+import {
+import { ModalDetalheCelula } from '../../components/ModalDetalheCelula';
+import { ModalGerenciarAtendimento } from '../../components/ModalGerenciarAtendimento';
+import { ModalNovoAgendamento } from './ModalNovoAgendamento';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { ModalReserva } from './ModalReserva';
+import { formatarData, formatarDataComDiaSemanaParenteses } from '../../utils/formatters';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+64:type Ocupacao = {
+69:type Colaborador = {
+75:type RespostaColaboradores = {
+80:type Acao = 'agendar' | 'primeiro' | 'reserva';
+82:function hojeISO(): string {
+93:export function GradeOcupacaoPage() {
+
+---
+
+### frontend/src/pages/Agenda/HistoricoPacienteSecao.tsx — 284 linhas
+
+Propósito:
+// ============================================================
+// HistoricoPacienteSecao — histórico do paciente, extraído
+// do FormNovoAgendamento para poder ser renderizado como seção
+// independente (usado pelo ModalNovoAgendamento).
+// Contém:
+//   - título "Histórico do Paciente"
+
+Imports (não-Mantine):
+import { useApiQuery } from '../../hooks/useApiQuery';
+import {
+import {
+import {
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+33:type PacienteRef = {
+39:type AtendimentoRef = {
+43:type HistoricoResposta = {
+48:type Mensagem = { cor: 'green' | 'red'; texto: string };
+50:type Props = {
+59:export function HistoricoPacienteSecao({
+
+---
+
+### frontend/src/pages/Agenda/ListaPADiaSecao.tsx — 145 linhas
+
+Propósito:
+// ============================================================
+// ListaPADiaSecao — lista dos Primeiros Atendimentos do dia.
+// Extraída do FormPrimeiroAtendimento para ser renderizada como
+// seção independente (usada pelo ModalNovoAgendamento).
+// Contém:
+//   - título "Primeiros atendimentos do dia — N"
+
+Imports (não-Mantine):
+import { useApiQuery } from '../../hooks/useApiQuery';
+import {
+import {
+import {
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+30:type RespostaListaPA = {
+36:type Mensagem = { cor: 'green' | 'red'; texto: string };
+38:type Props = {
+45:export function ListaPADiaSecao({
+
+---
+
+### frontend/src/pages/Agenda/ModalNovoAgendamento.tsx — 408 linhas
+
+Propósito:
+// ============================================================
+// ModalNovoAgendamento — modal unificado para novo agendamento
+// e retorno, com grade + datepicker internos.
+// Substitui, no fluxo de retorno da Agenda do Dia, a navegaçăo
+// para /agenda/grade-ocupacao. (O hub continua existindo como
+// visăo geral da agenda.)
+
+Imports (não-Mantine):
+import { api } from '../../api/client';
+import { GradeComData, type PosicaoOriginal } from '../../components/GradeComData';
+import type { CelulaInfo } from '../../components/GradeOcupacao';
+import { DateInputBR } from '../../components/DateInputBR';
+import { FormNovoAgendamento } from './FormNovoAgendamento';
+import { FormPrimeiroAtendimento } from './FormPrimeiroAtendimento';
+import { HistoricoPacienteSecao } from './HistoricoPacienteSecao';
+import { ListaPADiaSecao } from './ListaPADiaSecao';
+import { formatarDataComDiaSemana } from '../../utils/formatters';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+38:type TipoSessao = 'Individual' | 'Grupo' | 'Familiar' | 'Grupo-família';
+40:type RetornoInfo = {
+56:type Props = {
+69:function mais7Dias(iso: string): string {
+75:export function ModalNovoAgendamento({
+
+---
+
+### frontend/src/pages/Agenda/ModalReserva.tsx — 62 linhas
+
+Propósito:
+// ============================================================
+// ModalReserva — modal de reserva de sala.
+// Embrulha FormReserva num <Modal> próprio, seguindo o mesmo
+// padrão do ModalNovoAgendamento: hub monta o componente, o
+// componente cuida da casca. Elimina "modal dentro de modal".
+// Props espelham as que o hub já passava ao FormReserva inline.
+
+Imports (não-Mantine):
+import { FormReserva } from './FormReserva';
+import type { SalaOcup, CelulaInfo } from '../../components/GradeOcupacao';
+
+Exports e tipos:
+15:type Props = {
+24:export function ModalReserva({
+
+---
+
+### frontend/src/pages/Cadastros/AtendimentoDetalhe.tsx — 247 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useParams, useNavigate } from 'react-router-dom';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { PaginaDetalhe } from '../../components/PaginaDetalhe';
+import { Secao } from '../../utils/relatorios';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Campo } from '../../components/Campo';
+import { formatarData, ouTraco } from '../../utils/formatters';
+import { api } from '../../api/client';
+import { corStatusAtendimento } from '../../utils/coresDominio';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+18:type Status = {
+24:type RespostaStatus = {
+29:type Atendimento = {
+42:export function AtendimentoDetalhe() {
+
+---
+
+### frontend/src/pages/Cadastros/Atendimentos.tsx — 277 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useNavigate } from 'react-router-dom';
+import { api, apiUrl } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import type { DataTableSortStatus } from 'mantine-datatable';
+import { corStatusAtendimento } from '../../utils/coresDominio';
+import { contagemResultados } from '../../utils/contagem';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+19:type AtendimentoResumo = {
+26:type RespostaBusca = {
+33:type StatusAtendimento = {
+39:type RespostaStatus = {
+44:export function Atendimentos() {
+
+---
+
+### frontend/src/pages/Cadastros/ColaboradorDetalhe.tsx — 634 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useParams, useNavigate } from 'react-router-dom';
+import type { DataTableSortStatus } from 'mantine-datatable';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { PaginaDetalhe } from '../../components/PaginaDetalhe';
+import { Secao } from '../../utils/relatorios';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Campo, CampoBooleano } from '../../components/Campo';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import { ouTraco } from '../../utils/formatters';
+import { api } from '../../api/client';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+21:type Colaborador = {
+32:type ColaboradorBusca = {
+40:type RespostaBusca = {
+47:export function ColaboradorDetalhe() {
+
+---
+
+### frontend/src/pages/Cadastros/ColaboradorEditar.tsx — 410 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useParams, useNavigate } from 'react-router-dom';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { api } from '../../api/client';
+import { useAuth } from '../../auth/AuthContext';
+import { FormularioEnterTab } from '../../components/FormularioEnterTab';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+15:type Colaborador = {
+27:type Funcao = { id: number; descricao: string };
+29:type Form = {
+39:function paraForm(c: Colaborador): Form {
+51:function formsIguais(a: Form, b: Form): boolean {
+55:export function ColaboradorEditar() {
+
+---
+
+### frontend/src/pages/Cadastros/Colaboradores.tsx — 279 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import {
+import { useNavigate } from 'react-router-dom';
+import { api, apiUrl } from '../../api/client';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import type { DataTableSortStatus } from 'mantine-datatable';
+import { contagemResultados } from '../../utils/contagem';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+18:type ColaboradorResumo = {
+25:type RespostaBusca = {
+32:type Funcao = {
+37:type RespostaFuncoes = {
+42:export function Colaboradores() {
+
+---
+
+### frontend/src/pages/Cadastros/ColaboradorNovo.tsx — 334 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useNavigate } from 'react-router-dom';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { api } from '../../api/client';
+import { FormularioEnterTab } from '../../components/FormularioEnterTab';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+14:type Funcao = { id: number; descricao: string };
+16:type Form = {
+26:const FORM_VAZIO: Form = {
+36:function formsIguais(a: Form, b: Form): boolean {
+40:export function ColaboradorNovo() {
+
+---
+
+### frontend/src/pages/Cadastros/PacienteDetalhe.tsx — 289 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useParams, useNavigate } from 'react-router-dom';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { PaginaDetalhe } from '../../components/PaginaDetalhe';
+import { Secao } from '../../utils/relatorios';
+import { JsonViewer } from '../../components/JsonViewer';
+import { DevInfo } from '../../components/DevInfo';
+import { Campo } from '../../components/Campo';
+import { TabelaPadrao } from '../../components/TabelaPadrao';
+import { ALINHAR } from '../../components/tabelaAlinhamento';
+import { formatarData, calcularIdade, ouTraco } from '../../utils/formatters';
+import { api } from '../../api/client';
+import { iconeAlerta } from '../../utils/alertas';
+
+Exports e tipos:
+19:type Paciente = {
+43:type Familiar = {
+50:type RespostaFamiliares = {
+56:export function PacienteDetalhe() {
+
+---
+
+### frontend/src/pages/Cadastros/PacienteEditar.tsx — 511 linhas
+
+Propósito:
+
+Imports (não-Mantine):
+import { useParams, useNavigate } from 'react-router-dom';
+import {
+import { useApiQuery } from '../../hooks/useApiQuery';
+import { DevInfo } from '../../components/DevInfo';
+import { Breadcrumb } from '../../components/Breadcrumb';
+import { DateInputBR } from '../../components/DateInputBR';
+import { api } from '../../api/client';
+import { Familiare

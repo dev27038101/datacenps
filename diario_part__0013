@@ -1,0 +1,519 @@
+minal confirmou tanto o import do novo componente quanto o registro da rota.
+
+16.2. Primeiro teste e descoberta de uma limitação operacional
+A primeira versão funcional da tela utilizava o identificador interno do paciente:
+ID do Paciente
+Embora tecnicamente funcional, o uso do id revelou-se inadequado para a operação cotidiana do CENPS.
+A identificação utilizada pelos usuários é, principalmente:
+Prontuário
+e, complementarmente, o:
+Nome do paciente
+Durante o primeiro teste, portanto, foi identificada uma diferença entre aquilo que o endpoint tecnicamente aceitava e aquilo que seria mais apropriado para o uso operacional.
+A solução inicialmente cogitada seria alterar o endpoint:
+GET /etiquetas/cartao-retorno
+para que ele próprio recebesse prontuário ou nome.
+Entretanto, a análise do sistema mostrou que já existia um mecanismo de busca de pacientes suficientemente desenvolvido:
+GET /cadastros/pacientes/busca
+Esse endpoint já permitia pesquisar pacientes utilizando informações mais adequadas à operação, inclusive correspondência parcial de nome.
+A decisão foi, portanto, não duplicar essa regra de busca no endpoint de etiquetas. A tela de Cartão Retorno passou a reutilizar o mecanismo existente.
+
+16.3. Novo fluxo de localização do paciente
+A lógica da tela foi reformulada para seguir o padrão já empregado nas demais telas do sistema.
+O fluxo passou de:
+ID do Paciente
+    ↓
+Consultar
+para:
+Nome ou Prontuário
+        ↓
+Buscar
+        ↓
+Lista de pacientes
+        ↓
+Selecionar
+        ↓
+Gerar pré-visualização
+A implementação utilizou o endpoint já existente de busca e distinguiu automaticamente dois tipos de entrada:
+somente números
+→ prontuário
+
+texto
+→ busca por nome
+A lista de resultados passou a apresentar:
+Prontuário
+Nome
+Ação
+e cada resultado passou a possuir a ação:
+Selecionar
+Depois da seleção, o id interno do paciente ainda é utilizado internamente para consultar o endpoint da etiqueta, mas deixou de ser uma informação exigida diretamente do usuário.
+Essa solução preservou a separação entre identificador técnico e identificador operacional.
+
+16.4. Refinamento da experiência de seleção
+Durante o teste da nova interface, surgiu outra questão de usabilidade.
+Depois de selecionar um paciente, a tabela de resultados permanecia na tela e a pré-visualização aparecia abaixo dela.
+O fluxo ficava visualmente semelhante a:
+Buscar
+   ↓
+Tabela de resultados
+   ↓
+Selecionar
+   ↓
+Tabela permanece
+   ↓
+Pré-visualização abaixo
+Isso chegou a provocar a impressão de que a seleção não havia funcionado.
+Foi então definida uma alteração de comportamento:
+Selecionar
+    ↓
+ocultar a lista
+    ↓
+mostrar a pré-visualização
+A mesma lógica foi planejada para as duas telas de etiquetas, preservando uma experiência uniforme.
+
+16.5. Resultado da primeira etiqueta
+Depois dos ajustes, o arquivo passou de 186 para 354 linhas.
+A tela passou a possuir:
+✅ busca por prontuário
+✅ busca por nome
+✅ lista de resultados
+✅ seleção do paciente
+✅ consulta ao endpoint da etiqueta
+✅ pré-visualização
+✅ JSON bruto da resposta
+Os testes realizados no navegador confirmaram o funcionamento da busca tanto por prontuário quanto por parte do nome, bem como a seleção do paciente e a geração da pré-visualização.
+Foi também explicitamente definido que o layout físico da etiqueta seria tratado posteriormente.
+Questões como:
+posição
+margens
+tamanho
+A4
+PIMACO
+cartão
+impressão
+ficaram fora do escopo desta etapa.
+O objetivo imediato era validar:
+regra de negócio
++
+busca
++
+consumo do backend
++
+dados retornados
++
+navegação
+A etapa foi considerada concluída.
+
+
+17. IMPLEMENTAÇÃO E REFINAMENTO DA ETIQUETA DE PRONTUÁRIO
+17.1. Construção da segunda etiqueta
+Com o Cartão Retorno funcionando, o segundo componente do módulo foi desenvolvido:
+Etiqueta — Prontuário
+O arquivo:
+frontend/src/pages/Etiquetas/Prontuario.tsx
+encontrava-se vazio.
+A nova tela foi construída seguindo deliberadamente o mesmo padrão adotado no Cartão Retorno, incluindo:
+Busca por nome
+Busca por prontuário
+Lista de resultados
+Seleção
+Pré-visualização
+JSON bruto
+A tela passou a consumir:
+GET /etiquetas/prontuario
+enquanto a localização do paciente continuou utilizando:
+GET /cadastros/pacientes/busca
+Ao final da criação inicial, o arquivo possuía 413 linhas.
+
+17.2. Registro da rota
+Assim como ocorrido no Cartão Retorno, a nova tela foi integrada ao App.tsx.
+A rota:
+/etiquetas/prontuario
+deixou de apontar para a tela provisória e passou a utilizar o componente:
+Prontuario
+A confirmação no terminal demonstrou que a integração foi realizada corretamente.
+
+17.3. Erro de sintaxe durante o refinamento da seleção
+Na tentativa de melhorar a experiência de seleção, foi aplicada uma alteração simultânea aos dois arquivos para esconder a lista depois que o paciente fosse selecionado.
+A substituição automática introduziu uma construção inválida no onClick:
+onClick={() =>
+    setPacienteSelecionado(...);
+    setPacientes([]);
+}
+O problema decorreu da forma sintática da arrow function.
+O resultado foi um erro de transformação do Vite:
+Expected `}` but found `;`
+A análise do trecho real do arquivo mostrou que o problema não estava no comportamento do componente, mas na estrutura do JSX gerada pela substituição automática.
+Foi então adotada a forma correta, utilizando um bloco explícito:
+onClick={() => {
+    setPacienteSelecionado(...);
+    setPacientes([]);
+}}
+Durante essa correção, também foi identificado que uma substituição havia duplicado a chamada de:
+setPacientes([])
+A sequência de diagnóstico passou a seguir um princípio que posteriormente foi formalizado no método de trabalho:
+alterar
+↓
+conferir o trecho real
+↓
+corrigir
+↓
+somente depois compilar
+O mesmo problema ainda existia no CartaoRetorno.tsx e foi posteriormente corrigido de forma independente.
+
+17.4. Ajuste da área de observações
+Após o funcionamento da seleção, foi identificada uma questão específica na finalidade da etiqueta de prontuário.
+O endpoint fornecia:
+observações
+e, intuitivamente, a tela estava utilizando esse campo para reproduzir as observações cadastradas no prontuário do paciente.
+Entretanto, isso não correspondia à finalidade da etiqueta física.
+As observações existentes no cadastro não deveriam ser impressas.
+A etiqueta deveria possuir uma área própria para:
+anotações manuais à caneta
+quando necessário.
+A correção preservou o rótulo:
+Observações
+mas deixou de apresentar:
+dados.observacoes
+e passou a apresentar uma área vazia, visualmente destinada ao preenchimento manual.
+Essa alteração é um exemplo importante da função da homologação: o backend podia estar tecnicamente correto e fornecer o dado, mas o uso daquela informação na interface não correspondia à finalidade operacional do documento.
+
+17.5. Homologação funcional do módulo Etiquetas
+Depois das correções, o checklist do módulo ficou:
+✅ Etiqueta Cartão Retorno
+   ✅ busca por nome
+   ✅ busca por prontuário
+   ✅ seleção
+   ✅ pré-visualização
+
+✅ Etiqueta Prontuário
+   ✅ busca por nome
+   ✅ busca por prontuário
+   ✅ seleção
+   ✅ pré-visualização
+   ✅ área manual para observações
+As duas listas de resultados passaram a desaparecer após a seleção, fazendo com que a pré-visualização se tornasse imediatamente o elemento principal da tela.
+O módulo de Etiquetas foi então considerado encerrado para esta etapa funcional.
+Novamente, ficou registrado que a etapa posterior será a criação da versão efetivamente destinada à impressão física.
+
+
+18. ESTABILIZAÇÃO DO FRONTEND, LIMPEZA DE CÓDIGO E BUILD
+18.1. Mudança de foco
+Com as duas telas de Etiquetas funcionando, o trabalho mudou temporariamente de natureza.
+Em vez de acrescentar outra funcionalidade, foi executada uma verificação da qualidade técnica do frontend por meio do processo de compilação.
+O sistema estava funcionando no navegador, mas o comando:
+npm run build
+apresentou dez problemas.
+A análise demonstrou que esses problemas não eram todos da mesma natureza.
+Foram divididos em três grupos:
+Grupo A — tipos do React
+Grupo B — imports não utilizados
+Grupo C — propriedades inválidas que impediam o build
+Essa distinção foi importante porque nem tudo que aparece durante o build representa um defeito funcional.
+
+18.2. Backup integral antes das correções
+Como os problemas estavam distribuídos por diversos arquivos .tsx, foi adotado um backup do frontend inteiro antes da limpeza.
+Foi executado:
+cd ~/projetos/cenps
+
+cp -r frontend frontend_bkp_20260918_antes_correcao_tsx
+A existência do backup foi então verificada com:
+ls -d frontend*
+A escolha pelo backup integral, em vez de cópias individuais, foi deliberada porque seriam realizadas correções em dez arquivos diferentes, inclusive por substituições automatizadas.
+
+18.3. Correção dos tipos ReactNode e FormEvent
+Quatro problemas pertenciam à mesma categoria.
+Os arquivos envolvidos foram:
+AuthContext.tsx
+ProtectedRoute.tsx
+PaginaDetalhe.tsx
+Login.tsx
+Nos três primeiros, o problema estava relacionado a:
+ReactNode
+e, no último:
+FormEvent
+Esses elementos não são componentes visuais. São tipos utilizados pelo TypeScript.
+O projeto estava utilizando uma forma antiga de importação, enquanto a configuração moderna do TypeScript, com verbatimModuleSyntax, exigia importação explícita como tipo.
+Por exemplo, a lógica passou de:
+import { ..., ReactNode } from 'react';
+para uma separação entre:
+imports executáveis
+e:
+import type
+O mesmo princípio foi aplicado a FormEvent.
+A mudança não alterou o comportamento da aplicação. Tratou-se de uma adequação à forma como o TypeScript moderno diferencia tipos de código executável.
+
+18.4. Investigação dos imports não utilizados
+Os quatro problemas seguintes envolviam:
+AgendaDia.tsx       → Box
+PacienteDetalhe.tsx → Badge
+DetalhamentoAtendimentos.tsx → Box
+Ocupacao.tsx        → Box
+Antes de remover qualquer um deles, foi feita uma investigação explícita.
+Essa decisão foi importante porque um import aparentemente inútil pode ser apenas código residual, mas também pode representar uma funcionalidade iniciada e abandonada no meio do desenvolvimento.
+Foram executadas buscas específicas para verificar se os componentes realmente apareciam no restante de cada arquivo.
+O resultado foi:
+AgendaDia.tsx
+→ Box aparece somente no import
+
+PacienteDetalhe.tsx
+→ Badge aparece somente no import
+
+DetalhamentoAtendimentos.tsx
+→ Box aparece somente no import
+
+Ocupacao.tsx
+→ Box aparece somente no import
+No caso de Ocupacao.tsx, a ocorrência de WebkitBoxOrient foi corretamente distinguida do componente Mantine Box.
+A análise levou à classificação desses elementos como imports órfãos, e não como funcionalidades desaparecidas.
+
+18.5. Entendimento dos componentes e dos tipos
+A própria investigação acabou assumindo uma dimensão de compreensão do código.
+Foi esclarecido que:
+Box
+é um componente visual de layout do Mantine, aproximadamente equivalente a um contêiner visual.
+Ele pode ser utilizado para:
+agrupamento
+espaçamento
+organização visual
+Já:
+Badge
+é um componente visual utilizado para pequenas indicações, como:
+COMP
+ALTA
+CANCELADO
+ATIVO
+Por outro lado:
+ReactNode
+é um tipo do TypeScript que representa algo que o React pode renderizar.
+E:
+FormEvent
+representa o evento associado à interação com um formulário.
+Essa diferenciação ajudou a estabelecer um critério prático para futuras análises:
+componente visual não utilizado
+→ normalmente código residual
+
+tipo React não importado corretamente
+→ problema de compilação/TypeScript
+
+hook, função ou componente funcional não utilizado
+→ investigar antes de remover
+O episódio reforçou a ideia de que a limpeza do código deveria ser feita com compreensão do contexto, e não apenas em função da mensagem do compilador.
+
+18.6. Ajuste do método de trabalho
+Durante essa etapa também ocorreu um refinamento importante na forma de interação técnica.
+Algumas respostas anteriores utilizavam exemplos contendo elementos JSX como:
+<Box>
+<Badge>
+<div>
+A interface do chat interpretava determinados trechos como marcação e acabava ocultando parte do conteúdo apresentado.
+Isso dificultava a leitura das orientações e dos códigos.
+A partir desse momento, o formato das instruções passou a privilegiar:
+texto puro
+blocos de código
+comandos de terminal
+evitando exemplos que pudessem ser interpretados indevidamente pela interface.
+Essa mudança não alterou o sistema, mas melhorou a confiabilidade do processo de trabalho e da transmissão dos comandos.
+
+18.7. Correção dos dois erros que efetivamente impediam o build
+Os dois últimos problemas estavam em:
+CartaoRetorno.tsx
+Prontuario.tsx
+e correspondiam ao uso de:
+<Table.Th width={120}>
+A versão do Mantine utilizada pelo projeto não aceitava width como propriedade direta daquele componente.
+A correção foi feita utilizando a propriedade de estilo:
+style={{ width: 120 }}
+Essa foi uma alteração técnica de compatibilidade com a API do componente.
+Diferentemente dos imports não utilizados, esses dois problemas efetivamente impediam:
+npm run build
+de ser concluído.
+
+18.8. Novo build e resultado final
+Depois das correções, o frontend foi novamente compilado.
+O resultado foi:
+vite v8.3.0
+
+✓ 911 modules transformed
+
+dist/index.html
+0.45 kB
+
+dist/assets/index-DVbWxlh7.css
+233.86 kB
+
+dist/assets/index-CHYNtrj2.js
+706.83 kB
+
+✓ built in 2.32s
+O build foi, portanto, concluído com sucesso.
+O único aviso restante dizia respeito ao tamanho do bundle JavaScript principal:
+706.83 kB
+com:
+205.09 kB (gzip)
+e ao fato de um chunk ultrapassar o limite de 500 kB estabelecido pelo aviso do Vite.
+
+18.9. Registro da pendência de performance
+O aviso de bundle foi formalmente separado dos erros de compilação.
+A conclusão registrada foi:
+não é erro
+não afeta o funcionamento
+não afeta a homologação
+não impede o consumo do backend
+A otimização foi, portanto, classificada como:
+PRIORIDADE BAIXA
+Melhoria de produção
+e adiada para uma etapa posterior.
+Foram registrados como possíveis ações futuras:
+Lazy Loading
+Code Splitting
+avaliação do peso dos relatórios
+revisão do JsonViewer
+novo build final para comparação
+O momento adequado para tratar esse ponto foi definido como posterior à conclusão do frontend e da homologação, mas anterior à preparação definitiva para produção.
+
+
+19. INÍCIO DA HOMOLOGAÇÃO FORMAL E CORREÇÃO DA AGENDA
+19.1. Da verificação técnica para a homologação funcional
+Com o build limpo, o trabalho passou a uma nova etapa: homologar o comportamento do sistema como usuário, e não apenas verificar se o código compilava.
+Foi proposta uma lista formal de módulos:
+[ ] Pacientes
+[ ] Colaboradores
+[ ] Atendimentos
+[ ] Agenda do Dia
+[ ] Agenda do Período
+[ ] Ocupação
+[ ] Estatísticas
+[ ] Atendimentos por Responsável
+[ ] Atendimentos por Supervisor
+[ ] Situação dos Pacientes
+[ ] Detalhamento
+[ ] Etiquetas
+A finalidade dessa lista era comparar:
+dados
+números
+regras de negócio
+comportamento da interface
+resultado do sistema antigo
+A proposta de homologação estabeleceu que cada módulo deveria ser analisado a partir de amostras reais, registrando:
+[✅] homologado
+[⚠] divergência
+[❓] dúvida
+A intenção era encerrar a fase de leitura com evidência documentada antes de iniciar qualquer operação de escrita.
+
+19.2. Primeiro problema encontrado: Agenda do Dia
+Antes mesmo de concluir a rodada formal, foi encontrado um problema na tela:
+Agenda do Dia
+utilizando o endpoint:
+GET /agenda/dia
+O problema era específico:
+agendamentos desmarcados não apareciam
+A investigação começou localizando os filtros SQL existentes no main.py.
+Entre os resultados apareceu repetidamente:
+a.desmarcou = false
+e, especificamente para a Agenda do Dia, esse filtro fazia com que o registro fosse eliminado antes de chegar ao frontend.
+
+19.3. Redefinição da pergunta que a Agenda do Dia deve responder
+A investigação permitiu distinguir duas finalidades que até então estavam sendo tratadas de maneira semelhante.
+A Agenda do Dia deve responder:
+O que estava programado para hoje?
+Isso inclui os compromissos que posteriormente foram desmarcados.
+Já a Disponibilidade deve responder:
+Quais horários e salas continuam ocupados?
+Por isso, as duas telas não devem necessariamente aplicar a mesma regra ao campo:
+desmarcou
+Essa distinção foi fundamental para evitar uma correção generalizada que produziria um novo erro em outra funcionalidade.
+Na Agenda do Dia:
+desmarcado
+→ permanece visível
+Na Disponibilidade:
+desmarcado
+→ deixa de ocupar a sala
+A investigação confirmou que essa diferença é conceitualmente necessária.
+
+19.4. Correção do backend da Agenda do Dia
+A primeira alteração foi a remoção do filtro:
+AND a.desmarcou = false
+da consulta principal da Agenda do Dia.
+Após essa remoção, os registros anteriormente ocultos passaram a aparecer.
+Isso confirmou diretamente a causa do problema.
+Entretanto, surgiu uma segunda necessidade.
+Mesmo que o registro desmarcado aparecesse, o backend ainda não entregava explicitamente essa informação no JSON de resposta.
+A resposta continha elementos como:
+status
+situação_atendimento
+retorno
+mas não possuía:
+desmarcou
+Foi constatado que não seria adequado inferir o estado operacional a partir de status = F ou de Cancelado, porque:
+status
+e:
+agendamento.desmarcou
+representam conceitos diferentes.
+A solução correta seria transportar diretamente a informação original da tabela agendamentos.
+
+19.5. Inclusão de desmarcou no retorno da API
+A implementação foi então completada em três etapas.
+Primeiro, o campo foi acrescentado ao SELECT:
+a.desmarcou
+Depois, foi criada a variável correspondente no processamento do resultado:
+desmarcou = row["desmarcou"]
+Por fim, o campo foi acrescentado ao JSON:
+"desmarcou": desmarcou
+O objetivo era fazer o backend entregar explicitamente:
+{
+  "horario": "08:00",
+  "desmarcou": true
+}
+A alteração foi validada com:
+python3 -m py_compile main.py
+Esse comando foi utilizado somente para verificar a sintaxe do arquivo Python depois da modificação, sem executar consultas, alterar dados, reiniciar o servidor ou modificar o banco.
+
+19.6. Integração da informação no frontend
+Com o backend entregando o novo campo, o tipo:
+Agendamento
+em:
+AgendaDia.tsx
+foi atualizado para incluir:
+desmarcou: boolean;
+A linha da tabela passou então a aplicar uma regra visual diretamente sobre esse campo:
+desmarcou = true
+→ opacidade reduzida
+O valor adotado foi:
+0.45
+A solução escolhida deliberadamente não utilizou:
+tachado
+vermelho forte
+remoção da linha
+O compromisso permaneceu visível, mas visualmente esmaecido.
+
+19.7. Homologação da correção
+O teste no navegador confirmou o comportamento desejado.
+A Agenda do Dia passou a:
+✅ mostrar os agendamentos desmarcados
+✅ preservar a informação do compromisso
+✅ distinguir visualmente o registro
+✅ manter os dados normalmente apresentados
+O resultado foi aprovado com a opacidade definida.
+A correção foi registrada como uma alteração de regra de negócio, e não simplesmente como uma melhoria estética.
+A lógica passou a representar corretamente:
+Agenda do Dia
+=
+tudo aquilo que estava programado naquele dia
+e não:
+Agenda do Dia
+=
+somente aquilo que permaneceu válido
+
+19.8. Conferência da Disponibilidade
+Na sequência, foi verificado o comportamento de:
+GET /agenda/disponibilidade
+A consulta possuía:
+AND a.desmarcou = false
+A análise confirmou que, nesse caso, o filtro estava correto.
+O raciocínio foi:
+Agendamento desmarcado
+        ↓
+não ocupa mais a sala
+        ↓
+horário pode ser considerado disponível
+Assim, não havia razão para remover esse filtro da Disponi

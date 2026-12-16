@@ -1,0 +1,141 @@
+�ão. A manutenção do campo anterior também evita uma alteração desnecessária no contrato já consumido pela interface.
+Teste 2 — Relatório de Agenda por Período
+GET /relatorio/agenda-periodo?data_inicio=2025-10-21&data_fim=2025-10-28
+A resposta também apresentou o campo status_agendamento, confirmando a disponibilidade da informação na estrutura utilizada pelo relatório.
+Os dois testes foram aprovados pelo usuário. Com isso, a primeira fase foi considerada concluída: o backend passou a disponibilizar o campo necessário nos sete endpoints previstos.
+É importante distinguir essa confirmação da validação integral de todas as rotas. Os dois endpoints foram conferidos expressamente pelo Swagger nessa retomada; as outras alterações haviam sido verificadas durante os respectivos ajustes, mas não houve registro de uma nova rodada completa de testes individuais para os sete endpoints.
+3. Implementação do classificador compartilhado no frontend
+Com a exposição do status concluída, iniciou-se a segunda fase, concentrada no arquivo:
+frontend/src/utils/inconsistencias.ts
+O objetivo foi criar uma função centralizada para identificar a classificação de cada agendamento, preservando as funções existentes até que todas as telas fossem migradas. Essa estratégia diminui o risco de regressões e permite que a alteração seja incorporada gradualmente.
+3.1. Nova cor para sessões pendentes
+Foi adicionada a constante:
+export const COR_LINHA_PENDENTE =
+  'var(--mantine-color-yellow-1)';
+O amarelo passou a identificar visualmente as sessões ainda não processadas. O vermelho permaneceu reservado às inconsistências efetivas, mantendo uma distinção visual entre pendência operacional e problema de integridade dos registros.
+3.2. Regra temporal para a agenda operacional
+Também foi criada a função passouDoGate, responsável por verificar se já transcorreram quinze minutos desde o início previsto da sessão.
+A função recebe a data, o horário, o intervalo em minutos e, opcionalmente, o momento de referência para a comparação. O intervalo padrão é de quinze minutos, e a função aceita datas nos formatos ISO ou brasileiro.
+A regra temporal atende a uma necessidade específica da Agenda do Dia: não destacar imediatamente um agendamento ainda não processado quando o horário previsto acabou de chegar ou quando a sessão sequer começou.
+A implementação trata a ausência de data ou horário válido como se o intervalo já tivesse transcorrido. Esse comportamento consta no código produzido, mas merece revisão antes da entrada em produção, pois pode destacar registros com informações temporais incompletas.
+3.3. Função classificarAgendamento
+Foi adicionada a função classificarAgendamento, com retorno estruturado em duas propriedades:
+    • tipo: inconsistencia, pendente ou null;
+    • motivos: lista das razões que justificam a classificação.
+A função recebe também opções que identificam o modo de utilização, a data do agendamento, o momento de referência e o intervalo temporal aplicável.
+Foram definidos dois modos:
+Modo operacional: utilizado pela Agenda do Dia. As sessões pendentes somente são destacadas quando já se passaram quinze minutos desde o início previsto.
+Modo relatório: utilizado nos relatórios históricos e gerenciais. Nesse caso, todo agendamento com status A é classificado como pendente, sem aplicação do intervalo de quinze minutos. A finalidade é permitir a identificação de registros não processados independentemente da data consultada ou do momento em que o relatório é gerado.
+As regras de inconsistência foram mantidas separadas das regras de pendência.
+Um agendamento com status F é classificado como inconsistente quando apresenta uma destas situações:
+    1. existe paciente com frequência COMP, correspondente a comparecimento, mas sem prontuário associado;
+    2. existe paciente com frequência COMP, mas nenhum responsável possui frequência de comparecimento registrada.
+Essas verificações não dependem de intervalo temporal. Quando há inconsistência, a classificação é vermelha. Quando o status é A, a função aplica a regra amarela correspondente ao modo de utilização. Status ausentes ou desconhecidos permanecem sem classificação pela nova função.
+A classificação não substituiu imediatamente a função detectarInconsistenciasLista, que permaneceu intacta para assegurar compatibilidade com telas ainda não migradas. A intenção é evitar uma refatoração abrangente de uma só vez e reduzir o risco de alterar comportamentos já utilizados pelo sistema.
+3.4. Propagação do status pelos tipos compartilhados
+Os tipos AgendamentoComLista e AgendamentoInconsistencia passaram a admitir o campo opcional status_agendamento. O tipo LinhaInconsistencia também recebeu a propriedade statusAgendamento, preenchida pela função extrairLinhas.
+Essas mudanças permitem transportar a informação de status desde a resposta da API até as estruturas intermediárias utilizadas pelo frontend. Como o campo foi mantido opcional nos tipos compartilhados, a alteração não exige que todas as telas antigas passem a fornecê-lo imediatamente.
+Ao final da modificação, foi executado npx tsc --noEmit. A compilação de verificação do TypeScript foi concluída sem erros, confirmando a consistência de tipos da alteração realizada no módulo compartilhado.
+4. Migração da Agenda do Dia e correção do indicador de frequência
+A terceira fase começou pela tela operacional da agenda, localizada em:
+frontend/src/pages/Agenda/AgendaDia.tsx
+Essa foi a primeira tela migrada porque concentra o uso mais imediato da classificação, além de ser o local em que o intervalo de quinze minutos tem significado operacional.
+4.1. Integração da classificação e dos alertas
+O tipo Agendamento passou a incluir status_agendamento. O cálculo das ocorrências foi substituído por um mapa de classificações indexado pelo identificador do agendamento, utilizando a nova função compartilhada em modo operacional.
+A tela passou a distinguir a quantidade de ocorrências detectadas do número de agendamentos afetados. Essa separação melhora a precisão da informação exibida: um mesmo atendimento pode apresentar mais de um motivo de inconsistência, embora continue representando um único agendamento.
+Foram estabelecidos dois alertas independentes:
+    • Alerta vermelho: apresenta as inconsistências identificadas, com a quantidade de ocorrências e de atendimentos afetados.
+    • Alerta amarelo: informa a existência de sessões pendentes de processamento, também com contagem de ocorrências e agendamentos.
+Quando os dois tipos estão presentes, ambos podem ser exibidos, com o alerta vermelho em primeiro lugar. Na tabela, cada agendamento recebe a cor correspondente à sua classificação.
+O resultado pretendido é uma leitura inequívoca da agenda: o amarelo indica trabalho ainda não processado; o vermelho indica uma situação que exige conferência dos registros.
+O patch da tela foi aplicado e a verificação do TypeScript foi concluída sem erros. O usuário também confirmou que o destaque visual funcionou. Entretanto, o teste inicial revelou uma divergência entre o novo alerta amarelo e o card preexistente denominado “Pendências de frequência”.
+4.2. Origem da divergência
+A investigação identificou que o card e o alerta utilizavam regras diferentes.
+A regra anterior do backend contava uma frequência pendente quando o status era A, a data consultada correspondia ao dia corrente e o horário atual já havia ultrapassado o horário de término da sessão. Na prática, o indicador só contabilizava sessões do próprio dia que já tivessem terminado.
+O alerta recém-implementado, por outro lado, considerava pendente qualquer sessão com status A cujo horário de início, acrescido de quinze minutos, já tivesse sido ultrapassado. Essa regra também se aplicava a datas antigas, como a utilizada no teste de 21 de outubro de 2025.
+Consequentemente, ao consultar uma data histórica, o alerta podia encontrar sessões pendentes enquanto o card apresentava zero. A divergência não era um erro de exibição: os dois componentes estavam calculando grandezas diferentes sob o mesmo conceito de pendência.
+O usuário observou corretamente que o card deveria apresentar exatamente a mesma quantidade de atendimentos identificados pela notificação. Foi então definida a unificação das regras.
+4.3. Alteração da regra no backend
+No endpoint /agenda/dia, a condição anterior foi substituída pela verificação do status A e do intervalo transcorrido desde o início previsto da sessão.
+A nova lógica combina a data com o horário de início, acrescenta quinze minutos e compara o resultado com datetime.now(). Dessa maneira, deixa de exigir que a data consultada seja a data corrente e deixa de depender do horário de término da sessão.
+A tabela abaixo resume a mudança:
+Situação	Regra anterior	Regra adotada
+Sessão de hoje, status A, quinze minutos após o início	Só contava depois do término	Conta a partir do limite de quinze minutos
+Sessão entre o início mais quinze minutos e o fim previsto	Não contava	Conta
+Sessão anterior, status A, intervalo transcorrido	Não contava	Conta
+Sessão cujo início ocorreu há menos de quinze minutos	Não contava	Continua sem contar
+Agendamento com status F	Não contava como pendência de frequência	Continua sem contar
+A alteração foi aplicada em main.py, com criação de cópia de segurança do arquivo antes da edição. A validação de sintaxe por python3 -m py_compile main.py foi concluída com sucesso.
+O usuário confirmou posteriormente que o funcionamento ficou correto. Assim, o indicador “Pendências de frequência” passou a obedecer à mesma regra do alerta amarelo e a refletir a mesma quantidade de agendamentos pendentes na data consultada.
+Essa foi uma das principais correções funcionais do dia, pois eliminou uma contradição visível entre dois componentes da mesma tela.
+5. Revisão da regra do card “Pendências de retorno”
+Durante a revisão da agenda, também foi examinada a lógica do card “Pendências de retorno”.
+A regra anterior considerava pendente o retorno de um paciente quando sua situação era “Em andamento” e não havia um próximo agendamento identificado. O cálculo ocorria dentro da iteração dos pacientes, de modo que a contagem era feita por paciente, e não simplesmente por agendamento.
+A análise revelou uma fragilidade conceitual: a condição podia ser avaliada antes de a frequência da sessão ter sido processada. Nesse caso, o sistema ainda não saberia se o paciente havia comparecido ou se o agendamento futuro identificado poderia ser considerado, de fato, seu retorno.
+O usuário estabeleceu então uma regra de precedência: antes de verificar qualquer condição de retorno pendente, deve-se confirmar se a frequência já foi registrada.
+A condição pretendida ficou expressa da seguinte maneira:
+if (
+    status == 'F'
+    and situacao_atendimento_paciente == "Em andamento"
+    and not retorno_paciente
+):
+    pendentes_retorno += 1
+Assim, a avaliação da pendência de retorno só prossegue quando o status do agendamento é F. Se o status for A, a verificação é interrompida: ainda não faz sentido afirmar que existe uma pendência de retorno decorrente daquela sessão.
+Essa regra é diferente da regra temporal adotada para a frequência. Não se estabeleceu um intervalo fixo de quinze minutos para o retorno; o critério é o registro da frequência.
+Há, porém, uma distinção importante no registro do dia: a alteração do contador foi definida e registrada no resumo de fechamento como incorporada, mas a conversa não documenta uma validação visual específica desse card após o ajuste. Também ficou sem decisão explícita a aplicação do mesmo bloqueio à coluna “Retorno” da tabela, que apresenta a data e o horário do próximo agendamento ou, conforme a situação, o próprio status do paciente. Essa questão deverá ser retomada para evitar que o contador e a informação apresentada na linha do paciente tenham semânticas divergentes.
+6. Migração das demais telas e uniformização visual
+Depois da primeira tela operacional, a classificação foi propagada para as telas de relatórios. O trabalho alcançou os seguintes arquivos:
+    • src/pages/Relatorios/AtendimentosPaciente.tsx;
+    • src/pages/Relatorios/AgendaDia.tsx;
+    • src/pages/Relatorios/AgendaPeriodo.tsx;
+    • src/pages/Relatorios/AtendimentosResponsavel.tsx;
+    • src/pages/Relatorios/AtendimentosSupervisor.tsx;
+    • src/pages/Relatorios/DetalhamentoAtendimentos.tsx.
+Somada à tela operacional src/pages/Agenda/AgendaDia.tsx, essa relação abrange sete componentes de interface, organizados em seis frentes de migração no planejamento do dia, já que os relatórios de responsável e supervisor foram tratados em conjunto.
+6.1. Relatório de atendimentos por paciente
+O relatório AtendimentosPaciente.tsx foi um dos pontos centrais da migração porque o trabalho inicial havia sido motivado por um caso que não recebia o alerta esperado: o paciente identificado pelo prontuário 12195, associado ao agendamento em grupo 184584.
+O componente passou a utilizar a nova classificação para reconhecer sessões pendentes e inconsistências de forma coerente com o backend. Também foram ajustadas as condições de apresentação dos alertas e das cores de linha, levando em consideração os controles existentes na interface.
+O comportamento consolidado no encerramento ficou assim:
+    • o alerta amarelo segue a identificação de sessões pendentes;
+    • o alerta vermelho depende da condição estabelecida para os dois checkboxes da tela, aparecendo quando ambos estão desmarcados;
+    • a cor da linha é aplicada somente quando a informação não está consolidada;
+    • o indicador “Atendimento Realizado?” passou a distinguir três estados visuais, representados por amarelo, verde e cinza;
+    • o filtro de visualização apenas de atendimentos realizados exclui sessões pendentes e inconsistentes, para que registros ainda não processados ou com problemas não sejam considerados realizados.
+O uso da classificação centralizada evita que o relatório determine isoladamente se um atendimento foi realizado. Em vez disso, passa a considerar o status do agendamento e as regras comuns estabelecidas pelo módulo compartilhado.
+6.2. Relatórios de agenda diária e por período
+Os componentes Relatorios/AgendaDia.tsx e Relatorios/AgendaPeriodo.tsx também foram migrados.
+Nessas telas, a lógica é própria do modo relatório: sessões com status A devem continuar identificáveis como pendentes, mesmo quando a data é antiga ou quando a consulta é realizada antes do início previsto. O objetivo não é produzir um aviso operacional do que deve ser processado naquele instante, mas revelar a situação do registro encontrado no período consultado.
+Essa distinção preserva as duas necessidades do sistema: a agenda operacional controla quando uma sessão deve chamar a atenção do operador; os relatórios permitem verificar o histórico e localizar registros sem frequência processada.
+6.3. Relatórios de responsável e supervisor
+Os componentes AtendimentosResponsavel.tsx e AtendimentosSupervisor.tsx foram ajustados para impedir que uma sessão pendente seja considerada um atendimento realizado somente por causa da forma como os registros aparecem na resposta.
+As funções auxiliares realizadoResponsavel e realizadoSupervisor passaram a retornar false para pendências. Esse detalhe é relevante para contagens, filtros e indicadores: um agendamento que ainda aguarda processamento não deve contribuir para os totais de atendimentos realizados.
+6.4. Detalhamento de atendimentos
+No arquivo DetalhamentoAtendimentos.tsx, além da migração da classificação, os alertas foram reposicionados para dentro da seção “Atendimentos detalhados”.
+A alteração procura aproximar os avisos do conteúdo ao qual se referem. Em vez de apresentá-los de maneira desconectada da área detalhada, a interface passa a situá-los no contexto em que o usuário examina os agendamentos.
+Também foi consolidada a exibição dos horários no formato HH:MM, sem os segundos, uniformizando a apresentação visual.
+6.5. Validações do conjunto migrado
+O resumo de fechamento registra que a migração das telas previstas foi concluída, com validações de TypeScript durante a aplicação dos patches e testes do usuário aprovados para os comportamentos relatados.
+Entre os resultados confirmados estão o alinhamento do card de frequência com o alerta amarelo, a aplicação da regra de status para a pendência de retorno, a conclusão da migração das telas e o reposicionamento dos alertas no detalhamento.
+Não há, contudo, registro de uma bateria automatizada de regressão cobrindo integralmente todos os cenários de cada tela. A conclusão da migração deve, portanto, ser entendida como conclusão dessa etapa de desenvolvimento e dos testes realizados, e não como certificação definitiva para produção.
+7. Investigação dos registros históricos de desmarcação
+Além das mudanças de interface, o dia avançou na análise dos dados legados que poderão afetar a criação de uma classificação única de agendamentos.
+Uma consulta identificou 44 registros em que desmarcou=true, mas não há frequência DESM registrada em nenhuma das fontes examinadas. A distribuição temporal mostrou:
+Ano	Quantidade
+2010	27
+2011	4
+2012	8
+2013	3
+2014	2
+Total	44
+Todos os casos encontrados pertencem ao período de 2010 a 2014, anterior ao ingresso do usuário no CENPS. Essa concentração temporal levou à hipótese de que se trata de um comportamento de um fluxo antigo do sistema, no qual a desmarcação podia ser registrada no próprio agendamento sem que a frequência DESM fosse gravada nas tabelas consultadas.
+A constatação é relevante porque impede que as regras novas sejam definidas com base exclusiva no comportamento atual da aplicação. Os dados históricos podem refletir procedimentos que já não existem, mas que precisam ser preservados e interpretados adequadamente.
+A decisão tomada foi confiar no campo desmarcou=true como fonte de verdade para a categoria Desmarcado, mesmo quando não houver uma frequência DESM explícita. A interpretação é que o campo representa uma informação registrada no histórico e que a ausência complementar não autoriza reclassificar automaticamente o evento como pendência ou inconsistência.
+Também foi constatado que existem 14.231 registros de agendamentos com status='F' e desmarcou=true, padrão considerado compatível com o fluxo de desmarcação do sistema, bem como nenhuma ocorrência da combinação status='A' e desmarcou=true na consulta realizada.
+O diário original associa os 44 casos a 0,03% dos 14.231 registros. Esse percentual não corresponde à divisão desses dois números, que resulta em aproximadamente 0,31%. A proporção deverá ser corrigida caso venha a ser reproduzida em documentação quantitativa; a conclusão qualitativa — a concentração dos 44 casos em anos antigos — permanece válida.
+8. Planejamento de uma classificação única para os agendamentos
+A investigação das desmarcações levou a uma questão mais abrangente: diferentes partes do sistema precisam classificar os agendamentos com os mesmos critérios, em vez de manter regras parcialmente independentes em cada relatório.
+O usuário propôs a criação de categorias calculadas no backend, sem necessidade de criar novos valores ou alterar o esquema do banco de dados. O objetivo é fazer com que a aplicação produza uma classificação única por agendamento e que os endpoints a utilizem para calcular totais, estatísticas e detalhamentos.
+A proposta preliminar contempla seis categorias mutuamente exclusivas.
+8.1. Categorias propostas
+1. Realizado — OK
+Agendamento com status F, frequência COMP registrada para paciente e responsável, ausência de inconsistência e desmarcou=false. O status F funciona como condição inicial: as demais verificações não devem ser utiliz

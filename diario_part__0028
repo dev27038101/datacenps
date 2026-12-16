@@ -1,0 +1,309 @@
+NDIMENTO;
+    • AGACODIGOPACIENTETEMP = 2;
+    • virou_paciente = N;
+    • situação de primeiro atendimento.
+O dado mais atípico foi a combinação entre uma sessão classificada como individual e uma posição de participante diferente de zero. O registro sobreviveu à Fase 2, portanto não constitui evidência de um delete efetivado.
+Esse caso não foi utilizado como base para uma nova regra de negócio. A combinação “Individual + temp = 2” foi preservada como exemplo da baixa regularidade existente nos dados legados.
+
+31.7. O papel de AGACODIGOPACIENTETEMP e a complexidade dos grupos
+Durante a investigação surgiu uma informação operacional que modificou a interpretação dos registros de grupo.
+A tela de primeiro atendimento abre, por padrão, com o tipo Grupo. O operador pode não perceber essa configuração e acabar criando um “grupo” com apenas um participante.
+Isso explica ocorrências como grupo com uma única pessoa e impede que AGETIPOSESSAO seja utilizado isoladamente para inferir a intenção do operador.
+Além disso, foi relatado que muitos pacientes são criados a partir de primeiros atendimentos originalmente estruturados como grupo e, posteriormente, o atendimento pode ser excluído e reagendado em outra data. O trabalho com grupos é, portanto, reconhecidamente menos padronizado.
+Consequentemente, a análise passou a tratar AGACODIGOPACIENTETEMP como um indicador da posição estrutural do participante dentro do primeiro atendimento, mas não como uma prova isolada da intenção do operador.
+Essa ressalva é particularmente importante para os 115 órfãos analisados posteriormente.
+
+31.8. Identificação do “Rastro 4” e o caso do 192780
+O 192780 foi localizado como um primeiro atendimento que desapareceu da AGENDA, mas deixou uma linha em AGENDAPRIMEIROATENDIMENTO.
+O registro apresentava:
+AGENDAPRIMEIROATENDIMENTO
+    AGECODIGO = 192780
+    AGACODIGOPACIENTETEMP = 2
+    AGAVIROUPACIENTE = S
+    STACODIGO = 6
+    TIFCODIGO = 1
+A busca confirmou que esse era o registro de teste associado ao “Rastro 4”.
+A investigação posterior corrigiu uma interpretação inicial equivocada. O 192780 não teve seu paciente e seu atendimento formal apagados.
+No snapshot E permaneciam:
+    • o PACIENTE correspondente;
+    • o ATENDIMENTO correspondente.
+O que havia desaparecido era a sessão de agenda e seus vínculos específicos:
+    • AGENDA → apagada;
+    • ATENDIMENTOAGENDA → apagada;
+    • RESPONSAVEL da sessão → apagado;
+    • AGENDAPRIMEIROATENDIMENTO → permaneceu, mas tornou-se órfão;
+    • ATENDIMENTO → permaneceu;
+    • PACIENTE → permaneceu.
+Essa correção foi importante porque muda completamente a interpretação do mecanismo de exclusão.
+
+31.9. O que significa o RESPONSAVEL que é apagado
+A investigação também esclareceu uma possível ambiguidade terminológica.
+RESPONSAVEL é uma tabela de vínculo entre o agendamento e o colaborador responsável pela sessão. Uma linha representa, em essência:
+AGECODIGO + RESCODIGO + TIFCODIGO
+Portanto, ao excluir um agendamento, o que desaparece é o vínculo daquele colaborador com aquela sessão.
+O colaborador propriamente dito, armazenado em COLABORADOR, permanece no banco.
+A relação é equivalente, no PostgreSQL, à estrutura agenda_responsaveis. Essa distinção foi importante para interpretar corretamente o delete: o sistema apaga dados específicos da sessão, não a pessoa responsável.
+
+31.10. O grupo de dois pacientes que foi criado, teve frequência e desapareceu
+Foi investigado o caso em que dois pacientes já convertidos foram colocados juntos em um novo agendamento de grupo, tiveram frequência registrada e, posteriormente, o agendamento foi excluído.
+A busca em C, D e E não encontrou qualquer agendamento final contendo simultaneamente os dois pacientes.
+Um dos pacientes continuava aparecendo em outros agendamentos; o outro não possuía mais nenhuma relação ATENDIMENTOAGENDA ativa porque seu único vínculo havia sido o de um agendamento posteriormente excluído.
+O ID 192778 é o candidato natural para representar esse agendamento criado e apagado durante a Fase 2, pois:
+    • foi consumido;
+    • não existe no snapshot final;
+    • não existe em nenhuma outra estrutura pesquisada;
+    • não produziu AGENDAPRIMEIROATENDIMENTO.
+Entretanto, por não existir snapshot intermediário do momento em que ele estava vivo, não é possível afirmar documentalmente, apenas pelos snapshots, que 192778 corresponde exatamente a esse grupo. O vínculo é a hipótese mais consistente com a sequência dos eventos, mas deve permanecer registrado como inferência e não como fato diretamente observado.
+O ponto que foi confirmado é outro: um agendamento regular pode ser criado, receber vínculos de pacientes e responsáveis, receber frequência e depois ser completamente removido, sem que reste um AGENDAPRIMEIROATENDIMENTO, justamente porque esse tipo de sessão não utiliza essa tabela.
+
+31.11. Modelo empírico do delete no legado
+A investigação permitiu estabelecer com maior segurança a seguinte divisão:
+Agendamento regular
+O núcleo da sessão e seus vínculos específicos são removidos.
+Não existe AGENDAPRIMEIROATENDIMENTO a ser preservado.
+Primeiro atendimento
+A exclusão da sessão remove os vínculos específicos da agenda, mas o AGENDAPRIMEIROATENDIMENTO pode sobreviver como registro órfão.
+Quando houve conversão, o PACIENTE e o ATENDIMENTO formal permanecem.
+O caso 192780 comprovou diretamente essa última situação.
+Não foi adotada, porém, uma regra simplificada baseada apenas em virou_paciente ou apenas em AGETIPOSESSAO, pois a investigação mostrou que os fluxos históricos de grupos apresentam exceções e baixa padronização.
+
+31.12. Investigação dos 695 órfãos de AGENDAPRIMEIROATENDIMENTO
+O snapshot E continha 695 registros de AGENDAPRIMEIROATENDIMENTO sem correspondente em AGENDA:
+    • 115 com AGAVIROUPACIENTE = N;
+    • 580 com AGAVIROUPACIENTE = S.
+A expectativa inicial de que os 115 registros virou=N fossem apenas resíduos de uma fase antiga do módulo de acolhimento não se confirmou.
+A distribuição dos IDs mostrou que eles se espalham por diferentes períodos do banco, com concentração particularmente forte na faixa de 90 mil a 99 mil. Ao mesmo tempo, todos os 115 apresentaram ACOCODIGO e ACOANO nulos, não estabelecendo ligação direta com o módulo histórico ACOLHIMENTO.
+
+31.13. Características dos 115 órfãos virou=N
+O conjunto apresentou uma característica estrutural especialmente relevante:
+nenhum dos 115 registros possuía AGACODIGOPACIENTETEMP = 0.
+A distribuição foi:
+temp	Quantidade
+1	15
+2	61
+3	16
+4	7
+5+	16
+Ou seja, os 115 registros estão associados a posições de participantes de primeiros atendimentos estruturados como grupos.
+Esse resultado não foi transformado em uma regra absoluta porque o histórico dos grupos é irregular e a própria interface do legado favorecia a criação acidental de “grupos de um”. A informação foi utilizada como evidência estrutural, não como classificação definitiva da intenção original do operador.
+
+31.14. Frequência registrada nesses órfãos
+Outro dado surpreendente foi a predominância de COMP.
+Entre os 115 órfãos virou=N:
+    • 102 estavam como Compareceu;
+    • 5 como Não compareceu;
+    • 8 como Não compareceu / não justificou.
+Assim, aproximadamente 89% dos registros estavam marcados como comparecimento.
+Isso demonstra que um registro de primeiro atendimento pode permanecer no banco como órfão mesmo tendo sido marcado como comparecimento e sem que a conversão em paciente tenha sido concluída.
+
+31.15. Tentativa de reconciliação dos órfãos com pacientes existentes
+Foi também executado um cruzamento dos órfãos virou=N com pacientes já existentes.
+O resultado apontou:
+    • 28 correspondências potenciais por prontuário HC;
+    • 5 correspondências potenciais por nome;
+    • 82 sem correspondência encontrada.
+Essas 33 correspondências foram tratadas como indícios, e não como prova conclusiva de conversão incorretamente registrada, pois a correspondência por nome ou HC não demonstra, sozinha, que o registro de paciente tenha sido originado daquela linha específica de AGENDAPRIMEIROATENDIMENTO.
+A análise, portanto, reforçou que o conjunto de órfãos não possui uma única origem.
+
+31.16. Três naturezas possíveis dos órfãos
+A investigação convergiu para três grupos interpretativos:
+1. Registros associados a pacientes formalizados
+Há casos em que um primeiro atendimento órfão possui indícios de correspondência com um paciente posteriormente existente. Em alguns deles, o estado virou_paciente pode estar historicamente desatualizado.
+2. Rastros de fluxos especiais
+Há indícios de registros produzidos em fluxos de atendimento remoto, online ou situações em que o sistema utilizou temporariamente uma estrutura de primeiro atendimento antes de removê-la da agenda.
+3. Primeiros atendimentos efetivamente não convertidos
+Também existem registros compatíveis com pessoas que chegaram ao primeiro atendimento, não foram transformadas em pacientes formais e cujo agendamento posteriormente foi apagado.
+Essas categorias são úteis para interpretar o histórico, mas não foram transformadas em classificações rígidas de todos os 695 registros. O objetivo foi justamente evitar destruir informação cuja origem não pode ser determinada com segurança.
+
+31.17. A decisão arquitetural central: fidelidade ao legado em escrita e exclusão
+Durante a discussão dos resultados, foi reafirmada uma regra de projeto que passa a ter papel explícito para todas as próximas operações de escrita e exclusão:
+O comportamento do legado será sempre replicado quando houver escrita ou exclusão no banco.
+As únicas exceções admitidas nesta fase são melhorias de:
+    • leitura;
+    • produção de relatórios;
+    • interface.
+Qualquer melhoria estrutural ou alteração de comportamento do banco fica reservada para uma fase posterior.
+O objetivo atual não é corrigir o legado, mas reconstruí-lo sobre PostgreSQL mantendo seu comportamento, enquanto a camada de apresentação é modernizada.
+Essa decisão foi determinante para o tratamento dos órfãos.
+
+31.18. Descoberta da divergência no PostgreSQL
+Foi então identificada uma divergência estrutural no criar_novo_db_cenps.py.
+A tabela agendaprimeiroatendimento havia sido criada anteriormente com:
+agendamento_id BIGINT NOT NULL
+    REFERENCES agendamentos(id)
+    ON DELETE CASCADE
+Esse relacionamento produzia dois efeitos incompatíveis com o legado:
+    1. impedia a entrada dos registros órfãos durante o ETL;
+    2. fazia com que a exclusão de um agendamento no PostgreSQL apagasse automaticamente o AGENDAPRIMEIROATENDIMENTO.
+Ou seja, o banco novo estava mais “limpo” do que o legado, mas justamente por isso estava menos fiel a ele.
+A divergência permanecia parcialmente escondida porque o ETL havia filtrado os registros de PA cujo agendamento não existia, evitando a violação da FK.
+Esse filtro era silencioso e retirava informação do legado durante a importação.
+
+31.19. Correção do DDL e do ETL
+A correção foi realizada cirurgicamente em criar_novo_db_cenps.py.
+31.19.1. Remoção da FK ON DELETE CASCADE
+O trecho foi alterado de:
+agendamento_id BIGINT NOT NULL
+    REFERENCES agendamentos(id)
+    ON DELETE CASCADE
+para:
+agendamento_id BIGINT NOT NULL
+A coluna foi mantida e continua obrigatória. O que deixou de existir é a imposição de integridade referencial entre o PA histórico e a existência atual do agendamento.
+31.19.2. Remoção do filtro de órfãos
+O ETL deixou de substituir um agendamento_id por NULL quando o agendamento não existia.
+A regra passou a ser simplesmente:
+age_id = int(row[0]) if row[0] else None
+Com isso, registros históricos órfãos são importados exatamente como aparecem na fonte.
+31.19.3. Função de migração de schema
+Foi criada a função idempotente migrar_schema_legado(cur).
+Ela verifica se a antiga constraint ainda existe em pg_constraint e, caso exista, a remove:
+SELECT 1
+FROM pg_constraint
+WHERE conname =
+      'agendaprimeiroatendimento_agendamento_id_fkey'
+seguido de:
+ALTER TABLE agendaprimeiroatendimento
+DROP CONSTRAINT agendaprimeiroatendimento_agendamento_id_fkey
+A função foi colocada antes da reconstrução do DDL, permitindo que o script trate uma base que ainda contenha a constraint antiga.
+
+31.20. Reconstrução do banco PostgreSQL
+Depois dos patches, criar_novo_db_cenps.py foi executado novamente.
+A saída confirmou:
+FK encontrada. Removendo...
+OK - FK removida.
+
+Migrando pacientes... 12409
+Migrando colaboradores...
+Migrando agendamentos... 161250
+Migrando agendaprimeiroatendimento...
+
+RECONSTRUÇÃO CONCLUÍDA COM SUCESSO!
+A execução levou aproximadamente quatro minutos. O principal gargalo identificado foi o processamento de bcrypt para as 1.595 senhas dos colaboradores.
+
+31.21. Nova cardinalidade do banco
+A reconstrução produziu:
+Tabela	Quantidade
+pacientes	12.409
+agendamentos	161.250
+agendaprimeiroatendimento	16.601
+atendimentos	5.769
+colaboradores	1.595
+familiares	836
+atendimento_agenda	115.252
+agenda_responsaveis	120.736
+O salto de 15.918 para 16.601 em agendaprimeiroatendimento correspondeu à incorporação dos registros que anteriormente eram excluídos pelo filtro de órfãos.
+As diferenças negativas em várias outras tabelas não foram tratadas como perda provocada pelo novo patch. Elas refletem o fato de a reconstrução ter utilizado como fonte legado_clips_20260921, enquanto a base anterior continha dados de um staging mais recente e de testes acumulados.
+
+31.22. Validação específica dos órfãos
+A nova base apresentou:
+Total de PA órfãos: 695
+virou_paciente = N: 115
+virou_paciente = S: 580
+A expectativa de 697, obtida no snapshot E do experimento do mesmo dia, não deveria ser utilizada como meta para a reconstrução.
+Os dois registros adicionais pertenciam às operações de teste realizadas depois do snapshot de origem legado_clips_20260921; portanto, não faziam parte da fonte utilizada na reconstrução do PostgreSQL.
+A diferença de dois registros foi, assim, compreendida e considerada correta para a fonte de dados escolhida.
+
+31.23. Validação das constraints
+Foram verificadas as constraints da tabela agendaprimeiroatendimento.
+Permaneceram:
+agendaprimeiroatendimento_pkey
+agendaprimeiroatendimento_status_id_fkey
+agendaprimeiroatendimento_frequencia_id_fkey
+Foi removida:
+agendaprimeiroatendimento_agendamento_id_fkey
+A coluna agendamento_id continuou existindo como:
+bigint
+nullable = NO
+Portanto, a mudança não consistiu em remover o campo ou transformar seu conteúdo. Foi removida exclusivamente a dependência referencial que impedia a reprodução dos órfãos.
+
+31.24. Teste de fogo no PostgreSQL
+Para não depender apenas da inspeção do catálogo, foi realizado um teste comportamental.
+O procedimento foi:
+    1. criar um agendamento artificial;
+    2. criar um AGENDAPRIMEIROATENDIMENTO apontando para ele;
+    3. excluir o agendamento;
+    4. consultar novamente o PA;
+    5. verificar se o PA permanecia.
+A primeira tentativa do teste encontrou uma característica adicional do PostgreSQL: agendamentos.id é GENERATED ALWAYS AS IDENTITY, e por isso a inserção com ID explícito foi recusada.
+A segunda tentativa acrescentou:
+OVERRIDING SYSTEM VALUE
+no INSERT.
+O teste então foi concluído com:
+SUCESSO: PA SOBREVIVEU.
+FK removida.
+Comportamento do legado replicado.
+A transação foi revertida ao final, de modo que o teste não deixou registros artificiais persistidos no banco.
+
+31.25. Atualização do gerador do contexto da IA
+Depois da alteração estrutural, foi percebido que editar diretamente IA_CONTEXT_ATUAL.txt seria inadequado.
+O arquivo é gerado por:
+gerar_contexto_ia.sh
+e o bkp_projeto_cenps.sh também utiliza esse gerador antes de montar o backup.
+Portanto, para que a documentação automática não voltasse a declarar informações incorretas, a alteração foi feita no próprio gerar_contexto_ia.sh.
+Foi confirmado também que as contagens do estado do banco são obtidas dinamicamente do PostgreSQL e que o conteúdo de criar_novo_db_cenps.py é lido diretamente do arquivo. Assim, apenas o trecho textual fixo sobre o banco precisava ser corrigido.
+
+31.26. Patch do gerar_contexto_ia.sh
+O bloco anteriormente incorreto afirmava que nenhuma DDL havia sido necessária para as funcionalidades de escrita.
+Essa informação deixou de ser verdadeira após a remoção da FK.
+O bloco foi substituído por uma descrição explícita contendo:
+    • remoção da FK de agendaprimeiroatendimento.agendamento_id;
+    • motivo da alteração — replicação do comportamento legado;
+    • criação de migrar_schema_legado();
+    • importação dos órfãos pelo ETL;
+    • validação das contagens e da ausência da FK.
+O patch utilizou backup prévio do .sh, verificou a unicidade da âncora e executou bash -n para validar a sintaxe. A operação foi concluída sem erro.
+
+31.27. Regeneração do IA_CONTEXT_ATUAL.txt
+Após o patch, o gerador foi executado normalmente:
+bash gerar_contexto_ia.sh
+Resultado:
+Arquivo: /home/maltos/projetos/cenps/IA_CONTEXT_ATUAL.txt
+Tamanho: 668K
+Linhas: 17583
+A verificação seguinte confirmou que a seção BANCO DE DADOS já descrevia a nova realidade e que a contagem dinâmica apresentava 16.601 registros em agendaprimeiroatendimento.
+
+31.28. Verificação de regressão no frontend
+Somente depois da reconstrução e da atualização do contexto foi feita a verificação da interface.
+Foram examinadas:
+    1. Primeiros Atendimentos;
+    2. Agenda do Dia;
+    3. Agenda das Consultas Diárias;
+    4. Detalhamento de Atendimentos;
+    5. Pacientes.
+O usuário confirmou que estava tudo funcionando corretamente.
+Não foram observados:
+    • erros 500;
+    • números ausentes;
+    • telas quebradas;
+    • regressões visíveis.
+Isso foi importante porque a retirada da FK altera a integridade estrutural do banco, mas deveria ser neutra para as consultas normais já implementadas.
+
+31.29. O que não foi alterado
+É importante registrar também o que deliberadamente não foi feito.
+A mudança de 07/10 não constituiu uma limpeza dos dados legados, nem uma tentativa de corrigir os órfãos.
+Não foram:
+    • apagados os 695 órfãos;
+    • preenchidas artificialmente referências ausentes;
+    • criadas novas relações para “consertar” registros;
+    • alterados os dados históricos para eliminar inconsistências;
+    • modificadas as regras do legado de exclusão.
+A operação foi exclusivamente de reprodução: o PostgreSQL passou a aceitar e preservar dados que o Firebird também preserva.
+
+31.30. Significado arquitetural da alteração
+A descoberta do dia demonstrou uma diferença importante entre um banco considerado “bem estruturado” e um banco que reproduz fielmente um sistema legado.
+Sob uma perspectiva puramente relacional, um AGENDAPRIMEIROATENDIMENTO apontando para um agendamento inexistente parece uma inconsistência a ser eliminada.
+Sob a perspectiva deste projeto, porém, o órfão pode ser uma informação histórica válida.
+A decisão de manter essa estrutura decorre de três princípios:
+Fidelidade > limpeza estrutural
+Preservação > descarte
+Evidência > reconstrução especulativa
+O PostgreSQL não deve inventar a relação que o Firebird não possui e tampouco deve apagar uma informação que o Firebird conserva.
+
+31.31. Uma distinção importante para as próximas fases
+A retirada da FK não significa que AGENDAPRIMEIROATENDIMENTO deixou de ter relação conceitual com AGENDA.
+A relação continua existindo como referência histórica:
+agendaprimeiroatendimento.agendamento_id
+                ↓
+        referência histórica
+O que deixou de existir foi a garantia de que o registro apontado tenha de continuar presente.
+Isso aproxima o PostgreSQL da forma como o Firebird efetivamente funcionava: a aplicação controla o comportamento da exclusão, e não uma FOREIGN KEY ... ON DELETE 

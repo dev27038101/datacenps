@@ -1,0 +1,198 @@
+CASCADE.
+Essa diferença deverá ser levada em consideração na implementação do E5, particularmente na exclusão de agendamentos.
+
+31.32. Estado do sistema ao final de 07/10/2026
+Ao fim do trabalho, o estado registrado foi:
+Componente	Estado
+criar_novo_db_cenps.py	alterado; FK removida, ETL sem filtro de órfãos, migração idempotente
+gerar_contexto_ia.sh	alterado; documentação automática atualizada
+novo_db_cenps_20260921	reconstruído com 16.601 PAs
+IA_CONTEXT_ATUAL.txt	regenerado
+Frontend	testado e sem regressões observadas
+Backup final	ainda pendente no encerramento registrado
+Snapshots C/D/E	ainda disponíveis para referência
+O backup não foi considerado concluído neste capítulo porque o registro termina na etapa de validação do frontend e preparação da preservação do estado.
+
+31.33. Conclusão
+O dia 07/10/2026 produziu uma das correções arquiteturais mais importantes do projeto até aqui, embora externamente quase nada tenha mudado na interface.
+A investigação começou com dúvidas aparentemente locais sobre alguns agendamentos e terminou revelando uma característica estrutural do sistema legado:
+a exclusão de um agendamento não significa a exclusão de todos os registros historicamente relacionados a ele.
+A partir dessa descoberta, foi possível:
+    • distinguir primeiros atendimentos de agendamentos regulares;
+    • compreender a função do RESPONSAVEL como vínculo de sessão;
+    • confirmar a preservação de PACIENTE e ATENDIMENTO após determinados deletes;
+    • reconhecer a existência histórica dos órfãos de PA;
+    • demonstrar que 115 órfãos virou=N não podem ser reduzidos a uma única origem;
+    • compreender que grupos possuem comportamento irregular e dependem de um fluxo operacional pouco padronizado;
+    • identificar uma FOREIGN KEY ... ON DELETE CASCADE no PostgreSQL que contrariava o legado;
+    • remover essa divergência do DDL;
+    • retirar o filtro que eliminava órfãos durante o ETL;
+    • reconstruir o banco;
+    • validar o resultado com consultas de catálogo e um teste comportamental real;
+    • atualizar o mecanismo que gera automaticamente o contexto da IA;
+    • e, por fim, verificar que a camada de aplicação continuava funcionando.
+A correção, portanto, não foi uma “melhoria” do legado. Foi uma correção da própria reconstrução, para que o PostgreSQL deixasse de ser mais restritivo que o Firebird e passasse a reproduzir seu comportamento real nas operações de escrita e exclusão.
+O princípio estabelecido anteriormente foi reafirmado de forma concreta: nesta fase, o sistema novo não deve corrigir o legado; deve reproduzi-lo. Melhorias ficam para uma etapa posterior.
+
+Capítulo 32 — E5: validação histórica dos vínculos de responsável e supervisor, correção do backend e consolidação documental — 09/10/2026
+1. Contexto e objetivos do trabalho
+Em 09 de outubro de 2026, deu-se continuidade à implementação do E5 — Agendamento Regular, iniciado na etapa anterior do projeto de reconstrução do sistema do CENPS.
+O backend do novo agendamento regular, disponibilizado pelo endpoint POST /agenda/novo-agendamento, já havia sido implementado e submetido a testes com os quatro tipos de sessão previstos: Individual, Grupo, Familiar e Grupo-família. Também havia sido construída uma lógica de recuperação, sob demanda, para pacientes que possuem prontuário, mas não possuem registro de atendimento na base atual.
+A etapa anterior identificara 6.648 pacientes nessa condição. A decisão funcional já estabelecida era permitir que esses pacientes fossem agendados mediante a criação do registro clínico mínimo necessário, preservando a possibilidade de recuperar cadastros antigos sem exigir que o operador os regularizasse manualmente antes do agendamento.
+O trabalho de 09/10 concentrou-se em uma questão específica, mas estruturalmente importante: determinar se os novos registros da tabela atendimentos deveriam receber os campos responsavel_id e supervisor_id, ou se deveriam reproduzir o padrão observado no caso-modelo e no fluxo moderno do sistema legado.
+A questão exigia cuidado porque esses campos possuem referências a colaboradores, participam de rotinas administrativas e podem interferir nas operações de exclusão e reatribuição. Não seria adequado decidir apenas com base na aparência do esquema ou na semelhança superficial entre dois endpoints.
+O princípio metodológico permaneceu o mesmo adotado ao longo do projeto:
+    • Investigar primeiro o comportamento efetivo do legado.
+    • Consultar o código atual e os bancos de dados.
+    • Diferenciar os vínculos clínicos dos vínculos relativos às sessões.
+    • Aplicar somente a alteração necessária à reprodução do comportamento observado.
+    • Validar a mudança antes de prosseguir para outras partes do sistema.
+    • Registrar a decisão na fonte que gera o contexto técnico do projeto.
+A finalidade não era redesenhar o modelo de dados, mas evitar que a implementação do E5 introduzisse um comportamento que o legado deixou de utilizar há muitos anos.
+2. Retomada da investigação e delimitação do problema
+A questão dos campos de responsabilidade surgiu durante a análise do endpoint POST /agenda/novo-agendamento, especificamente no trecho responsável por criar um novo atendimento para um paciente que ainda não possuía registro clínico na base.
+A implementação inicial do E5 realizava a inserção desta forma:
+INSERT INTO atendimentos
+    (paciente_id, status_id, responsavel_id, supervisor_id, data_inicio)
+VALUES (%s, %s, %s, %s, %s)
+RETURNING id
+Os valores de responsavel_id e supervisor_id eram provenientes do agendamento que estava sendo criado. Na prática, portanto, as informações de responsabilidade da sessão eram copiadas também para o novo registro clínico.
+Essa implementação não havia sido estabelecida mediante uma constatação empírica de que o legado fazia a mesma coisa. Ela derivara de uma hipótese de implementação que ainda precisava ser validada.
+Em contrapartida, o endpoint existente POST /agenda/converter-paciente, implementado na etapa E6, já criava atendimentos sem informar esses dois campos:
+INSERT INTO atendimentos
+    (paciente_id, status_id, data_inicio)
+VALUES (%s, 1, CURRENT_DATE)
+RETURNING id
+Essa diferença chamou a atenção, mas não foi considerada suficiente, por si só, para determinar a solução. A conversão de um paciente a partir de um primeiro atendimento e a criação de um agendamento regular para um paciente sem atendimento anterior são operações diferentes. A semelhança entre os comandos SQL não substitui a investigação de suas respectivas regras de negócio.
+O usuário estabeleceu, por isso, que a decisão deveria considerar a documentação anterior, o caso-modelo do prontuário 12470 e consultas diretas tanto ao Firebird quanto ao PostgreSQL.
+A investigação passou, então, a procurar respostas para três perguntas:
+    1. O legado preenchia esses campos nos atendimentos criados pelo fluxo moderno?
+    2. O que os dados atuais do PostgreSQL revelavam sobre os registros herdados e os registros produzidos nos testes recentes?
+    3. Deixar os campos vazios nos novos atendimentos comprometeria a identificação dos responsáveis, a supervisão ou a proteção contra exclusão indevida de colaboradores?
+Nenhuma alteração estrutural deveria ser realizada antes de esclarecer esses pontos.
+3. Revisão dos usos dos campos no backend
+3.1. Proteção contra exclusão de colaboradores
+Foi solicitado o contexto do código de main.py nas proximidades das linhas 1945–1975 e 2235–2265. A revisão corrigiu uma suposição anterior sobre a localização e a função das referências.
+O primeiro trecho estava dentro da rotina excluir_colaborador, e não no procedimento de reatribuição mencionado inicialmente. A função verifica a existência de vínculos antes de permitir a exclusão de um colaborador.
+Entre os vínculos examinados estão:
+Na tabela agendamentos:
+    • responsavel_id;
+    • supervisor_id;
+    • supervisor_2_id.
+Na tabela atendimentos:
+    • responsavel_id;
+    • supervisor_id.
+Na tabela agenda_responsaveis:
+    • responsavel_id.
+Se forem encontradas referências impeditivas em qualquer um desses pontos, a exclusão é bloqueada.
+Essa constatação foi essencial. O sistema não depende exclusivamente dos campos da tabela atendimentos para reconhecer que um colaborador possui vínculo com pacientes ou sessões. Os registros de agendamento e a tabela de responsáveis adicionais também sustentam essa proteção.
+O usuário chamou a atenção para o fato de que essa proteção já havia sido testada anteriormente e que o comportamento observado fora justamente o bloqueio da exclusão de colaboradores vinculados. Portanto, não seria correto concluir que deixar atendimentos.responsavel_id e atendimentos.supervisor_id vazios tornaria a exclusão de responsáveis ou supervisores indiscriminada.
+A interpretação técnica correta é mais específica: o bloqueio continua dependendo dos vínculos efetivamente registrados nas tabelas verificadas. Para as sessões novas, os vínculos operacionais de responsabilidade e supervisão permanecem registrados em agendamentos e agenda_responsaveis, conforme o papel de cada campo.
+3.2. Consulta dos dados de atendimento
+O segundo trecho examinado estava na rotina cadastros_obter_atendimento.
+Foram encontrados dois LEFT JOIN com a tabela colaboradores, associando-a aos campos at.responsavel_id e at.supervisor_id. Entretanto, no trecho consultado, as colunas desses relacionamentos não apareciam no SELECT utilizado para construir o retorno.
+O resultado permitiu registrar uma observação localizada sobre esse trecho: os JOINs não contribuíam para as colunas retornadas naquela consulta, aparentando ser resquícios de uma implementação anterior.
+Isso não autorizava, contudo, a concluir que as colunas de responsável e supervisor fossem inúteis em todo o sistema. A análise estava restrita à consulta examinada, e as referências também participam da rotina de exclusão e da rotina de reatribuição.
+Nenhuma alteração foi feita nesses JOINs durante o trabalho de 09/10.
+3.3. Reatribuição de colaboradores
+A investigação também considerou a função de reatribuição de vínculos de colaboradores, já existente no sistema.
+Essa função atualiza referências associadas a:
+    • agendamentos.responsavel_id;
+    • agendamentos.supervisor_id;
+    • agendamentos.supervisor_2_id;
+    • agenda_responsaveis.responsavel_id;
+    • atendimentos.responsavel_id;
+    • atendimentos.supervisor_id.
+A existência dessas operações explica por que não se deve remover as colunas nem simplificar indiscriminadamente suas referências. Os campos continuam fazendo parte do esquema e podem conter dados históricos relevantes para a manutenção do legado.
+A decisão a ser tomada era mais restrita: definir o comportamento da criação de novos atendimentos pelo E5, sem modificar as rotinas de exclusão e reatribuição.
+4. O caso-modelo do prontuário 12470
+A documentação da investigação anterior havia identificado o prontuário 12470, correspondente ao paciente_id = 12488, como caso-modelo para o resgate de pacientes sem atendimento anterior.
+A estrutura observada era:
+    • Um registro na tabela atendimentos.
+    • Atendimento com status AND — em andamento.
+    • data_inicio = 2026-09-16.
+    • Nenhum registro correspondente em atendimento_agenda.
+    • Nenhum agendamento associado.
+    • Nenhum registro em agendaprimeiroatendimento.
+    • Nenhum registro de familiares relacionado ao caso.
+    • responsavel_id = NULL.
+    • supervisor_id = NULL.
+O registro demonstra que um paciente pode possuir prontuário e atendimento formal sem que esse atendimento esteja ligado a uma sessão ou a um primeiro atendimento ainda existente.
+O usuário reafirmou que esse era o modelo a reproduzir no fluxo de resgate. A decisão não deveria ser baseada na suposição de que os responsáveis da primeira sessão precisariam ser copiados para o vínculo clínico.
+Isso não significa que o atendimento criado pelo E5 seja idêntico, em toda a sua história, ao caso-modelo. Significa que, para a criação do vínculo clínico inicial do paciente resgatado, a estrutura a reproduzir quanto aos campos de responsável e supervisor era NULL/NULL, preservando os demais registros próprios do agendamento que seria criado.
+5. Consultas ao PostgreSQL e ao Firebird
+5.1. Primeira verificação no PostgreSQL
+Foi executada uma consulta de distribuição dos registros de atendimentos, agrupando-os conforme o preenchimento de responsavel_id e supervisor_id.
+A consulta também listou uma amostra de atendimentos com pelo menos um dos campos preenchidos, para permitir a inspeção dos registros mais recentes.
+O resultado apresentado mostrava dois grupos:
+Situação	Quantidade inicialmente observada
+responsavel_id = NULL e supervisor_id = NULL	5.586
+Ambos os campos preenchidos	186
+Total efetivo no PostgreSQL nessa consulta	5.772
+A amostra de registros preenchidos revelou três atendimentos provenientes dos testes recentes do E5:
+Atendimento	Paciente	Responsável	Supervisor	Data de início
+5849	11663	8	17	03/06/2022
+5850	2	8	17	09/10/2026
+5851	1182	8	17	09/10/2026
+Os três registros haviam sido criados pela lógica de resgate. Os campos foram preenchidos com o responsável e o supervisor do agendamento, porque essa era a implementação então vigente.
+Os registros históricos restantes precisavam ser distinguidos dos três testes para evitar que o comportamento introduzido pela implementação nova fosse confundido com o comportamento herdado.
+Uma correção aritmética é importante para a documentação: a soma de 5.586 com 186 é 5.772, e não 5.769. O total de 5.769 corresponde à contagem observada no Firebird. O PostgreSQL possuía três atendimentos adicionais oriundos dos testes recentes. Essa diferença foi esclarecida pela própria identificação dos registros 5849, 5850 e 5851 e não deve ser tratada como uma divergência inexplicada da migração.
+5.2. Primeira tentativa de consulta ao Firebird e correção
+A primeira consulta preparada para o Firebird utilizava a tabela LEG_ATENDIMENTO. A execução falhou porque essa tabela não existe com esse nome no banco Firebird consultado.
+O erro decorreu da mistura entre a nomenclatura da base de extração no PostgreSQL e a nomenclatura da base original. As tabelas com prefixo LEG_ pertencem à estrutura de legado no PostgreSQL; no Firebird, a tabela correspondente chama-se ATENDIMENTO.
+A consulta foi corrigida para utilizar ATENDIMENTO. Esse episódio ficou registrado como uma correção metodológica: consultas de validação precisam distinguir explicitamente a base de origem Firebird da base intermediária de extração no PostgreSQL.
+A consulta corrigida investigou:
+    1. A distribuição geral entre campos nulos e preenchidos.
+    2. A distribuição temporal dos registros com responsável ou supervisor.
+    3. A distribuição dos preenchimentos por status.
+    4. Uma amostra dos registros preenchidos, ordenada pelas datas.
+A execução corrigida permitiu prosseguir com a comparação.
+5.3. Resultado no Firebird
+No Firebird, o resultado apresentado foi:
+Situação	Quantidade
+ATERESPONSAVEL = NULL e ATESUPERVISOR = NULL	5.586
+Ambos os campos preenchidos	183
+Total	5.769
+Os registros preenchidos concentravam-se no período inicial de operação do sistema. A análise temporal identificou registros datados de 2006 e 2007, além de dois registros com anos anômalos, 2207 e 3007, tratados como prováveis erros históricos de digitação e não como evidência de utilização moderna dos campos.
+A distribuição por status também não indicou uma regra contemporânea que justificasse o preenchimento. Os 183 registros estavam distribuídos por diferentes status, sem que essa distribuição, por si só, caracterizasse um fluxo de negócio moderno.
+O achado central foi que, na base Firebird consultada, não foi identificado preenchimento moderno de ATERESPONSAVEL e ATESUPERVISOR. Os registros com esses campos preenchidos eram compatíveis com um resíduo histórico do período inicial do sistema, enquanto o comportamento posterior era de campos nulos.
+Essa constatação confirmou a necessidade de alinhar o E5 ao comportamento observado, em vez de propagar para os novos registros um preenchimento que a investigação não encontrou no fluxo moderno.
+5.4. Reconciliação entre as duas bases
+A comparação final ficou assim:
+Base ou etapa	Campos nulos/nulos	Campos preenchidos/preenchidos	Total
+Firebird original	5.586	183	5.769
+PostgreSQL, antes de corrigir os testes	5.586	186	5.772
+PostgreSQL, depois de corrigir os testes	5.589	183	5.772
+A diferença de três registros entre o total do Firebird e o total do PostgreSQL corresponde aos três atendimentos de teste criados pelo E5. Eles continuaram existindo no PostgreSQL, mas seus campos de responsável e supervisor foram corrigidos para NULL.
+Dessa maneira, a correção preservou os dados históricos e corrigiu apenas o efeito introduzido pelos testes recentes.
+6. Decisão: manter as colunas e documentar sua natureza histórica
+Após revisar o código e comparar os dados, o usuário decidiu seguir a Opção B, com a seguinte orientação complementar: manter as colunas e documentar, sem removê-las do modelo.
+A decisão se fundamentou em quatro elementos convergentes:
+    1. Caso-modelo: o prontuário 12470 possui atendimento com responsavel_id = NULL e supervisor_id = NULL.
+    2. Comportamento do legado: a consulta ao Firebird não identificou uso moderno desses campos; os preenchimentos encontrados eram históricos.
+    3. Simetria entre os fluxos: o endpoint POST /agenda/converter-paciente, da etapa E6, já criava atendimento sem informar esses campos.
+    4. Preservação do modelo: as colunas permanecem no banco e os 183 registros históricos preenchidos não devem ser eliminados ou alterados em razão da implementação nova.
+A investigação também corrigiu uma formulação anterior excessivamente ampla. Os campos não devem ser considerados simplesmente “mortos”, tampouco se deve concluir que a ausência desses valores em atendimentos elimina os vínculos entre pacientes, responsáveis e supervisores.
+O que foi constatado é mais preciso: o fluxo moderno não deve preencher esses dois campos ao criar os novos atendimentos do E5, embora as colunas continuem existindo e conservando seus valores históricos.
+A fonte principal da responsabilidade operacional pela sessão continua sendo agendamentos, complementada por agenda_responsaveis quando houver responsáveis adicionais. A proteção contra exclusão permanece apoiada nos vínculos examinados por excluir_colaborador; a rotina de reatribuição permanece intacta.
+6.1. O que a decisão altera
+A mudança se restringe ao INSERT de atendimentos no endpoint POST /agenda/novo-agendamento, no caminho em que é necessário criar um novo atendimento.
+O comando passaria a ser:
+INSERT INTO atendimentos
+    (paciente_id, status_id, data_inicio)
+VALUES (%s, %s, %s)
+RETURNING id
+Os campos responsavel_id e supervisor_id deixam de ser informados e, portanto, permanecem NULL nos novos registros, conforme o comportamento esperado.
+6.2. O que a decisão não altera
+A Opção B não envolve:
+    • Excluir as colunas do banco.
+    • Alterar a estrutura física ou as restrições do esquema.
+    • Atualizar indiscriminadamente os atendimentos históricos.
+    • Modificar os vínculos de responsáveis ou supervisores nos agendamentos.
+    • Modificar os responsáveis adicionais registrados em agenda_responsaveis.
+    • Alterar excluir_colaborador.
+    • Alterar a função de reatribuição de colaboradores.
+    • Remover a proteção que impede a exclusão de colaboradores vinculados.
+    • Modificar o endpoint de conversão de pacientes da etapa E6, que já utiliza a inserção com três campos.
+A decisão foi, portanto, uma correção localizada de comportamento, e não uma reformulação do modelo de dados.
+7. A

@@ -1,0 +1,220 @@
+ comparação entre os bancos Firebird e PostgreSQL permitiu identificar a origem dos oito casos.
+O Firebird original possuía um mecanismo destinado a excluir atendimentos sem agendamentos associados (AA = 0).
+Esse mecanismo funcionou para a maioria dos registros, mas não eliminou todos os casos:
+    • Em cinco pacientes, a limpeza histórica não foi realizada;
+    • Em outros três, a exclusão não podia ocorrer porque ambos os atendimentos possuíam sessões vinculadas.
+Dessa forma, os oito pacientes permaneceram com dois atendimentos no histórico.
+A investigação concluiu que esses registros não deveriam ser tratados indiscriminadamente como erros de dados ou eliminados. Eram resíduos de um comportamento histórico legítimo, que precisavam ser compreendidos antes de qualquer intervenção.
+Os oito pacientes identificados foram:
+469, 559, 1983, 5557, 9343, 9632, 9806, 9807
+47.5.3. Regra de seleção do atendimento oficial
+A decisão adotada foi assegurar que a leitura apresentasse apenas um atendimento por paciente, preservando integralmente os registros originais no banco.
+Quando existem dois atendimentos para o mesmo paciente, a seleção segue esta prioridade:
+    1. Escolher o atendimento que possua a sessão (AA) mais recente;
+    2. Se nenhum dos dois tiver sessão, escolher o atendimento de maior ID, considerado o mais recentemente criado;
+    3. Preservar o outro atendimento no banco, sem exclusão física. Ele deixa de aparecer nas telas que adotam a regra de leitura 1:1.
+A decisão foi fundamentada na necessidade de apresentar uma situação única por paciente, sem destruir informações históricas.
+47.5.4. Identificação dos atendimentos escolhidos e preservados
+A investigação permitiu registrar os pares de atendimentos encontrados:
+Paciente	Atendimento apresentado	Status	Atendimento preservado, não exibido	Status
+469	357	AND	309	ENF
+559	408	AND	404	CAN
+1983	912	ALT	1634	AND
+5557	1323	ALT	1542	AND
+9343	2685	ENO	3019	ENO
+9632	2984	AND	2882	ALT
+9806	3161	CAN	3163	CAN
+9807	3160	CAN	3164	CAN
+Os atendimentos da coluna de registros preservados continuam no PostgreSQL. A alteração afeta a apresentação dos dados, não a existência dos registros.
+47.5.5. Alteração da view vw_situacao_pacientes
+A primeira alteração técnica foi realizada em criar_novo_db_cenps.py.
+A definição anterior da view fazia JOIN direto entre pacientes e atendimentos. Quando um paciente possuía dois atendimentos, a view naturalmente retornava duas linhas.
+A nova estrutura introduziu dois CTEs.
+CTE ultima_por_atend
+Agrupa os vínculos de atendimento_agenda e calcula MAX(a.data) para cada atendimento_id.
+O objetivo é identificar a data da sessão mais recente vinculada individualmente a cada atendimento, em vez de considerar apenas a última sessão geral do paciente.
+CTE atendimento_escolhido
+Utiliza DISTINCT ON (at.paciente_id) para selecionar um único atendimento por paciente.
+A ordenação adotada é:
+    • at.paciente_id;
+    • ua.ultima_data DESC NULLS LAST;
+    • at.id DESC.
+Essa ordenação prioriza o atendimento com a sessão mais recente e utiliza o maior ID como critério de desempate ou como escolha quando não há sessão vinculada.
+O SELECT final passou a utilizar atendimento_escolhido em vez de fazer JOIN diretamente com todos os registros da tabela atendimentos.
+A lógica existente para as demais informações da view foi preservada, incluindo a data de início do atendimento, a situação e os dados da última sessão do paciente.
+47.5.6. Alteração da busca /cadastros/atendimentos/busca
+A segunda alteração foi aplicada em main.py.
+A busca possui dois ramos:
+    • Pesquisa por prontuário exato;
+    • Pesquisa por nome e/ou situação do atendimento.
+Ambos receberam a mesma regra de seleção de atendimento oficial, por meio de uma condição:
+at.id IN (SELECT DISTINCT ON ...)
+A subconsulta utiliza a mesma ordenação aplicada à view, impedindo que a busca por prontuário ou por nome/status volte a apresentar duplicidades que já foram eliminadas da leitura da situação do paciente.
+A alteração foi aplicada aos dois ramos, evitando que a correção existisse apenas em uma modalidade de pesquisa.
+47.5.7. Aplicação da view na base viva
+Após a alteração dos arquivos, foi necessário atualizar a view existente no banco operacional.
+Para respeitar a política de DDL do projeto, o SQL foi extraído diretamente do trecho atualizado de criar_novo_db_cenps.py, sem redigitação manual.
+O procedimento conectou-se ao banco novo_db_cenps_20260921, executou a definição da view e confirmou a aplicação de vw_situacao_pacientes.
+Antes disso, os arquivos criar_novo_db_cenps.py e main.py receberam backups individuais.
+As validações de código também foram executadas:
+    • python3 -m py_compile main.py;
+    • Validação da aplicação do SQL na base viva.
+47.5.8. Validação da view e da busca
+A verificação inicial por SQL confirmou os resultados esperados.
+Verificação	Antes	Depois	Resultado
+Total de registros em vw_situacao_pacientes	5.812	5.804	-8
+Registros dos oito pacientes na view	16	8	Um por paciente
+Situação Alta	1.537	1.536	-1
+Situação Cancelado	2.501	2.498	-3
+Situação Em andamento	1.209	1.207	-2
+Encaminhamento Fila de Espera	247	246	-1
+Encaminhamento Outro Local	318	317	-1
+Também foi esclarecida uma diferença que surgiu durante os testes HTTP.
+Dois endpoints relacionados à situação dos pacientes aplicam, por padrão, um filtro de datas correspondente ao mês corrente quando o operador não informa um intervalo.
+Por isso, a consulta HTTP retornou 11 pacientes, enquanto o SQL direto na view retornou 5.812.
+Não havia inconsistência: os valores representavam universos diferentes. O primeiro resultado considerava somente pacientes com última sessão no mês corrente; o segundo representava o total da view sem filtro temporal.
+A verificação definitiva da view foi feita diretamente no banco, evitando confundir a regra de data dos endpoints com a quantidade geral de registros.
+47.5.9. Validação HTTP da busca de atendimentos
+Após a aplicação da view e do patch no backend, foram executados três testes HTTP.
+Teste	Resultado esperado	Resultado obtido
+Prontuário 7754 — paciente 1983	Um atendimento, ID 912	Total 1, ID 912, Alta
+Prontuário 1021 — paciente 469	Um atendimento, ID 357	Total 1, ID 357, Em andamento
+Busca por nome Maria, limite 5	Resultados sem duplicidade de paciente	Cinco resultados, com prontuários distintos
+Os três testes passaram.
+O primeiro confirmou que o sistema apresentava o atendimento 912, em vez do 1634, que permaneceu preservado no banco.
+O segundo confirmou a apresentação do atendimento 357, em vez do 309.
+O terceiro confirmou que o ramo de pesquisa por nome, sem prontuário informado, também respeitava a regra de seleção e não introduzia duplicidades.
+Resultado: Item 5 concluído. A causa histórica foi identificada, os dados foram preservados, a view foi corrigida, a busca recebeu a mesma regra e os testes SQL e HTTP confirmaram o comportamento esperado.
+47.5.10. Decisões não aplicadas e pendência de apresentação
+Duas decisões importantes foram registradas.
+Não criar constraint UNIQUE(paciente_id)
+A imposição de uma restrição única na tabela atendimentos não foi realizada. Os oito casos históricos impediriam a aplicação da constraint, e a eliminação física dos registros não foi aprovada.
+A regra adotada foi preservar os dois atendimentos no banco e apresentar apenas um na leitura.
+Possibilidade futura de informar atendimentos adicionais
+A busca passa a apresentar somente o atendimento oficial. Foi registrada como possibilidade futura uma indicação visual, por exemplo um badge 2 atend., para informar que existem outros atendimentos preservados para aquele paciente.
+Essa extensão não foi implementada. Permanece como decisão futura de produto.
+47.6. Proteção da operação Limpar Frequência
+Outro item registrado como concluído na consolidação final da jornada foi a proteção da operação Limpar Frequência.
+A situação envolvia 50 casos com vínculos corrompidos. Nesses registros, a operação não deveria permanecer disponível como se a estrutura de dados fosse normal, pois poderia alterar indevidamente informações cuja relação histórica já apresentava problemas.
+A proteção foi aplicada em duas camadas:
+Frontend — ModalFrequencia.tsx
+O botão Limpar passou a ficar desabilitado nos casos identificados, acompanhado de tooltip explicativo.
+Backend — main.py
+Foi acrescentada também uma proteção no backend, impedindo que a operação fosse executada nesses casos mesmo que a chamada fosse realizada fora da interface normal.
+A decisão de proteger as duas camadas evita que a regra dependa exclusivamente do estado visual do botão.
+O resumo de encerramento da conversa registra essa frente como concluída: o botão deixou de ser clicável nos 50 casos e o backend passou a bloquear a operação.
+O material disponível, entretanto, não apresenta uma relação individual dos 50 registros nem uma tabela específica de testes para essa alteração. Esses detalhes não foram acrescentados artificialmente a este registro.
+47.7. Atualização da documentação — seção 6.29
+47.7.1. Necessidade de registrar a regra descoberta
+A investigação da tabela ATENDIMENTO produziu uma decisão de negócio relevante, que não poderia permanecer apenas no código ou na memória da sessão.
+A regra de leitura 1:1 por paciente precisava ser registrada no mecanismo de contextualização do projeto, de maneira que futuras alterações na view, na busca ou nos relatórios respeitassem a mesma interpretação dos dados históricos.
+Foi proposta, portanto, a inclusão da seção:
+6.29. Regra 1:1 por paciente na leitura (09/11/2026)
+47.7.2. Conteúdo incorporado
+A nova seção documenta:
+    • O problema das duplicidades de atendimento;
+    • A causa histórica associada ao mecanismo de exclusão de atendimentos sem AA no Firebird;
+    • A identificação dos oito pacientes;
+    • A regra de escolha do atendimento oficial;
+    • A decisão de preservar os registros não escolhidos;
+    • As alterações em vw_situacao_pacientes;
+    • As alterações nos dois ramos de /cadastros/atendimentos/busca;
+    • A aplicação da view na base viva;
+    • Os resultados de validação antes e depois;
+    • Os IDs dos atendimentos escolhidos e dos preservados;
+    • A decisão de não aplicar UNIQUE(paciente_id);
+    • A possibilidade futura de informar visualmente a existência de outros atendimentos.
+A documentação também registra que a busca apresenta somente o atendimento considerado oficial, deixando aberta a possibilidade de uma indicação visual futura.
+47.7.3. Aplicação no gerar_contexto_ia.sh
+Foi preparada uma extensão do arquivo gerar_contexto_ia.sh, inserindo a seção 6.29 antes da seção 7 — ÁRVORE DO PROJETO.
+O patch foi realizado por substituição controlada da âncora da seção 7, exigindo que ela aparecesse exatamente uma vez.
+Após a inserção, foram executadas:
+    • Validação sintática com bash -n gerar_contexto_ia.sh;
+    • Regeneração do IA_CONTEXT_ATUAL.txt;
+    • Verificação da presença da seção 6.29;
+    • Verificação da presença da sequência dos oito IDs dos pacientes.
+Todos os resultados foram confirmados.
+47.7.4. Resultado da regeneração
+O contexto técnico foi gerado em 09/11/2026 às 17:55:42.
+Indicador	Resultado
+Tamanho informado pelo gerador	888 KB
+Linhas	22.980
+Seção 6.29 encontrada	1 ocorrência
+Sequência dos oito IDs encontrada	1 ocorrência
+Validação bash -n	Aprovada
+A documentação da nova regra foi, portanto, incorporada ao contexto gerado.
+47.8. Consolidação dos resultados da jornada
+Ao final da conversa, cinco frentes estavam resolvidas ou encerradas por decisão:
+Item	Situação anterior	Resultado
+Familiares no retorno	Lista limitada aos familiares da sessão original	Lista completa, com pré-seleção dos familiares originais
+Limpar Frequência	Operação disponível nos 50 casos corrompidos	Botão desabilitado com tooltip e bloqueio no backend
+Item 9 — </Group>	Anotação de fechamento aparentemente órfão	Estrutura verificada e normalizada em Colaboradores.tsx
+Item 3 — mensagem INCONS	Texto considerado genérico para dois fenômenos	Alteração considerada desnecessária; sem patch
+Item 5 — tabela ATENDIMENTO	Duplicidades históricas sem regra uniforme de leitura	Causa identificada, regra 1:1 aplicada e validada
+O Item 6 — revisão das cinco seções do painel de diagnóstico — não foi iniciado nesta jornada. Permaneceu no backlog.
+47.9. Pendências e limites do fechamento
+47.9.1. Backup de nível 3
+Após a regeneração do contexto, foi preparado o procedimento para o backup final:
+bash ~/projetos/cenps/bkp_projeto_cenps.sh
+As respostas previstas foram:
+Opção	Resposta
+Nível de verificação	3 — completa
+Incluir Firebird	N
+Incluir frontend	S
+Incluir backend	S
+O backup deveria abranger:
+    • main.py, incluindo a busca com DISTINCT ON e o bloqueio da operação Limpar Frequência;
+    • criar_novo_db_cenps.py, com a view vw_situacao_pacientes reescrita;
+    • ModalFrequencia.tsx, com o bloqueio do botão Limpar;
+    • FormNovoAgendamento.tsx, com familiares completos no retorno;
+    • Colaboradores.tsx, com a normalização estrutural;
+    • gerar_contexto_ia.sh, incluindo a documentação 6.28 retroativa e a nova seção 6.29;
+    • A base novo_db_cenps_20260921, com a view atualizada.
+Situação: a execução do backup foi solicitada, mas o material termina antes de apresentar o resultado do script. Portanto, não há confirmação documental de que o backup de nível 3 tenha sido concluído ou validado.
+47.9.2. Revisão das cinco seções do diagnóstico
+A revisão das cinco seções do painel de diagnóstico permaneceu pendente.
+A atividade envolve conferir fontes de dados, relações, precisão e colunas apresentadas. O registro anterior já havia apontado a existência de informações consideradas estranhas, desnecessárias ou imprecisas.
+O trabalho não foi iniciado nesta jornada, tendo sido preservado no backlog para investigação própria.
+47.9.3. Demais itens do backlog
+Ao final, foram destacados como possíveis continuidades:
+    • Item 2 — sobreposição da mesma pessoa em horários iguais, com alerta na Agenda do Dia, sem bloqueio;
+    • Item 4 — card de PA com vinculação cruzada no painel do Legado;
+    • Item 6 — revisão das cinco seções de diagnóstico;
+    • Item 8 — reconciliação das regras de inconsistência entre vw_agendamento_categoria e inconsistencias.ts.
+A recomendação registrada foi priorizar a revisão das cinco seções de diagnóstico em uma sessão própria, por se tratar de uma investigação mais extensa e potencialmente reveladora de problemas na interpretação dos dados.
+47.10. Conclusão
+A continuidade do backlog produziu alterações relevantes tanto na experiência operacional quanto na integridade da leitura dos dados históricos.
+A funcionalidade de familiares no retorno passou a oferecer a relação completa de familiares cadastrados, preservando a pré-seleção dos participantes originais. A operação Limpar Frequência recebeu proteção adicional para os casos em que os vínculos existentes não permitem uma execução segura. O trecho de Colaboradores.tsx foi normalizado após a constatação de que o fechamento considerado órfão estava, na realidade, associado a uma abertura válida.
+A investigação mais significativa foi a da tabela ATENDIMENTO. Em vez de eliminar os oito casos históricos que apresentavam duplicidade, foi reconstruída a causa de sua existência e adotada uma regra de leitura que preserva integralmente os registros, mas apresenta um único atendimento oficial por paciente. Essa regra foi implementada tanto na view quanto na busca de atendimentos, aplicada na base viva e validada por consultas SQL e testes HTTP.
+A decisão de não alterar a mensagem INCONS também reforçou a necessidade de avaliar o comportamento efetivamente percebido pelo operador antes de modificar o código. Uma distinção textual tecnicamente possível não justificaria uma alteração se não houvesse um problema concreto na interface operacional.
+Por fim, a seção 6.29 foi incorporada ao contexto técnico, consolidando a descoberta e os critérios adotados. O único ponto de fechamento que não pode ser considerado concluído com base no material recebido é o backup de nível 3, cuja execução ainda precisa ser confirmada.
+A orientação metodológica reforçada nesta jornada foi a de que a leitura do sistema deve respeitar a história dos dados, sem transformar automaticamente irregularidades históricas em erros a serem apagados. A regra correta foi reconstruída a partir da investigação dos registros e de suas relações, preservando o banco e corrigindo apenas a forma como as informações são apresentadas.
+
+Capítulo 48 — Continuidade do backlog e revisão do Painel de Diagnóstico do Legado
+Data: 10/11/2026
+48.1. Retomada dos trabalhos e definição das frentes
+A sessão começou com a recuperação do contexto geral do projeto CENPS. Foram retomados o diário de desenvolvimento, o arquivo IA_CONTEXT_ATUAL.txt, as orientações do LEIA-ME.txt e os arquivos que representam o código efetivamente utilizado pelo sistema.
+A revisão teve como objetivo distinguir o histórico de decisões do estado atual da implementação, evitando tratar registros antigos do diário como se necessariamente ainda correspondessem à estrutura vigente do código.
+Com o encerramento do trabalho referente a 05/11 já confirmado, a sessão foi direcionada ao backlog. A lista de pendências contemplava funcionalidades, inconsistências de dados, revisão do Painel de Diagnóstico do Legado, débitos técnicos, segurança, preparação para produção e melhorias estéticas.
+A sequência inicialmente escolhida foi:
+    1. Concluir a funcionalidade de familiares no retorno, cuja investigação já havia começado.
+    2. Revisar o bloco de JSX de Colaboradores.tsx, anteriormente registrado como possível fechamento órfão de <Group>.
+    3. Retomar a mensagem de inconsistência INCONS.
+A terceira frente acabou sendo adiada quando a revisão dos cards do Painel de Diagnóstico revelou um conjunto maior de questões de nomenclatura, abrangência, apresentação e fidelidade dos dados. O foco principal do dia passou a ser a revisão de três dos cinco cards: Agendamentos sem responsável registrado, Prontuário gerado por agendamento temporário e Primeiros Atendimentos Mantidos sem Gerar Prontuário.
+48.2. Familiares no retorno
+Status: concluído e testado.
+A funcionalidade de retorno utiliza o componente FormNovoAgendamento.tsx, também empregado no fluxo regular de criação de agendamentos.
+O problema identificado estava na consulta do backend: a lista de familiares era obtida a partir da tabela atendimento_familiares, por meio de um INNER JOIN com familiares. Assim, o retorno apresentava somente os familiares vinculados ao atendimento e ao agendamento originais. Outros familiares cadastrados para o paciente não apareciam.
+O comportamento desejado foi definido com duas condições distintas:
+    • Todos os familiares cadastrados para o paciente devem ficar disponíveis para seleção.
+    • Somente os familiares que participaram da sessão original devem aparecer pré-selecionados.
+Alterações no backend
+Em main.py, a consulta foi modificada para partir da tabela familiares e utilizar LEFT JOIN com atendimento_familiares, relacionando familiar, atendimento e agendamento originais.
+Foi acrescentado o campo booleano estava_original, calculado pela existência ou não do vínculo correspondente.
+Também foi tratado o caso em que não existe atendimento_id: nessa situação, o backend consulta todos os familiares do paciente e retorna false para estava_original, pois não há atendimento original com o qual estabelecer a comparação.
+Os objetos retornados passaram a conter:
+    • familiar_id;
+    • nome;
+    • grau_parentesco;
+    • prontuario_hc;
+    • e

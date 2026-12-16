@@ -1,0 +1,179 @@
+ rowSpan, os filtros finais, o CSV, as informações complementares e as alterações de apresentação.
+Também foram incorporados à documentação:
+    • A nova ordem dos cinco cards;
+    • A uniformização da disposição dos números e links [Info];
+    • A remoção dos títulos duplicados nas cinco legendas;
+    • A retirada da chave covid_parent_n;
+    • A mudança do escopo do card 2, de 691 para 589 registros;
+    • A separação dos 104 registros de PA residual em agendamento regular;
+    • A anomalia dos dois AGECODIGO reutilizados, com a hipótese de reutilização de identificadores pelo Firebird.
+Correção da lista-resumo
+A auditoria mostrou que a primeira atualização da lista-resumo ainda mantinha o nome antigo do card 1. Depois de corrigido, foi identificado que o título do card 2 também permanecia desatualizado, apesar de a linha complementar já ter sido modificada.
+Os dois títulos foram corrigidos individualmente. A lista passou a representar os cinco nomes atuais e suas respectivas chaves e referências documentais.
+Auditoria dos nomes antigos
+Foi feita uma busca adicional por nomenclaturas anteriores, entre elas “Inconsistências em Grupo-família”, “Prontuário de atendimento não presencial”, “Registros de PA sem agendamento”, “Cadastro sem primeiro atendimento” e “PA não convertido”.
+As ocorrências restantes foram examinadas individualmente. Elas se encontravam em registros históricos dos fenômenos, glossário, explicações da Busca Geral, critérios técnicos ou trechos que documentam explicitamente a renomeação de um card.
+Essas referências não representam títulos atuais incorretos e foram preservadas. Ao final da auditoria, a lista-resumo e as identificações atuais dos cards estavam alinhadas.
+O comando bash -n gerar_contexto_ia.sh foi aprovado após as alterações. O material, entretanto, não apresenta a confirmação de uma nova execução do gerador para atualizar o arquivo IA_CONTEXT_ATUAL.txt. A regeneração e a conferência do arquivo resultante permanecem como verificação documental.
+48.10. Estado consolidado ao final do dia
+Itens concluídos
+Frente	Resultado
+Familiares no retorno	Implementação concluída e testes no navegador aprovados
+Colaboradores	Bloco JSX normalizado; compilação aprovada
+Card 1 — sem responsável	Escopo ampliado, endpoint, componente, resposta, tabela e CSV revisados
+Card 2 — agendamento temporário	Escopo reavaliado, anomalias investigadas, informações e apresentação revisadas
+Card 5 — PA mantido sem prontuário	Consulta e apresentação reestruturadas; API validada
+Ordem dos cards	Alterada para 1, 2, 5, 3, 4
+Altura dos cards	Layout uniformizado
+Modais [Info]	Títulos repetidos removidos das cinco legendas
+DateInputBR	defaultDate incorporado e TypeScript validado
+Documentação	Seção 6.34 criada; lista-resumo e nomenclaturas auditadas
+Pendências imediatas
+    1. Executar o backup de nível 3.
+    2. Confirmar a atualização do IA_CONTEXT_ATUAL.txt após a inclusão da seção 6.34.
+    3. Revisar os cards 3 e 4 para concluir a revisão dos cinco cards do Painel de Diagnóstico.
+    4. Confirmar visualmente o novo comportamento do calendário DateInputBR.
+Descobertas incorporadas ao backlog
+A investigação do card 2 acrescentou duas frentes:
+    • PA residual em agendamento regular: 104 registros retirados do escopo do card de agendamentos temporários, por representarem outro fenômeno.
+    • Reutilização de AGECODIGO no Firebird: investigação futura dos casos 140835 e 141698. A hipótese de reutilização de identificadores após exclusão está documentada, mas ainda não foi comprovada definitivamente.
+Permanecem também as pendências anteriores: mensagem INCONS, alerta de sobreposição da mesma pessoa em horários iguais, card de PA com vinculação cruzada, investigação da tabela ATENDIMENTO, marcador de pacientes resgatados e reconciliação das regras de inconsistência entre backend e frontend.
+As frentes maiores de histórico e auditoria (E9), RBAC, preparação para produção e revisão estética global permanecem adiadas.
+48.11. Plano de trabalho para 11/11/2026
+1. Preservação do estado atual
+A primeira providência será executar o backup de nível 3, utilizando:
+cd ~/projetos/cenps && bash bkp_projeto_cenps.sh
+Na seleção do procedimento, a orientação registrada é:
+    • Verificação: nível 3;
+    • Firebird: s;
+    • Frontend: s;
+    • Backend: s.
+O backup não foi executado durante o dia 10/11. Portanto, nenhuma conclusão deverá ser registrada antes da confirmação efetiva do resultado do script.
+2. Concluir a revisão do Painel de Diagnóstico
+Card 3 — Primeiros Atendimentos Excluídos sem Gerar Prontuário
+    • Investigar se há agendamentos contendo múltiplos PAs;
+    • Caso existam, avaliar e aplicar rowSpan para as informações compartilhadas;
+    • Examinar a necessidade de manter o filtro de frequência;
+    • Revisar o texto de [Info] segundo o padrão dos cards já revisados;
+    • Confirmar a exportação CSV, que já inclui Agend. ID.
+Card 4 — Cadastro sem atendimento registrado
+    • Revisar as colunas efetivamente necessárias;
+    • Confirmar a ausência de observacoes no JSON;
+    • Conferir a ordenação das anomalias, com nome vazio ou prontuário igual a zero ao final;
+    • Revisar o texto de [Info];
+    • Avaliar se os filtros de nome, prontuário e ano são todos necessários ou se algum pode ser removido.
+O resultado esperado é concluir a revisão dos cinco cards, encerrando a pendência de revisão do Painel de Diagnóstico.
+3. Verificações complementares
+    • Testar o DateInputBR com uma data distante, como 27/03/2026, e confirmar que o calendário abre em março de 2026;
+    • Abrir o calendário com o campo vazio e confirmar que continua iniciando no mês atual;
+    • Repetir o teste em outra tela, inclusive com data de ano antigo;
+    • Regenerar o IA_CONTEXT_ATUAL.txt por meio de gerar_contexto_ia.sh, caso ainda não tenha sido atualizado, e confirmar a presença da seção 6.34 e da lista-resumo corrigida.
+4. Retomada do backlog funcional e técnico
+Após concluir os cards 3 e 4, a sequência recomendada é:
+    1. Retomar a mensagem INCONS, que já havia sido mapeada e foi adiada durante a revisão do painel;
+    2. Investigar a tabela ATENDIMENTO, verificando quando e como é escrita no PostgreSQL e comparando o comportamento com o Firebird;
+    3. Reconciliar as regras de inconsistência entre vw_agendamento_categoria, no backend, e inconsistencias.ts, no frontend.
+A investigação de ATENDIMENTO deverá orientar decisões posteriores sobre o marcador de pacientes resgatados, as regras de inconsistência e o alerta de sobreposição de pessoas em horários coincidentes.
+As duas novas descobertas — PA residual em agendamento regular e reutilização de AGECODIGO — ficam registradas para investigação própria, sem bloquear a conclusão dos cinco cards atuais.
+
+Conclusão
+O dia 10/11/2026 concentrou-se na retomada do backlog, na conclusão de duas correções funcionais e, principalmente, na revisão aprofundada de três cards do Painel de Diagnóstico do Legado. O trabalho não se limitou à atualização de nomenclaturas: houve ampliação de escopo, exclusão de classificações inadequadas, investigação de relações históricas, correção de informações potencialmente enganosas e reconstrução da apresentação de dados.
+Também foram concluídas melhorias gerais de disposição dos cards, dos modais de informação e do calendário compartilhado, além da atualização e auditoria da documentação.
+Ao final do dia, os cards 1, 2 e 5 estavam revisados; os cards 3 e 4 permaneciam funcionais, mas aguardavam revisão fina. O script de documentação estava atualizado e com sintaxe validada. O backup de nível 3 ainda não havia sido executado, constituindo a principal providência de preservação para a retomada dos trabalhos.
+
+Capítulo 49 — Consolidação das regras de inconsistência, proteção contra sobreposição de pessoas e ajustes operacionais
+Data: 11/11/2026
+49.1. Retomada dos trabalhos e preservação inicial
+A sessão começou com a retomada do estado alcançado em 10/11/2026. A prioridade inicial era executar um backup de nível 3 antes de prosseguir com a revisão final do Painel de Diagnóstico do Legado.
+O backup inicial foi realizado, incluindo as opções de preservação do Firebird, frontend e backend.
+Na sequência, foi retomada a pendência de conferir se os cards 3 e 4 do Painel de Diagnóstico estavam efetivamente documentados de acordo com o código atual. O trabalho já havia sido executado em dias anteriores; portanto, a tarefa deste dia não consistia em revisar novamente as telas nem em propor alterações, mas exclusivamente em verificar a correspondência entre a documentação e a implementação.
+Essa distinção foi importante porque, durante a primeira análise, surgiu uma proposta de retirar colunas e modificar a apresentação do card 3. A proposta foi expressamente rejeitada. O usuário esclareceu que as telas já haviam sido revisadas e que não havia justificativa para continuar gastando tempo nessa frente marginal. A partir dessa orientação, o trabalho foi limitado à verificação documental.
+49.2. Verificação documental dos cards 3 e 4 do Painel de Diagnóstico
+49.2.1. Card 3 — Primeiros Atendimentos Excluídos sem Gerar Prontuário
+A seção 6.32 do gerar_contexto_ia.sh foi comparada com o endpoint, o componente e a legenda [Info] efetivamente presentes no código.
+Foram conferidos os seguintes elementos:
+Elemento	Estado verificado
+Título	Primeiros Atendimentos Excluídos sem Gerar Prontuário
+Endpoint	/diagnostico/pa-excluido-sem-prontuario
+Componente	SecaoPAExcluidoSemProntuario
+Chave do resumo	pa_excluido_sem_prontuario
+Escopo	PA com virou_paciente=false e sem agendamento
+Quantidade documentada	130 casos
+Colunas da interface	Pront. HC, Nome no Primeiro Atendimento, Frequência e Posição
+Exportação CSV	Cinco colunas, incluindo Agend. ID
+Busca	Campo unificado para nome e prontuário HC
+Legenda [Info]	Conteúdo alinhado ao fenômeno e à apresentação atual
+A verificação confirmou que o endpoint, o componente, o escopo, as colunas e a exportação estavam de acordo com a seção 6.32.
+A busca permanece unificada: texto é utilizado para localizar o nome, enquanto a entrada numérica permite a pesquisa exata por prontuário HC. A coluna Frequência continua presente na interface e no CSV. Não há filtro independente de frequência na configuração atual.
+Foi identificada apenas uma pequena imprecisão de redação na documentação: a frase segundo a qual o filtro de frequência teria sido “removido” pode sugerir a existência de uma versão anterior com esse filtro. O código atual, entretanto, apresenta somente a busca unificada. A observação foi registrada, mas não motivou alteração, em respeito à decisão de não prolongar a revisão de uma área de importância marginal.
+A legenda [Info] também foi conferida. Seu conteúdo permanece organizado em torno do que se perdeu, do que sobrou, do caráter de fenômeno vivo, das informações de posição e frequência e da distribuição histórica.
+Resultado: seção 6.32 alinhada ao código atual. Nenhuma alteração de implementação ou documentação foi necessária.
+49.2.2. Card 4 — Cadastro sem atendimento registrado
+A seção 6.33 foi confrontada com o endpoint, o componente SecaoCadastroSemAtendimento e a respectiva legenda [Info].
+Elemento	Estado verificado
+Título	Cadastro sem atendimento registrado
+Endpoint	/diagnostico/cadastro-sem-atendimento
+Componente	SecaoCadastroSemAtendimento
+Chave do resumo	cadastro_sem_atendimento
+Escopo	Pacientes sem registro correspondente em atendimentos
+Colunas da interface	Oito
+Exportação CSV	Dez colunas
+Filtros	Busca por nome, prontuário exato e ano de inclusão
+Ordenação	Anomalias de nome vazio e prontuário 0/ausente ao final
+observacoes no JSON	Campo não retornado
+A tabela apresenta oito colunas: Prontuário, Pront. HC, Nome, Sexo, Nascimento, Inclusão, Telefone e Município.
+O CSV contém dez colunas, incluindo Paciente ID no início e Estado ao final.
+Foi conferido que observacoes não integra o objeto JSON devolvido pelo endpoint. A consulta SQL ainda seleciona p.observacoes, mas o dicionário que compõe a resposta não inclui esse campo. Assim, o comportamento documentado — remoção do campo da resposta — está correto, embora a coluna ainda seja carregada internamente pela consulta.
+Também foi confirmada a ordenação especial: registros com nome vazio ou prontuário igual a zero ou ausente são deslocados para o final da listagem.
+A legenda [Info] mantém a distinção entre a quantidade do snapshot legado e o número variável do PostgreSQL. O valor 6.648 é identificado como quantidade do Firebird em 21/09/2026, não como total atual. A explicação de que o fenômeno é vivo e varia conforme os pacientes passam a receber atendimento no sistema novo está coerente com a decisão de não fixar um número atual na legenda.
+A verificação também recuperou uma pendência antiga da tela PacienteDetalhe.tsx, referente ao desaparecimento da seção Observações quando o conteúdo era vazio ou nulo. Essa questão foi posteriormente resolvida neste mesmo dia e está registrada na seção 49.9.
+Resultado: seção 6.33 alinhada ao código atual, com a pendência de PacienteDetalhe.tsx posteriormente atualizada para resolvida.
+49.2.3. Encerramento da revisão do painel
+A conferência das chaves no Diagnostico.tsx confirmou a presença dos cinco cards na ordem já estabelecida:
+    1. sem_responsavel;
+    2. temporario_removido;
+    3. pa_mantido_sem_prontuario;
+    4. pa_excluido_sem_prontuario;
+    5. cadastro_sem_atendimento.
+Como os cards 1, 2 e 5 já haviam sido revisados em 10/11, a verificação dos cards 3 e 4 encerrou a pendência geral de revisão dos cinco cards.
+O item 6 do backlog foi, portanto, encerrado. Não houve alteração de código nos cards 3 e 4 neste dia.
+49.3. Item 4 — Vinculação cruzada de Primeiros Atendimentos: decisão de não criar o card
+O backlog anterior continha a proposta de criação de um card para investigar aproximadamente 1.398 casos de vinculação cruzada entre registros de Primeiro Atendimento e pacientes.
+Antes de qualquer implementação, o usuário questionou a própria natureza do fenômeno. A interpretação apresentada foi que os casos não representavam necessariamente erro operacional, bug do sistema novo ou falha do banco PostgreSQL. A hipótese era que resultassem do funcionamento do Firebird 1.5, que reutilizava linhas ou identificadores após exclusões. Dessa forma, uma busca posterior poderia encontrar uma associação que não correspondia à identidade original do registro.
+A questão foi examinada a partir do comportamento já implementado na Busca Geral do painel Legado.
+Foi confirmado que as ocorrências de vinculação cruzada já eram consideradas no comportamento de ocultação de determinados PAs convertidos. A presença do filtro evita que a Busca Geral apresente o paciente associado indevidamente ao PA como se fosse a pessoa correta.
+Também foi feita uma busca na documentação para verificar se a ideia de um futuro card havia sido formalmente incorporada ao gerar_contexto_ia.sh. A investigação mostrou que o card não havia sido documentado como funcionalidade planejada. As referências encontradas a aproximadamente 1.398 casos estavam relacionadas à explicação do comportamento da Busca Geral, e não à proposta de criação de um novo card.
+O usuário confirmou que, se a proposta não estava documentada, não havia necessidade de acrescentar texto explicando por que ela deixaria de existir. A orientação foi simplesmente não manter a ideia de card.
+Decisão final: item encerrado, sem criação de card, endpoint, componente ou nova seção documental.
+As referências ao fenômeno na seção 6.21 e no main.py foram mantidas, pois explicam um comportamento real do sistema: a ocultação de determinados PAs na Busca Geral para evitar que registros incorretamente associados sejam apresentados como pacientes legítimos.
+A hipótese sobre o funcionamento do Firebird foi preservada como explicação adotada para o fenômeno, sem transformá-la em uma conclusão técnica comprovada por uma investigação independente de todos os registros.
+49.4. Item 3 — INCONS: confirmação da regra e consolidação da implementação no frontend
+49.4.1. Origem da proposta de alteração da mensagem
+O item 3 do backlog sugeria melhorar a mensagem de inconsistência para distinguir dois cenários:
+    • Cenário A: paciente com frequência COMP, mas o agendamento não possui responsável registrado na relação utilizada pelo sistema.
+    • Cenário B: o agendamento possui um ou mais responsáveis registrados, mas nenhum deles possui frequência COMP.
+A proposta havia surgido porque a mensagem apresentada ao operador tratava as duas situações de maneira semelhante, embora a origem dos registros fosse diferente.
+O cenário A tem relação com os casos históricos identificados na seção 6.17: aproximadamente 65 agendamentos em que o campo de responsável no registro legado estava preenchido, mas não havia linha correspondente na relação agenda_responsaveis. A verificação empírica realizada em 04/11/2026 havia confirmado que esses registros correspondiam a atendimentos reais, cujo vínculo profissional se perdeu no legado.
+O cenário B é diferente: há responsáveis efetivamente registrados, mas todos possuem frequências diferentes de COMP, enquanto o paciente apresenta frequência de comparecimento. Nesse caso, o registro também representa uma inconsistência, pois o conjunto de frequências não é coerente.
+A sugestão original pretendia evitar que o operador interpretasse a ausência de responsável registrado como se fosse necessariamente uma falta do profissional.
+49.4.2. Onde a inconsistência pode ser visualizada
+A classificação INCONS é utilizada em diferentes telas e relatórios do sistema, com destaque para:
+    • Agenda do Dia;
+    • Agenda por Período;
+    • Atendimentos por Paciente;
+    • Atendimentos por Responsável;
+    • Atendimentos por Supervisor;
+    • Detalhamento de Atendimentos;
+    • Estatísticas Mensais, no indicador de registros inconsistentes.
+Nas telas que apresentam linhas de atendimento, a inconsistência é indicada visualmente pela linha vermelha. O objetivo da classificação é chamar a atenção do operador para que ele examine o registro e corrija a situação pertinente.
+49.4.3. Decisão sobre não distinguir os dois cenários
+Após a apresentação do histórico e da origem da proposta, o usuário concluiu que os dois cenários são, de fato, inconsistências.
+No cenário A, existe uma lacuna histórica de vínculo no banco legado. No cenário B, há um conflito entre as frequências registradas. Em ambos, o paciente apresenta COMP e não há responsável com frequência de comparecimento registrada.
+A decisão foi manter uma classificação única. Não é necessário criar duas mensagens, nem tratar o cenário A como se não fosse inconsistência. O operador pode verificar a linha e identificar a origem do problema na tela.
+Consequentemente, não houve alteração para distinguir as mensagens A e B. O item 3 foi encerrado sem a mudança de semântica originalmente sugerida.
+49.4.4. Diagnóstico da duplicação de regras no frontend
+Embora a mensagem não precisasse ser dividida, o diagnóstico revelou uma questão técnica independente: a lógica básica de detecção de inconsistências estava duplicada em três funções de frontend/src/utils/inconsistencias.ts.
+Função	Utilização	Dados disponíveis
+detectarInconsistenciasAgendamento	Extração de linhas dos relatórios de Atendimentos por Responsável e Supervisor	Booleano algum_responsavel_compareceu
+detectarInconsistenciasLista	Relatório de Agenda por Período	Lista completa ag.responsaveis
+classificarAgendamento	Agenda do Dia, Agenda por Período e Atendimentos por Paciente	Lista

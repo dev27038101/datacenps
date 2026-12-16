@@ -1,0 +1,323 @@
+ Agenda do Dia realizadas em 25/11 continuavam presentes:
+    • A operação de alteração do campo Aguardar? permanecia implementada;
+    • Os contadores das regras R1 e R2 continuavam presentes;
+    • A situação do atendimento continuava permitindo navegação para o cadastro correspondente, quando existia atendimento_id;
+    • As mensagens dos alertas vermelho e amarelo permaneciam com a redação definida;
+    • A seção 6.51 continuava registrada em gerar_contexto_ia.sh e havia sobrevivido à regeneração de IA_CONTEXT_ATUAL.txt;
+    • A verificação npx tsc -p tsconfig.app.json --noEmit retornou zero erros.
+Também foi confirmada a decisão de produto relativa ao login: após autenticação, o usuário deve sempre ser encaminhado para a Agenda do Dia, na data atual, mesmo que anteriormente estivesse tentando acessar outra rota. A perda do destino anterior (from) é intencional e não deve ser revertida.
+Essa verificação permitiu prosseguir sem reabrir as alterações consolidadas nos dias anteriores.
+2. Verificação da obsolescência de Disponibilidade.tsx
+Antes de avançar na Fase 2 da padronização das tabelas, foi examinada a possibilidade de a tela Disponibilidade.tsx já não fazer parte dos fluxos utilizados pelo sistema.
+Foram conferidos:
+    • O registro da rota em frontend/src/App.tsx;
+    • A presença da tela no menu;
+    • A existência de importações ou referências em outros arquivos do frontend.
+O resultado foi:
+Verificação	Resultado
+Rota em App.tsx	Existe: /agenda/disponibilidade
+Presença no menu	Não encontrada
+Outros importadores	Não encontrados
+Importação encontrada	Apenas em App.tsx
+A conclusão foi que a tela apresenta as características de código obsoleto: permanece registrada como rota, mas não está integrada ao menu e não possui outros pontos de utilização identificados.
+A decisão foi não investir na padronização desse arquivo. Ele foi mantido como está, aguardando a remoção futura, seguindo a mesma orientação já adotada para a página isolada HistoricoPaciente.tsx.
+3. Relatório Registro Diário — padronização da tabela de /relatorios/agenda-dia
+A primeira tela trabalhada foi:
+http://localhost:5173/relatorios/agenda-dia
+Arquivo:
+frontend/src/pages/Relatorios/AgendaDia.tsx
+A página corresponde ao relatório Registro Diário, diferente da Agenda operacional acessada por /agenda/dia.
+3.1. Identificação da estrutura e da restrição de rowSpan
+A tabela principal possui onze colunas e utiliza rowSpan para agrupar, em uma mesma linha visual, informações pertencentes ao agendamento que podem se estender por vários pacientes.
+Essa característica impede uma migração direta para TabelaPadrao, pois a estrutura atual depende de células que ocupam várias linhas.
+A decisão foi, portanto, manter a tabela Mantine <Table>, aplicando manualmente os padrões visuais adotados nas demais páginas.
+A legenda de frequências, por outro lado, é uma tabela simples, e sua padronização foi tratada separadamente.
+3.2. Padronização visual da tabela principal
+Foram introduzidos os seguintes elementos:
+    • className="tabela-padrao", para aproveitar o alinhamento de cabeçalhos definido pelo CSS do projeto;
+    • striped, para aplicar listras alternadas;
+    • highlightOnHover;
+    • withTableBorder e withColumnBorders;
+    • fz="sm", para a tipografia da tabela;
+    • table-layout: fixed, para estabilizar a distribuição das colunas.
+O withBorder do Paper externo foi retirado para evitar a duplicação de bordas com a própria tabela.
+Também foram ajustadas as células para seguir o padrão de alinhamento: informações numéricas, datas, horários e valores curtos centralizados; nomes e descrições mantidos à esquerda.
+Os badges de frequência do responsável e do paciente foram substituídos por texto simples, preservando as siglas correspondentes. A informação continua presente, mas deixa de receber uma moldura colorida em cada célula.
+O nome do paciente recebeu a apresentação tipográfica adotada nos relatórios, enquanto o retorno passou a utilizar a cor institucional cenps.8, em substituição ao tom teal.7.
+3.3. Distribuição das colunas
+A distribuição inicial foi revista após a análise visual da tabela.
+Foi definido que as três colunas de nomes — Responsável, Supervisor e Nome do Paciente — deveriam ter a mesma largura.
+Os campos com larguras mais previsíveis foram tratados como percentuais fixos:
+Coluna	Largura
+Hora	4%
+Sala	3%
+Frequência do responsável	5%
+Tipo de sessão	7%
+Prontuário	5%
+Prontuário HC	5%
+Frequência do paciente	5%
+Retorno	8%
+Subtotal fixo	42%
+Os 58% restantes foram divididos igualmente entre Responsável, Supervisor e Nome do Paciente, por meio da expressão:
+calc((100% - 42%) / 3)
+Assim, cada uma das três colunas passou a ocupar aproximadamente 19,33% da tabela.
+Essa solução substituiu a tentativa inicial de atribuir larguras diferentes aos nomes, baseada apenas nas dimensões anteriores em pixels.
+3.4. Legenda de frequências
+A tabela de legenda, com as colunas Sigla e Descrição, também foi padronizada.
+Foram aplicados:
+    • className="tabela-padrao";
+    • striped;
+    • fz="sm";
+    • alinhamento central para a sigla;
+    • alinhamento à esquerda para a descrição.
+A fonte de 12px anteriormente definida inline foi retirada.
+Em seguida, foi solicitado que a legenda não ocupasse toda a largura disponível. A solução adotada foi utilizar largura determinada pelo conteúdo, com Paper em fit-content, tabela em auto e coluna Sigla com largura mínima de 120px.
+O usuário avaliou o resultado visual como perfeito.
+Resultado: a tabela principal permaneceu com rowSpan e recebeu padronização visual manual. A legenda passou a ocupar apenas o espaço necessário ao seu conteúdo.
+4. Relatório Agenda por Período — extensão do padrão
+Na sequência, o mesmo trabalho foi aplicado ao relatório:
+/relatorios/agenda-periodo
+Arquivo:
+frontend/src/pages/Relatorios/AgendaPeriodo.tsx
+A estrutura também utiliza rowSpan, portanto foi mantida em Mantine <Table>, sem migração direta para TabelaPadrao.
+4.1. Padronização geral
+Foram aplicados os mesmos princípios utilizados no Registro Diário:
+    • Cabeçalho alinhado à esquerda pela classe tabela-padrao;
+    • Listras alternadas;
+    • Destaque ao passar o mouse;
+    • Bordas horizontais e verticais;
+    • Tipografia padronizada;
+    • table-layout: fixed;
+    • Remoção da borda redundante do Paper externo;
+    • Alinhamento manual das células conforme a natureza do dado;
+    • Frequências apresentadas como texto simples, sem badges.
+Também foi removido o alinhamento vertical ao topo das células agrupadas, permitindo o alinhamento vertical central.
+O nome do paciente e o retorno receberam as mesmas definições visuais adotadas no Registro Diário.
+4.2. Coluna Data e distribuição final
+Inicialmente, foi sugerido utilizar uma largura fixa em pixels para a coluna Data. O usuário corrigiu essa orientação: a data deveria ser proporcional, como as outras colunas.
+Depois de uma primeira estimativa, a largura foi reduzida para 5%, e o espaço restante foi redistribuído entre as três colunas de nomes.
+A configuração final ficou:
+Coluna	Largura
+Data	5%
+Hora	4%
+Sala	3%
+Frequência do responsável	5%
+Tipo de sessão	7%
+Prontuário	5%
+Prontuário HC	5%
+Frequência do paciente	5%
+Retorno	8%
+Subtotal fixo	47%
+Os 53% restantes foram divididos igualmente entre Responsável, Supervisor e Nome do Paciente:
+calc((100% - 47%) / 3)
+Cada uma dessas colunas passou a ocupar aproximadamente 17,67%.
+A solução foi considerada adequada pelo usuário.
+4.3. Legenda
+A legenda do relatório por período também passou a seguir o modelo compacto do Registro Diário, mantendo:
+    • Sigla com largura mínima de 120px;
+    • Descrição ocupando o espaço necessário;
+    • Tabela em largura automática;
+    • Alinhamento e tipografia padronizados.
+O resultado foi considerado satisfatório.
+Resultado: os relatórios diário e por período passaram a compartilhar os mesmos princípios de apresentação, preservando suas respectivas estruturas de agrupamento.
+5. Relatório Atendimentos por Paciente
+O trabalho seguinte foi direcionado para:
+/relatorios/atendimentos-paciente
+Arquivo:
+frontend/src/pages/Relatorios/AtendimentosPaciente.tsx
+A tela possui uma tabela de seleção do paciente e uma tabela principal de atendimentos.
+5.1. Tabela de seleção
+A tabela utilizada para localizar e selecionar pacientes foi organizada em três colunas:
+    • Prontuário;
+    • Nome;
+    • Ação.
+A distribuição proposta e aplicada foi de 10% para Prontuário, 80% para Nome e 10% para a ação Selecionar.
+A tabela passou a seguir o padrão manual de apresentação utilizado nas demais páginas, sem modificar o funcionamento da seleção.
+5.2. Tabela principal
+A tabela principal apresenta os atendimentos do paciente e mantém agrupamentos com rowSpan.
+Por isso, não foi migrada diretamente para TabelaPadrao. Foi aplicado o padrão visual manual:
+    • className="tabela-padrao";
+    • striped;
+    • highlightOnHover;
+    • bordas da tabela;
+    • fz="sm";
+    • table-layout: fixed;
+    • larguras percentuais;
+    • alinhamentos manuais.
+A distribuição definida foi:
+Coluna	Largura
+Data	6%
+Hora	5%
+Frequência do paciente	10%
+Atendimento Realizado? ou Frequência do responsável	10%
+Tipo de sessão	10%
+Responsável	29,5%
+Supervisor	29,5%
+Total	100%
+A coluna dinâmica de 10% é substituída conforme o modo de consolidação:
+    • No modo não consolidado, aparece Frequência do Responsável;
+    • No modo consolidado, aparece Atendimento Realizado?
+Dessa forma, as duas configurações mantêm a mesma distribuição total de larguras.
+A regra de apresentação dos badges de Atendimento Realizado foi preservada, com seus diferentes estados semânticos e tamanhos padronizados. A lógica de negócio não foi alterada.
+A alteração também preservou o componente compartilhado FiltrosRelatorio.tsx, evitando efeitos colaterais nas demais telas que o utilizam.
+5.3. Padronização dos campos de busca
+Foi identificada uma diferença entre os textos utilizados no formulário de seleção de paciente e aqueles já adotados em /cadastros/pacientes.
+Ajustes realizados em AtendimentosPaciente.tsx:
+Campo	Antes	Depois
+Nome	Nome	Nome do paciente
+Placeholder do nome	Nome do paciente	Busca parcial (ignora acentos)
+Prontuário	Número do prontuário	Exato
+Os novos textos alinham o formulário ao padrão de busca já utilizado no cadastro de pacientes.
+A alteração foi verificada com o compilador TypeScript, que retornou zero erros.
+6. Relatórios Atendimentos por Responsável e por Supervisor
+Foram trabalhadas as telas:
+    • /relatorios/atendimentos-responsavel;
+    • /relatorios/atendimentos-supervisor.
+Arquivos:
+    • frontend/src/pages/Relatorios/AtendimentosResponsavel.tsx;
+    • frontend/src/pages/Relatorios/AtendimentosSupervisor.tsx.
+As duas telas possuem estruturas espelhadas, embora apresentem agrupamentos diferentes.
+O relatório por responsável organiza os resultados por supervisor. O relatório por supervisor, por sua vez, organiza os resultados por responsável.
+Essa diferença de organização foi preservada.
+6.1. Padronização visual das tabelas
+As tabelas internas passaram a utilizar o padrão manual de apresentação:
+    • className="tabela-padrao";
+    • striped;
+    • highlightOnHover;
+    • withTableBorder;
+    • withColumnBorders;
+    • fz="sm";
+    • table-layout: fixed.
+O withBorder dos Paper que envolvem os grupos foi retirado para evitar duplicação de bordas com as tabelas internas.
+Os títulos de agrupamento, como Supervisor(a): ... e Responsável: ..., foram mantidos, pois identificam a divisão funcional dos resultados.
+Os estados de frequência que já eram apresentados como texto permaneceram assim. Os badges que ainda não utilizavam tamanho lg foram ajustados.
+As cores e a lógica de classificação de inconsistências também foram preservadas.
+6.2. Distribuição de colunas
+Foi adotada uma distribuição que funciona tanto no modo consolidado quanto no não consolidado.
+A configuração final ficou:
+Coluna	Largura
+Data	7%
+Hora	4%
+Frequência do responsável ou Atendimento Realizado?	10%
+Prontuário	6%
+Nome do Paciente	55%
+Frequência do paciente	10%
+Tipo de sessão	8%
+Total	100%
+A coluna Nome do Paciente utiliza:
+calc((100% - 45%))
+O campo de 10% é substituído entre Frequência do Responsável e Atendimento Realizado? conforme o modo de consolidação. Dessa maneira, a soma continua fechando em 100%.
+A frequência do paciente foi aumentada de 6% para 10%, igualando sua largura à frequência do responsável.
+Data, Hora e Prontuário foram reduzidos, e o espaço da coluna Nome foi ajustado automaticamente pela expressão de cálculo.
+6.3. Remoção do negrito e alinhamento de Tipo de Sessão
+Durante a conferência visual, foi percebido que Hora e Prontuário apareciam em negrito, embora Nome do Paciente e os demais campos estivessem em peso normal.
+O usuário considerou esse destaque desnecessário para um relatório que deve ter apresentação sóbria.
+Foram planejadas e aplicadas as alterações nas duas telas:
+    • Remoção de fw={600} das células de Hora;
+    • Remoção de fw={600} das células de Prontuário;
+    • Manutenção de Nome do Paciente sem negrito;
+    • Centralização da célula Tipo de Sessão com ta="center".
+Os títulos, os cards de resumo e os alertas mantiveram suas hierarquias visuais próprias. A remoção do negrito ficou restrita às células de dados questionadas.
+6.4. Padronização dos DateInputBR
+Na tela Atendimentos por Responsável, os dois seletores de data utilizavam largura de 150px.
+Na tela Atendimentos por Supervisor, os mesmos campos estavam com 130px. Como a segunda tela possui dois seletores adicionais, a distribuição original deixava menos espaço disponível para os campos de data.
+A solução foi aumentar os dois DateInputBR da tela de Supervisor de 130px para 150px.
+Os dois campos de seleção — Supervisor e Responsável — já utilizavam flex: 1. Assim, a ampliação das datas retirou espaço proporcionalmente dos dois seletores, sem exigir alteração manual de suas larguras.
+O usuário confirmou que o resultado funcionou e considerou a questão resolvida.
+7. Ajustes nos formulários de cadastro
+Além dos relatórios, foram feitos ajustes em três telas de cadastro.
+7.1. Cadastro de Pacientes
+Arquivo:
+frontend/src/pages/Cadastros/Pacientes.tsx
+Foi observado que os campos Prontuário e Limite utilizavam NumberInput, exibindo setas para aumentar e diminuir os valores.
+A opção adotada foi substituir esses campos por TextInput, retirando as setas e permitindo a digitação direta.
+Essa mudança exigiu adaptar os estados correspondentes para string, preservar os parâmetros de busca da URL como texto e ajustar a preparação dos parâmetros em buscar().
+O campo Limite também deixou de utilizar as restrições numéricas min={1} e max={15000} anteriormente aplicadas pelo NumberInput. O material não registra a inclusão de uma validação substituta no buscar(), de modo que esse ponto merece atenção em uma revisão posterior.
+Reorganização da grade
+O formulário também foi reorganizado para que os cinco campos ocupassem uma única linha em telas maiores.
+Após sucessivos ajustes solicitados pelo usuário, a distribuição final especificada foi:
+Campo	md
+Nome do paciente	5
+Prontuário	1
+Data de nascimento	1,25
+Nome da mãe	4,15
+Limite	0,6
+Total	12
+A utilização de valores fracionários foi escolhida para permitir que o espaço fosse redistribuído de maneira mais precisa:
+    • Data de nascimento recebeu aumento de 25% em relação à largura anterior;
+    • Limite foi reduzido, mas depois ampliado de 0,4 para 0,6;
+    • A diferença foi retirada do espaço destinado ao Nome da mãe;
+    • Nome do paciente permaneceu com md=5;
+    • Prontuário permaneceu com md=1.
+A última solicitação foi precisamente aumentar o Limite para 0,6, retirando a diferença do Nome da mãe.
+O material registra o patch dessa última proporção, mas não apresenta uma confirmação final dos testes visuais e da compilação após esse ajuste.
+7.2. Cadastro de Colaboradores
+Arquivo:
+frontend/src/pages/Cadastros/Colaboradores.tsx
+O formulário de busca possuía quatro campos, cuja distribuição anterior somava apenas onze unidades:
+    • Nome: 4;
+    • Função: 3;
+    • Status: 2;
+    • Limite: 2.
+O usuário solicitou que a linha fosse ocupada integralmente, aumentando somente o campo Nome.
+Foi definido:
+Campo	Antes	Depois
+Nome	4	5
+Função	3	3
+Status	2	2
+Limite	2	2
+Total	11	12
+A alteração ficou restrita ao campo Nome, sem modificar o componente ou o comportamento dos demais filtros.
+O NumberInput do Limite permaneceu com as setas nessa etapa. A mudança de componente não foi incluída na solicitação específica dessa tela.
+7.3. Cadastro de Atendimentos
+Arquivo:
+frontend/src/pages/Cadastros/Atendimentos.tsx
+O usuário solicitou a retirada das setas de aumento e redução dos campos Prontuário e Limite, sem alterar os tamanhos ou a distribuição da grade.
+A solução foi manter os dois componentes como NumberInput e acrescentar a propriedade hideControls.
+Diferentemente da tela Pacientes, nessa tela foram preservados:
+    • O estado numérico;
+    • As restrições min e max;
+    • A validação numérica do componente;
+    • A distribuição e as larguras originais dos campos.
+A alteração ficou restrita à ocultação dos controles visuais de incremento e decremento. O material registra o patch e os testes previstos, mas não contém uma confirmação final do resultado visual.
+8. Detalhamento de Atendimentos — migração das tabelas auxiliares e correção da inconsistência visual
+Uma das frentes mais relevantes do dia foi o trabalho na tela:
+http://localhost:5173/relatorios/detalhamento-atendimentos
+Arquivo:
+frontend/src/pages/Relatorios/DetalhamentoAtendimentos.tsx
+A tela possui uma tabela principal, com os atendimentos detalhados, e tabelas auxiliares de Supervisores, Responsáveis e Consolidada.
+8.1. Identificação das tabelas que poderiam utilizar TabelaPadrao
+Foi verificado que a tabela principal utiliza rowSpan, agrupando informações de um mesmo atendimento. Essa estrutura foi mantida em Mantine <Table>.
+As três tabelas auxiliares, por sua vez, não dependiam desse recurso:
+    • Supervisores;
+    • Responsáveis;
+    • Consolidada.
+Elas foram escolhidas para a migração.
+8.2. Migração das tabelas auxiliares
+Foram adicionados os imports de:
+    • TabelaPadrao;
+    • ALINHAR, a partir de tabelaAlinhamento.ts.
+As tabelas auxiliares foram convertidas para TabelaPadrao, com renderização dos respectivos registros e definição das colunas por accessor, title, largura e alinhamento.
+A tabela Supervisores passou a apresentar cinco colunas:
+    • Supervisor;
+    • Função;
+    • Atendimentos Agendados;
+    • Atendimentos Realizados;
+    • Efetividade (%).
+A tabela Responsáveis passou a apresentar seis:
+    • Responsável;
+    • Supervisor;
+    • Função;
+    • Atendimentos Agendados;
+    • Atendimentos Realizados;
+    • Efetividade (%).
+A tabela Consolidada passou a apresentar:
+    • Grupo;
+    • Métrica;
+    • Valor.
+Na tabela Consolidada, o Valor foi mantido alinhado à direita, por ser uma informação numérica. O título da tabela foi reposicionado acima do componente.
+Os Paper externos foram removidos das tabelas auxiliares para evitar duplicação de bordas com a estrutura de TabelaPadrao.
+A primeira versão foi configurada com fz={12}, tentando preservar a densidade anterior do relatório.
+A execução do patch confirmou a substituição das três tabelas e a compilação TypeScript sem erros.
+8.3. Problema identificado na primeira apresentação
+Na conferência visual, o usuário identificou que as três tabelas auxiliares ficaram com números maiores que os demais te

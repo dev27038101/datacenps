@@ -1,0 +1,281 @@
+idual das pílulas;
+    • pílulas compactas, com altura de 24px;
+    • size="md";
+    • w="100%";
+    • filtro personalizado com normalização NFD;
+    • preservação do controle de abertura por dropdownOpened, onDropdownOpen e onDropdownClose.
+O objetivo foi manter a possibilidade de múltipla seleção, mas com a mesma organização visual adotada no restante do sistema.
+4.3. Filtro NFD nos campos de Responsáveis e Supervisor
+Os campos de Responsáveis e Supervisor também receberam filtros personalizados para pesquisar nomes sem exigir a digitação dos acentos.
+A normalização utiliza:
+normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+Foi mantido o teste 'label' in o antes de acessar o rótulo, respeitando a estrutura discriminada dos itens retornados pelo componente Mantine.
+Dessa maneira, tanto joao quanto João podem localizar o mesmo nome nos dois seletores.
+Essa implementação complementa a correção realizada anteriormente no MultiSelect de pacientes do Novo Agendamento.
+4.4. Reposicionamento do botão Adicionar paciente
+O botão + Adicionar paciente ficava no cabeçalho do bloco de pacientes, à direita do título.
+Ele foi retirado dessa posição e colocado abaixo da lista de pacientes, alinhado à esquerda.
+Também foi padronizado com:
+    • size="sm";
+    • variant="subtle";
+    • margem superior mt="xs".
+A alteração aproxima seu visual do botão + Adicionar 2º supervisor(a) utilizado no Novo Agendamento.
+A ação continua aparecendo somente quando o tipo de sessão é Grupo.
+
+5. FormPrimeiroAtendimento: padronização do campo Paciente(s)
+Após a reorganização, foi observado que a apresentação do campo de paciente ainda não correspondia ao padrão utilizado no outro modal.
+O título aparecia como Paciente(s), acompanhado de um segundo rótulo Nome completo dentro do próprio formulário. Entretanto, o bloco já possui texto explicativo e placeholders suficientes para identificar os campos internos.
+A solicitação foi fazer o conjunto seguir o padrão:
+Paciente(s) *
+5.1. Agrupamento por Input.Wrapper
+A identificação do conjunto foi alterada para utilizar:
+<Input.Wrapper label="Paciente(s)" withAsterisk>
+Os rótulos internos dos campos TextInput e NumberInput foram removidos.
+Os campos passaram a ser identificados pelos placeholders:
+    • Nome completo do paciente;
+    • Pront. HC.
+O placeholder anterior Opcional do número de prontuário HC foi substituído por Pront. HC, tornando a finalidade do campo mais clara.
+O import de Input foi acrescentado e o Box, que deixou de ser utilizado após a reorganização, foi removido dos imports.
+5.2. Ajuste do tamanho do rótulo
+Na primeira verificação visual, o rótulo Paciente(s) ficou menor que os rótulos de Responsáveis e Supervisor(a).
+A causa foi identificada: o Input.Wrapper estava usando o tamanho padrão, enquanto os outros componentes utilizavam size="md".
+Foi acrescentado size="md" ao Input.Wrapper, igualando a apresentação do rótulo.
+5.3. Ajuste da altura dos campos internos
+Em seguida, foi identificada outra diferença: o tamanho do rótulo já estava correto, mas os campos de nome e prontuário continuavam mais baixos que os campos de Responsáveis e Supervisor.
+O size="md" aplicado ao Input.Wrapper não era automaticamente propagado aos componentes internos.
+Por isso, foram acrescentados individualmente:
+    • size="md" no TextInput do nome;
+    • size="md" no NumberInput do prontuário HC.
+O resultado esperado passou a ser a mesma altura de campo utilizada pelos seletores de Responsáveis e Supervisor(a), mantendo o rótulo Paciente(s) * alinhado ao mesmo padrão tipográfico.
+5.4. Verificação técnica
+As alterações de apresentação foram acompanhadas de verificações do TypeScript.
+A primeira versão do Input.Wrapper deixou o import de Box sem utilização, gerando erro TS6133. O import foi removido.
+Depois do ajuste do tamanho do rótulo e dos campos internos, o comando:
+npx tsc -p tsconfig.app.json --noEmit
+retornou zero erros.
+
+6. ModalExcluirAgendamento: substituição do badge de situação por texto comum
+Foi revisada a apresentação da confirmação de exclusão de agendamento, no arquivo:
+frontend/src/components/ModalExcluirAgendamento.tsx
+O modal apresentava informações como:
+    • Data;
+    • Horário;
+    • Sala;
+    • Tipo;
+    • Situação.
+A situação era exibida por meio de um badge, embora os demais dados fossem apresentados como texto simples.
+O usuário considerou desnecessário utilizar um badge nesse contexto e solicitou que o campo fosse apresentado como texto normal.
+6.1. Alteração aplicada
+O bloco de situação, que utilizava um Group envolvendo um Text e um Badge, foi substituído por um único componente de texto:
+<Text size="sm"><b>Situação:</b> {categoriaLabel(agendamento.categoria)}</Text>
+Foram removidos:
+    • o componente Badge dos imports;
+    • a função categoriaCor do import de ../utils/categoria;
+    • o Group que existia exclusivamente para organizar o badge.
+A função categoriaLabel foi mantida, pois continua sendo responsável por fornecer a descrição correspondente à categoria.
+A mensagem de alerta sobre a exclusão permanente não foi alterada.
+Resultado: os cinco campos informativos do modal passaram a seguir a mesma apresentação textual, sem destaque visual desnecessário para a situação.
+O TypeScript foi executado com zero erros após a alteração.
+
+7. Modal Gerenciar Atendimento: auditoria das tabelas de AA e PA
+Foi solicitada uma revisão das tabelas de Agendamento/Atendimento (AA) e Primeiro Atendimento (PA) utilizadas dentro do modal Gerenciar Atendimento.
+Foram examinados os componentes:
+    • frontend/src/components/TabelaHistoricoPaciente.tsx;
+    • frontend/src/components/TabelaPAdia.tsx;
+    • frontend/src/components/TabelaPadrao.tsx.
+A investigação verificou tanto o uso direto de TabelaPadrao quanto as propriedades e os estilos herdados.
+7.1. Conformidade com TabelaPadrao
+As duas tabelas já utilizavam TabelaPadrao.
+Também apresentavam:
+    • ALINHAR nas colunas;
+    • badges size="lg";
+    • rowStyle para reduzir a opacidade de registros desmarcados;
+    • destaque do agendamento atual com fundo blue-0;
+    • noRecordsText={mensagemVazia};
+    • cabeçalho alinhado à esquerda pela classe tabela-padrao;
+    • bordas, listras e tipografia herdadas de TabelaPadrao.
+Portanto, não havia uma migração pendente para o padrão de tabela.
+7.2. Diferenças observadas
+Foram identificadas pequenas diferenças entre os componentes:
+TabelaHistoricoPaciente:
+    • minHeight={100};
+    • paginação manual de 10 registros por página;
+    • botões Editar/Excluir na coluna Ações;
+    • não desativa explicitamente highlightOnHover.
+TabelaPAdia:
+    • minHeight={80};
+    • sem paginação, por apresentar uma lista diária curta;
+    • mesma estrutura de coluna Ações;
+    • também utiliza o hover padrão.
+Os botões de ação utilizam size="compact-xs".
+7.3. Decisão: nenhuma alteração necessária
+As diferenças foram examinadas à luz das decisões já registradas no Capítulo 57 e na seção 6.49 do gerar_contexto_ia.sh.
+O minHeight={100} do histórico foi considerado justificável pela paginação, evitando variação excessiva da altura do modal.
+A coluna Ações permanece como exceção deliberada, porque cada registro precisa oferecer duas ações distintas — Editar e Excluir — e uma única ação de clique na linha não resolveria esse caso.
+O tamanho compact-xs dos botões foi considerado defensável em tabelas densas dentro de modais.
+O hover permaneceu ligado. Embora o padrão geral mencione highlightOnHover={false} para modais, não foi identificada necessidade funcional ou visual suficiente para modificar o comportamento já utilizado.
+Resultado: ambas as tabelas foram consideradas conformes ao padrão adotado. Nenhum patch foi aplicado em TabelaHistoricoPaciente.tsx, TabelaPAdia.tsx ou TabelaPadrao.tsx.
+
+8. Agenda do Dia: consulta imediata pela data selecionada
+Uma frente importante do trabalho consistiu em aperfeiçoar o funcionamento do campo de data na página:
+/agenda/dia
+O objetivo era que a seleção de uma data pelo DateInputBR provocasse imediatamente a consulta correspondente, sem exigir que o usuário pressionasse o botão Consultar.
+8.1. Investigação do DateInputBR e do useApiQuery
+Antes da alteração, foi verificado o comportamento do componente DateInputBR e do hook useApiQuery.
+O DateInputBR dispara onChange quando:
+    • a data digitada está completa e válida;
+    • o usuário seleciona uma data pelo calendário;
+    • o campo é limpo.
+Portanto, não havia necessidade de executar uma consulta a cada tecla digitada.
+Também foi constatado que useApiQuery reage automaticamente às mudanças nos parâmetros utilizados na consulta, por meio da identificação dos parâmetros.
+Consequentemente, bastava atualizar dataConsulta para disparar a nova busca, sem acrescentar um refetch() ao handler do DateInputBR.
+8.2. Sincronização entre a URL e o estado da página
+Foi acrescentado um useEffect para observar mudanças no parâmetro data da URL.
+A lógica passou a:
+    1. Ler dataParam;
+    2. Utilizar a data presente na URL, quando existente;
+    3. Utilizar hojeISO() quando o parâmetro não estiver presente;
+    4. Atualizar data e dataConsulta.
+Isso permite que a tela acompanhe mudanças na URL mesmo quando o React Router reutiliza o componente da mesma rota.
+8.3. Consulta imediata pelo DateInputBR
+O onChange do campo passou a atualizar os dois estados:
+    • data;
+    • dataConsulta, quando a data é válida e não está vazia.
+A mudança de dataConsulta provoca a consulta automática.
+Foram preservados:
+    • o envio pelo Enter;
+    • o botão Consultar;
+    • o botão Hoje;
+    • a seleção pelo calendário;
+    • a digitação da data completa.
+O usuário confirmou o funcionamento da consulta imediata, inclusive ao digitar a data completa.
+
+9. Agenda do Dia: logo, menu e retorno à data atual
+A mesma revisão identificou um problema adicional.
+A logo Data CENPS e o item de menu Agenda do Dia já encaminhavam para a rota /agenda/dia. Entretanto, quando o usuário já estava nessa rota, visualizando uma data diferente da atual, clicar novamente na logo ou no menu não necessariamente reinicializava o estado interno do componente.
+A causa estava no fato de que o React Router podia reutilizar a mesma instância do componente. O useState(dataInicial) não era reinicializado apenas porque o parâmetro da URL havia mudado ou sido removido.
+9.1. Tentativa de sincronização somente pelo useEffect
+Foi acrescentado um efeito para reagir à mudança de dataParam, mas os testes indicaram que clicar na logo ou no menu, estando na própria Agenda do Dia em outra data, não alterava a informação exibida.
+A seleção pelo DatePicker e os controles internos da página continuavam funcionando.
+A investigação mostrou que o problema estava especificamente na navegação externa para a mesma rota.
+9.2. Alteração da rota de destino
+A solução foi tornar explícita a data atual no endereço de destino.
+Foram alterados:
+    • frontend/src/components/Layout.tsx;
+    • frontend/src/components/MenuSuperior.tsx.
+A logo e o item do menu passaram a navegar para:
+/agenda/dia?data=<data atual>
+Cada componente utiliza uma função hojeISO() para construir o parâmetro no formato YYYY-MM-DD.
+Com essa mudança, mesmo quando o usuário já está na Agenda do Dia, a URL passa a apresentar um parâmetro diferente quando é necessário retornar à data atual.
+O useEffect da Agenda do Dia recebe a mudança e atualiza data e dataConsulta.
+9.3. Persistência da data escolhida na URL
+Foi então identificada uma questão importante: depois de clicar na logo ou no menu, a URL apresentaria ?data=hoje. Se o usuário escolhesse uma data anterior pelo DatePicker, mas o endereço continuasse inalterado, pressionar F5 faria a tela retornar à data atual.
+A correção foi ampliar o onChange do DateInputBR para também atualizar a URL:
+navigate('/agenda/dia?data=${iso}', { replace: true })
+O uso de replace: true evita criar uma entrada de histórico para cada mudança de data.
+A URL passa a acompanhar a data efetivamente selecionada, permitindo que:
+    • F5 preserve a data exibida;
+    • o endereço possa ser compartilhado;
+    • um favorito abra a mesma data;
+    • a navegação não acumule entradas desnecessárias para cada seleção.
+A consulta continua sendo disparada pela atualização de dataConsulta.
+
+10. Login: redirecionamento obrigatório para a Agenda do Dia
+Depois de consolidar o comportamento da Agenda do Dia, foi solicitado que o login passasse a abrir essa página na data atual, independentemente da página em que o usuário estivesse antes de perder a sessão.
+O arquivo examinado foi:
+frontend/src/pages/Login.tsx
+10.1. Comportamento anterior
+O login utilizava o estado de navegação from, enviado pelo ProtectedRoute, para retornar o usuário à rota que ele tentava acessar antes de ser redirecionado para a tela de login.
+O destino era calculado a partir de:
+location.state?.from?.pathname
+Quando não havia origem registrada, o destino padrão era /cadastros/pacientes.
+Esse comportamento não correspondia à nova regra solicitada.
+10.2. Alteração aplicada
+Foi removida a utilização de useLocation e da lógica de recuperação do destino anterior.
+Após autenticação bem-sucedida, o login passou a executar:
+navigate(\/agenda/dia?data=${hojeISO()}`, { replace: true })`
+A função hojeISO() calcula a data atual no formato esperado pelo parâmetro da Agenda do Dia.
+O ProtectedRoute permaneceu inalterado e continua enviando state={{ from: location }}. Esse estado deixou de ser utilizado pelo Login, mas sua remoção não era necessária para o novo comportamento.
+10.3. Resultado
+A regra passou a ser única:
+Após o login, o usuário sempre é encaminhado para a Agenda do Dia na data atual.
+Não importa se estava anteriormente em Cadastros de Pacientes, Cadastros de Colaboradores, Relatórios ou outra página protegida.
+O TypeScript foi executado com zero erros após a alteração.
+
+11. Extensão do comportamento de data para GradeOcupacao e AgendaDia de Relatórios
+Como última frente do dia, foi solicitada a extensão do comportamento implementado na Agenda do Dia para duas outras páginas:
+    • /agenda/grade-ocupacao;
+    • /relatorios/agenda-dia.
+O padrão solicitado foi o mesmo: selecionar uma data, realizar a consulta imediatamente e registrar a data escolhida na URL para que F5 preserve a visualização.
+11.1. Grade de Ocupação
+O arquivo alterado foi:
+frontend/src/pages/Agenda/GradeOcupacao.tsx
+A página utiliza estados separados para data e dataConsulta.
+Foram acrescentados:
+    • leitura do parâmetro data por useSearchParams;
+    • definição da data inicial a partir da URL, com fallback para hojeISO();
+    • useEffect para sincronizar a data da URL com os estados internos;
+    • atualização de data e dataConsulta quando o DateInputBR recebe uma data válida;
+    • navegação para /agenda/grade-ocupacao?data=<iso>, com replace: true.
+O useNavigate já estava disponível no arquivo e foi aproveitado.
+11.2. AgendaDia do módulo de Relatórios
+O arquivo alterado foi:
+frontend/src/pages/Relatorios/AgendaDia.tsx
+Essa página utiliza uma variável de consulta chamada consulta, em vez de dataConsulta.
+O padrão foi adaptado às particularidades existentes:
+    • inclusão de useEffect no import de React;
+    • inclusão de useSearchParams e useNavigate de react-router-dom;
+    • leitura do parâmetro data;
+    • inicialização de data e consulta a partir da URL;
+    • sincronização dos estados pelo useEffect;
+    • atualização de data e consulta quando o DateInputBR recebe uma data válida;
+    • navegação para /relatorios/agenda-dia?data=<iso>, utilizando replace: true.
+A diferença de nomenclatura do estado de consulta foi preservada. Não houve necessidade de renomear a estrutura interna já existente.
+11.3. Ajuste da aplicação do patch no Relatório
+A primeira tentativa de aplicar as alterações nos dois arquivos em conjunto encontrou uma diferença estrutural.
+GradeOcupacao.tsx possuía imports de React Router, mas Relatorios/AgendaDia.tsx não possuía nenhum import de react-router-dom.
+O script de alteração foi interrompido nesse ponto, sem escrever as mudanças no arquivo de Relatórios. A Grade de Ocupação permaneceu alterada corretamente.
+Após a inspeção dos imports reais de Relatorios/AgendaDia.tsx, o patch foi adaptado para acrescentar o import completo de React Router, em vez de tentar modificar um import inexistente.
+A nova execução aplicou corretamente as alterações no arquivo.
+11.4. Correção de import não utilizado
+Na verificação conjunta, o TypeScript apontou:
+TS6133: 'useLocation' is declared but its value is never read
+O erro estava em frontend/src/pages/Agenda/GradeOcupacao.tsx.
+O useLocation havia sido incluído no import durante o patch, mas não era utilizado na implementação final.
+O import foi removido, sem alterar a lógica funcional.
+Após essa correção, a execução:
+npx tsc -p tsconfig.app.json --noEmit
+retornou zero erros.
+11.5. Resultado esperado nas duas páginas
+A implementação final permite:
+    • selecionar uma data pelo calendário e disparar a consulta imediatamente;
+    • digitar uma data completa e disparar a consulta;
+    • atualizar o parâmetro ?data= na URL;
+    • manter a data selecionada ao atualizar a página com F5;
+    • abrir diretamente uma URL com ?data=YYYY-MM-DD e carregar a data correspondente.
+O trabalho foi encerrado após a correção do import e a confirmação do usuário de que tudo estava OK.
+
+12. Verificações finais e encerramento
+Ao longo do dia, as alterações foram acompanhadas por verificações de sintaxe, contagem de ocorrências, leitura dos blocos modificados e compilação TypeScript.
+Os principais arquivos alterados foram:
+Arquivo	Trabalho realizado
+frontend/src/pages/Agenda/FormNovoAgendamento.tsx	Silenciamento da mensagem nothingFoundMessage para busca vazia
+frontend/src/pages/Agenda/FormPrimeiroAtendimento.tsx	Tabs com Individual padrão, reorganização de campos, filtros NFD e padronização de tamanho
+frontend/src/components/ModalExcluirAgendamento.tsx	Situação apresentada como texto comum
+frontend/src/pages/Agenda/AgendaDia.tsx	Sincronização de data, consulta imediata e persistência na URL
+frontend/src/components/Layout.tsx	Logo direciona para Agenda do Dia na data atual
+frontend/src/components/MenuSuperior.tsx	Item Agenda do Dia direciona para a data atual
+frontend/src/pages/Login.tsx	Redirecionamento fixo para Agenda do Dia após autenticação
+frontend/src/pages/Agenda/GradeOcupacao.tsx	Consulta imediata e sincronização com ?data=
+frontend/src/pages/Relatorios/AgendaDia.tsx	Consulta imediata e sincronização com ?data=
+As tabelas TabelaHistoricoPaciente.tsx, TabelaPAdia.tsx e o componente TabelaPadrao.tsx foram examinados, mas não receberam alterações, pois já estavam adequados ao padrão adotado.
+As tentativas adicionais de bloquear a abertura do dropdown dos supervisores foram descartadas, mantendo-se a solução estável já estabelecida.
+Resultado técnico: a última verificação do TypeScript terminou com zero erros.
+Encerramento: o usuário confirmou que tudo estava OK e que o checkpoint do projeto havia sido realizado.
+O trabalho do dia foi concluído sem pendências técnicas relatadas ao encerramento.
+
+Capítulo 59 — Padronização das tabelas de relatórios, refinamento dos filtros e revisão da classificação de frequência
+Data: 30 de novembro de 2026
+1. Retomada do trabalho e verificação da continuidade do projeto
+A sessão começou com a recuperação do estado alcançado em 27/11, registrado no Capítulo 58. Como parte dessa retomada, foram verificadas alterações anteriores na Agenda do Dia, a documentação persistente e a integridade da compilação TypeScript.
+A verificação confirmou que as principais alterações da

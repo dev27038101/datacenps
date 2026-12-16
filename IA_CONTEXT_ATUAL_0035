@@ -1,0 +1,532 @@
+):
+--   Casos individuais podem migrar para RESTRICT no futuro. Hoje
+--   todas as 9 FKs com CASCADE são composições legítimas; os
+--   casos sensíveis (colaborador, paciente) já têm guard na
+--   Camada 1, então o CASCADE só atua como rede de segurança.
+--
+-- Nota histórica:
+--   O Firebird legado usa RESTRICT em todas as FKs. O PostgreSQL
+--   novo usa CASCADE nas composições, o que é o padrão
+--   contemporâneo e produz comportamento visível idêntico. A
+--   fidelidade ao legado é mantida no nível da aplicação
+--   (regras de negócio), não na mecânica do banco.
+-- ============================================================
+
+-- 1. Tabelas de Domínio
+CREATE TABLE IF NOT EXISTS funcoes (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    descricao VARCHAR(100) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS status_atendimento (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    sigla VARCHAR(10),
+    descricao VARCHAR(100) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS salas (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    numero VARCHAR(20) NOT NULL,
+    descricao VARCHAR(100)
+);
+
+CREATE TABLE IF NOT EXISTS horarios (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    hora_inicio TIME NOT NULL,
+    hora_fim TIME NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tipo_frequencia (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    sigla VARCHAR(10),
+    descricao VARCHAR(100) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS estados_civis (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    descricao VARCHAR(50) NOT NULL
+);
+
+-- NOVO: Tabela de Estados (UF)
+CREATE TABLE IF NOT EXISTS estados (
+    codigo CHAR(2) PRIMARY KEY,
+    descricao VARCHAR(50) NOT NULL
+);
+
+-- 2. Pessoas
+CREATE TABLE IF NOT EXISTS pacientes (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    prontuario INTEGER UNIQUE,
+    prontuario_hc INTEGER,
+    nome VARCHAR(150) NOT NULL,
+    sexo CHAR(1),
+    data_nascimento DATE,
+    cidade_nascimento VARCHAR(100),
+    estado_nascimento CHAR(2) REFERENCES estados(codigo),
+    nacionalidade VARCHAR(50),
+    profissao VARCHAR(100),
+    nome_pai VARCHAR(150),
+    nome_mae VARCHAR(150),
+    nome_conjuge VARCHAR(150),
+    endereco VARCHAR(200),
+    bairro VARCHAR(100),
+    municipio VARCHAR(100),
+    estado CHAR(2) REFERENCES estados(codigo),
+    telefone VARCHAR(50),
+    observacoes TEXT,
+    data_inclusao DATE DEFAULT CURRENT_DATE,
+    estado_civil_id BIGINT REFERENCES estados_civis(id)
+);
+
+CREATE TABLE IF NOT EXISTS colaboradores (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    nome VARCHAR(150) NOT NULL,
+    funcao_id BIGINT REFERENCES funcoes(id),
+    responsavel BOOLEAN DEFAULT FALSE,
+    supervisor BOOLEAN DEFAULT FALSE,
+    ativo BOOLEAN DEFAULT TRUE,
+    matricula VARCHAR(50),
+    administrativo BOOLEAN DEFAULT FALSE,
+    senha_hash VARCHAR(255)
+);
+
+CREATE TABLE IF NOT EXISTS familiares (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    -- CASCADE (associação 1:N): familiar só existe vinculado a um paciente.
+    -- Guard na camada 1 bloqueia exclusão de paciente com familiares; o
+    -- CASCADE atua como rede de segurança caso alguém apague direto no DB.
+    paciente_id BIGINT NOT NULL REFERENCES pacientes(id) ON DELETE CASCADE,
+    nome VARCHAR(150) NOT NULL,
+    grau_parentesco VARCHAR(50),
+    prontuario_hc INTEGER
+);
+
+-- 3. Núcleo Operacional
+CREATE TABLE IF NOT EXISTS atendimentos (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    paciente_id BIGINT NOT NULL REFERENCES pacientes(id),
+    status_id BIGINT REFERENCES status_atendimento(id),
+    responsavel_id BIGINT REFERENCES colaboradores(id),
+    supervisor_id BIGINT REFERENCES colaboradores(id),
+    data_inicio DATE DEFAULT CURRENT_DATE,
+    peso NUMERIC(5,2),
+    altura NUMERIC(3,2)
+);
+
+CREATE TABLE IF NOT EXISTS agendamentos (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    data DATE NOT NULL,
+    horario_id BIGINT NOT NULL REFERENCES horarios(id),
+    sala_id BIGINT NOT NULL REFERENCES salas(id),
+    atendimento_id BIGINT REFERENCES atendimentos(id),
+    responsavel_id BIGINT REFERENCES colaboradores(id),
+    supervisor_id BIGINT REFERENCES colaboradores(id),
+    supervisor_2_id BIGINT REFERENCES colaboradores(id),
+    status CHAR(1) DEFAULT 'A',
+    tipo_sessao VARCHAR(30),
+    tipo_atendimento CHAR(1),
+    aguardar_retorno CHAR(3) DEFAULT 'Não',
+    desmarcou BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 4. Tabelas de Ligação
+CREATE TABLE IF NOT EXISTS atendimento_agenda (
+    -- CASCADE (associação N:N): vínculo sessão×atendimento não tem
+    -- existência própria. Se o atendimento ou a sessão for removido, o
+    -- vínculo perde sentido.
+    atendimento_id BIGINT NOT NULL REFERENCES atendimentos(id) ON DELETE CASCADE,
+    agendamento_id BIGINT NOT NULL REFERENCES agendamentos(id) ON DELETE CASCADE,
+    tipo_frequencia_id BIGINT REFERENCES tipo_frequencia(id),
+    PRIMARY KEY (atendimento_id, agendamento_id)
+);
+
+CREATE TABLE IF NOT EXISTS agenda_responsaveis (
+    -- CASCADE (associação N:N): vínculo sessão×responsável não tem
+    -- existência própria.
+    --   Lado agendamento: compõe a sessão (é o "dono" da relação).
+    --   Lado colaborador: guard na camada 1 impede excluir colaborador
+    --   com vínculos; CASCADE é rede de segurança.
+    agendamento_id BIGINT NOT NULL REFERENCES agendamentos(id) ON DELETE CASCADE,
+    responsavel_id BIGINT NOT NULL REFERENCES colaboradores(id) ON DELETE CASCADE,
+    tipo_frequencia_id BIGINT REFERENCES tipo_frequencia(id),
+    PRIMARY KEY (agendamento_id, responsavel_id)
+);
+
+-- 5. NOVAS TABELAS (ANTERIORMENTE FALTANTES)
+
+-- 5.1. Reservas externas (texto livre)
+CREATE TABLE IF NOT EXISTS agenda_externa (
+    -- CASCADE (composição pura 1:1): o texto descritivo da reserva é
+    -- parte da reserva. Se a reserva some, o texto some junto.
+    agendamento_id BIGINT PRIMARY KEY REFERENCES agendamentos(id) ON DELETE CASCADE,
+    nome VARCHAR(100) NOT NULL
+);
+
+-- 5.2. Primeiro atendimento (sem prontuário)
+CREATE TABLE IF NOT EXISTS agendaprimeiroatendimento (
+    agendamento_id BIGINT NOT NULL,
+    nome_paciente VARCHAR(50) NOT NULL,
+    status_id BIGINT REFERENCES status_atendimento(id),
+    frequencia_id BIGINT REFERENCES tipo_frequencia(id),
+    prontuario_hc INTEGER,
+    paciente_temp_id BIGINT,
+    virou_paciente BOOLEAN DEFAULT FALSE,
+    acolhimento_codigo BIGINT,
+    acolhimento_ano INTEGER,
+    PRIMARY KEY (agendamento_id, nome_paciente)
+);
+
+-- 5.3. Sessões com familiares (vinculo familiar)
+CREATE TABLE IF NOT EXISTS atendimento_familiares (
+    -- CASCADE (associação ternária): familiar × atendimento × sessão só
+    -- existe no contexto dos três. Se qualquer um dos três for removido,
+    -- o vínculo perde sentido.
+    familiar_id BIGINT NOT NULL REFERENCES familiares(id) ON DELETE CASCADE,
+    atendimento_id BIGINT NOT NULL REFERENCES atendimentos(id) ON DELETE CASCADE,
+    agendamento_id BIGINT NOT NULL REFERENCES agendamentos(id) ON DELETE CASCADE,
+    PRIMARY KEY (familiar_id, atendimento_id, agendamento_id)
+);
+
+-- 6. Auditoria
+CREATE TABLE IF NOT EXISTS historico_log_agenda (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    agendamento_id BIGINT REFERENCES agendamentos(id),
+    data_hora_log TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    usuario_nome VARCHAR(100) NOT NULL,
+    acao VARCHAR(50) NOT NULL,
+    detalhes_anteriores JSONB,
+    detalhes_novos JSONB
+);
+
+-- ============================================================
+-- VIEWS
+-- ============================================================
+
+DROP VIEW IF EXISTS vw_agenda_consolidada CASCADE;
+CREATE VIEW vw_agenda_consolidada AS
+SELECT 
+    a.id AS agendamento_id,
+    a.data AS data_agendamento,
+    h.hora_inicio,
+    h.hora_fim,
+    s.numero AS sala,
+    s.descricao AS descricao_sala,
+    a.status,
+    a.tipo_sessao,
+    a.tipo_atendimento,
+    a.desmarcou,
+    a.aguardar_retorno,
+    at.paciente_id,
+    p.nome AS paciente_nome,
+    p.prontuario,
+    aa.atendimento_id AS atendimento_agenda_id,
+    at_grupo.paciente_id AS paciente_grupo_id,
+    p_grupo.nome AS paciente_grupo_nome,
+    c_resp.id AS responsavel_id,
+    c_resp.nome AS responsavel_nome,
+    c_sup.id AS supervisor_id,
+    c_sup.nome AS supervisor_nome,
+    c_sup2.id AS supervisor_2_id,
+    c_sup2.nome AS supervisor_2_nome,
+    tf.sigla AS frequencia_sigla,
+    tf.descricao AS frequencia_descricao
+FROM agendamentos a
+INNER JOIN horarios h ON a.horario_id = h.id
+INNER JOIN salas s ON a.sala_id = s.id
+LEFT JOIN atendimentos at ON a.atendimento_id = at.id
+LEFT JOIN pacientes p ON at.paciente_id = p.id
+LEFT JOIN atendimento_agenda aa ON a.id = aa.agendamento_id
+LEFT JOIN atendimentos at_grupo ON aa.atendimento_id = at_grupo.id
+LEFT JOIN pacientes p_grupo ON at_grupo.paciente_id = p_grupo.id
+LEFT JOIN colaboradores c_resp ON a.responsavel_id = c_resp.id
+LEFT JOIN colaboradores c_sup ON a.supervisor_id = c_sup.id
+LEFT JOIN colaboradores c_sup2 ON a.supervisor_2_id = c_sup2.id
+LEFT JOIN tipo_frequencia tf ON aa.tipo_frequencia_id = tf.id;
+
+-- ============================================================
+-- VIEW: Última Sessão por Paciente (CORRIGIDA)
+-- Considera agendamentos via atendimento_id e via atendimento_agenda
+-- ============================================================
+DROP VIEW IF EXISTS ultima_sessao CASCADE;
+CREATE VIEW ultima_sessao AS
+SELECT DISTINCT ON (paciente_id)
+    paciente_id,
+    agendamento_id,
+    data,
+    horario_id,
+    sala_id,
+    status
+FROM (
+    -- Via atendimento_id direto
+    SELECT 
+        at.paciente_id,
+        a.id AS agendamento_id,
+        a.data,
+        a.horario_id,
+        a.sala_id,
+        a.status
+    FROM agendamentos a
+    JOIN atendimentos at ON a.atendimento_id = at.id
+    WHERE at.paciente_id IS NOT NULL
+    UNION ALL
+    -- Via atendimento_agenda
+    SELECT 
+        at.paciente_id,
+        a.id AS agendamento_id,
+        a.data,
+        a.horario_id,
+        a.sala_id,
+        a.status
+    FROM agendamentos a
+    JOIN atendimento_agenda aa ON a.id = aa.agendamento_id
+    JOIN atendimentos at ON aa.atendimento_id = at.id
+    WHERE at.paciente_id IS NOT NULL
+) sub
+ORDER BY paciente_id, data DESC, agendamento_id DESC;
+
+-- ============================================================
+-- VIEW: Situação dos Pacientes (para relatório de atendimentos por status)
+-- ============================================================
+DROP VIEW IF EXISTS vw_situacao_pacientes CASCADE;
+CREATE VIEW vw_situacao_pacientes AS
+-- Regra 6.29 (09/11/2026): 1 linha por paciente.
+-- 8 pacientes legados têm 2 atendimentos cada (fenômeno histórico:
+-- mecanismo de delete de aa=0 do Firebird falhou em 5, não podia atuar
+-- em 3). A view escolhe o atendimento "oficial":
+--   1. Preferência: atendimento com sessão mais recente.
+--   2. Desempate: maior ID (mais recentemente criado).
+--   3. Se nenhum dos dois tem sessão: maior ID.
+-- Os 2 atendimentos permanecem no banco (não são deletados) — só a
+-- leitura passa a mostrar 1 por paciente.
+WITH ultima_por_atend AS (
+    SELECT aa.atendimento_id, MAX(a.data) AS ultima_data
+    FROM atendimento_agenda aa
+    INNER JOIN agendamentos a ON a.id = aa.agendamento_id
+    GROUP BY aa.atendimento_id
+),
+atendimento_escolhido AS (
+    SELECT DISTINCT ON (at.paciente_id)
+        at.paciente_id,
+        at.id AS atendimento_id,
+        at.status_id,
+        at.data_inicio
+    FROM atendimentos at
+    LEFT JOIN ultima_por_atend ua ON ua.atendimento_id = at.id
+    WHERE at.status_id IS NOT NULL
+    ORDER BY
+        at.paciente_id,
+        ua.ultima_data DESC NULLS LAST,
+        at.id DESC
+)
+SELECT 
+    p.id AS paciente_id,
+    p.nome,
+    p.prontuario,
+    ae.atendimento_id,
+    -- Data de início: usa inclusão do paciente; senão o MENOR entre
+    -- data do atendimento escolhido e a primeira sessão vinculada a ele.
+    COALESCE(
+        p.data_inclusao,
+        LEAST(
+            ae.data_inicio,
+            (SELECT MIN(a.data)
+             FROM atendimento_agenda aa
+             INNER JOIN agendamentos a ON a.id = aa.agendamento_id
+             WHERE aa.atendimento_id = ae.atendimento_id)
+        )
+    ) AS data_inicio_atendimento,
+    st.descricao AS situacao_atendimento,
+    us.data AS data_ultima_sessao,
+    us.agendamento_id AS ultimo_agendamento_id
+FROM pacientes p
+JOIN atendimento_escolhido ae ON p.id = ae.paciente_id
+LEFT JOIN status_atendimento st ON ae.status_id = st.id
+LEFT JOIN ultima_sessao us ON p.id = us.paciente_id
+ORDER BY p.nome;
+
+-- ============================================================
+-- VIEW: Agendamento × Responsável
+-- Unifica a frequência do responsável principal e dos adicionais
+-- numa única fonte de verdade para os relatórios que dependem
+-- de "frequência do responsável por agendamento".
+-- ============================================================
+DROP VIEW IF EXISTS vw_agendamento_responsavel CASCADE;
+CREATE VIEW vw_agendamento_responsavel AS
+SELECT
+    a.id            AS agendamento_id,
+    a.data          AS data_agendamento,
+    a.horario_id,
+    a.sala_id,
+    a.supervisor_id,
+    a.supervisor_2_id,
+    a.responsavel_id AS responsavel_principal_id,
+    r.responsavel_id,
+    ar2.tipo_frequencia_id,
+    tf.sigla        AS frequencia_sigla,
+    tf.descricao    AS frequencia_descricao
+FROM agendamentos a
+CROSS JOIN LATERAL (
+    SELECT a.responsavel_id AS responsavel_id
+    WHERE a.responsavel_id IS NOT NULL
+    UNION
+    SELECT ar.responsavel_id
+    FROM agenda_responsaveis ar
+    WHERE ar.agendamento_id = a.id
+      AND ar.responsavel_id IS NOT NULL
+) r
+LEFT JOIN agenda_responsaveis ar2
+    ON ar2.agendamento_id = a.id
+   AND ar2.responsavel_id = r.responsavel_id
+LEFT JOIN tipo_frequencia tf
+    ON ar2.tipo_frequencia_id = tf.id;
+
+-- ============================================================
+-- VIEW: Categoria consolidada do agendamento
+-- Classifica cada agendamento em uma categoria unica:
+--   OK / NOFREQ / INCONS / DESM / NC / NJ / FALTA
+-- Precedencia (revisada em 12/11/2026):
+--   1. NOFREQ (status A ou null) - determinante, sem excecao
+--   2. DESM   (desmarcou=true OR todos resp DESM OR todos pac DESM)
+--   3. INCONS (COMP paciente + prontuario null, data >= 2015-01-01)
+--             -- gate 2015: antes, COMP sem prontuario era pratica
+--             -- comum (era 2007-2014, ver 6.19). Depois, e erro.
+--   4. INCONS (COMP paciente + nenhum resp COMP)
+--   5. OK     (COMP paciente + COMP responsavel)
+--   6. NC/FALTA (NC paciente)
+--   7. NJ/FALTA (NC/NJ paciente)
+--   8. INCONS (fallback)
+-- Fonte unica de verdade para endpoints que classificam agendamentos.
+-- ============================================================
+DROP VIEW IF EXISTS vw_agendamento_categoria CASCADE;
+CREATE VIEW vw_agendamento_categoria AS
+WITH freq_raw AS (
+    SELECT aa.agendamento_id, 'pac'::text AS origem, tf.sigla,
+           (p.prontuario IS NOT NULL) AS tem_prontuario
+    FROM atendimento_agenda aa
+    JOIN atendimentos at ON aa.atendimento_id = at.id
+    JOIN pacientes p ON at.paciente_id = p.id
+    JOIN tipo_frequencia tf ON aa.tipo_frequencia_id = tf.id
+
+    UNION ALL
+
+    SELECT pa.agendamento_id, 'pac'::text, tf.sigla,
+           (pa.virou_paciente = true)
+    FROM agendaprimeiroatendimento pa
+    JOIN tipo_frequencia tf ON pa.frequencia_id = tf.id
+    WHERE pa.virou_paciente = false
+
+    UNION ALL
+
+    SELECT ar.agendamento_id, 'resp'::text, tf.sigla, NULL::boolean
+    FROM agenda_responsaveis ar
+    JOIN tipo_frequencia tf ON ar.tipo_frequencia_id = tf.id
+),
+freq_agg AS (
+    SELECT a.id AS agendamento_id, a.data, a.tipo_sessao, a.status, a.desmarcou,
+        COALESCE(BOOL_OR(f.origem = 'pac'  AND f.sigla = 'COMP'),  FALSE) AS tem_comp_pac,
+        COALESCE(BOOL_OR(f.origem = 'resp' AND f.sigla = 'COMP'),  FALSE) AS tem_comp_resp,
+        COALESCE(BOOL_OR(f.origem = 'pac'  AND f.sigla = 'NC'),    FALSE) AS tem_nc_pac,
+        COALESCE(BOOL_OR(f.origem = 'pac'  AND f.sigla = 'NC/NJ'), FALSE) AS tem_nj_pac,
+        COALESCE(BOOL_OR(f.origem = 'pac' AND f.sigla = 'COMP'
+                         AND f.tem_prontuario = FALSE), FALSE) AS tem_comp_sem_pront,
+        -- Regra "todos de uma classe DESM" (03/11/2026):
+        -- DESM so dispara se TODOS os responsaveis ou TODOS os pacientes
+        -- desmarcaram. DESM parcial de uma classe (ex: 1 de 2 resp) NAO
+        -- e suficiente. Verificacao empirica no Firebird: apenas DESM
+        -- de classe inteira libera a sala.
+        COUNT(*) FILTER (WHERE f.origem = 'resp') AS n_resp,
+        COUNT(*) FILTER (WHERE f.origem = 'resp' AND f.sigla = 'DESM') AS n_resp_desm,
+        COUNT(*) FILTER (WHERE f.origem = 'pac') AS n_pac,
+        COUNT(*) FILTER (WHERE f.origem = 'pac' AND f.sigla = 'DESM') AS n_pac_desm
+    FROM agendamentos a
+    LEFT JOIN freq_raw f ON f.agendamento_id = a.id
+    GROUP BY a.id, a.data, a.tipo_sessao, a.status, a.desmarcou
+)
+SELECT
+    agendamento_id,
+    CASE
+        -- 1. NOFREQ: status A e determinante. COMP nos pacientes, nesse
+        --    estado, e o valor default de criacao - nao e afirmacao do
+        --    operador de que compareceu. Sempre NOFREQ, sem excecao.
+        WHEN status = 'A' OR status IS NULL
+            THEN 'NOFREQ'
+        -- 2. DESM: flag manual OR todos resp DESM OR todos pac DESM.
+        --    Verificacao empirica no Firebird (29/10/2026): DESM de
+        --    classe inteira e o padrao legado que libera a sala.
+        WHEN desmarcou = true
+          OR (n_resp > 0 AND n_resp_desm = n_resp)
+          OR (n_pac > 0 AND n_pac_desm = n_pac)
+            THEN 'DESM'
+        -- 3. INCONS 1A: COMP paciente sem prontuario, com gate 2015.
+        --    Antes de 2015, atender sem converter era pratica comum
+        --    (era 2007-2014, ver 6.19). Depois, conversao virou
+        --    obrigatoria - COMP sem prontuario e erro.
+        WHEN status = 'F' AND tem_comp_sem_pront
+          AND data >= DATE '2015-01-01'
+            THEN 'INCONS'
+        -- 4. INCONS 1B: paciente COMP mas nenhum resp COMP.
+        --    Contradicao real: paciente veio, nenhum profissional veio.
+        WHEN status = 'F' AND tem_comp_pac AND NOT tem_comp_resp
+            THEN 'INCONS'
+        -- 5. OK: paciente + responsavel compareceram
+        WHEN tem_comp_pac AND tem_comp_resp
+            THEN 'OK'
+        -- 6-7. NC/FALTA: paciente faltou (NC ou NC/NJ)
+        WHEN tem_nc_pac
+            THEN CASE WHEN tipo_sessao IN ('Individual', 'Familiar')
+                      THEN 'NC' ELSE 'FALTA' END
+        WHEN tem_nj_pac
+            THEN CASE WHEN tipo_sessao IN ('Individual', 'Familiar')
+                      THEN 'NJ' ELSE 'FALTA' END
+        -- 8. Fallback: nenhuma regra se aplicou - inconsistente.
+        ELSE 'INCONS'
+    END AS categoria
+FROM freq_agg;
+
+-- ============================================================
+-- VIEW: Agendamento Ocupado (03/11/2026)
+-- Encapsula a regra de "o que ainda ocupa slot" considerando
+-- a classificacao de categoria (que inclui a regra "todos de
+-- uma classe DESM"). Substitui o padrao:
+--   WHERE desmarcou = false AND status != 'C'
+-- nos endpoints que verificam conflito de agenda.
+--
+-- Reservas (tipo_sessao='Reserva') nao entram na
+-- vw_agendamento_categoria, por isso tratadas a parte:
+-- continuam usando desmarcou = false.
+-- ============================================================
+DROP VIEW IF EXISTS vw_agendamento_ocupado CASCADE;
+CREATE VIEW vw_agendamento_ocupado AS
+SELECT a.*
+FROM agendamentos a
+LEFT JOIN vw_agendamento_categoria vc ON vc.agendamento_id = a.id
+WHERE (a.status IS NULL OR a.status != 'C')
+  AND a.desmarcou = false
+  AND (
+    COALESCE(a.tipo_sessao, '') = 'Reserva'
+    OR COALESCE(vc.categoria, 'INCONS') <> 'DESM'
+  );
+"""
+
+# ============================================================
+# FUNÇÕES AUXILIARES
+# ============================================================
+
+def get_connection(config):
+    return psycopg2.connect(**config)
+
+def criar_banco_se_nao_existe():
+    conn_admin = psycopg2.connect(
+        host=TARGET_CONFIG["host"],
+        port=TARGET_CONFIG["port"],
+        dbname="postgres",
+        user=TARGET_CONFIG["user"],
+        password=TARGET_CONFIG["password"]
+    )
+    conn_admin.autocommit = True
+    cur = conn_admin.cursor()
+    cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (TARGET_CONFIG["dbname"],))
+    exists = cur.fetchone()
+    if not exists:
+        print(f"📦 Cria

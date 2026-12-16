@@ -1,0 +1,479 @@
+or row in rows:
+            resp_id = row["responsavel_id"] or 0
+            resp_nome = row["responsavel_nome"] or "Sem responsável"
+            resp_ativo = row["responsavel_ativo"] if row["responsavel_id"] is not None else None
+
+            if resp_id not in responsaveis_dict:
+                responsaveis_dict[resp_id] = {
+                    "responsavel_id": resp_id if resp_id != 0 else None,
+                    "responsavel_nome": resp_nome,
+                    "responsavel_ativo": resp_ativo,
+                    "datas": []
+                }
+
+            responsaveis_dict[resp_id]["datas"].append({
+                "data": row["data"].isoformat(),
+                "agendamentos": row["agendamentos"]
+            })
+
+        responsaveis_lista = sorted(
+            [v for v in responsaveis_dict.values()],
+            key=lambda x: x["responsavel_nome"]
+        )
+        for resp in responsaveis_lista:
+            resp["datas"].sort(key=lambda x: x["data"])
+
+        # Aplicar filtro de responsavel_ativo se informado
+        if responsavel_ativo is not None:
+            responsaveis_lista = [
+                r for r in responsaveis_lista
+                if r["responsavel_ativo"] is not None and r["responsavel_ativo"] == responsavel_ativo
+            ]
+
+        cur.close()
+        conn.close()
+
+        agendamentos_ids = set()
+        responsaveis_ids = set()
+        pacientes_ids = set()
+
+        for resp in responsaveis_lista:
+            if resp["responsavel_id"] is not None:
+                responsaveis_ids.add(resp["responsavel_id"])
+
+            for d in resp["datas"]:
+                for ag in d["agendamentos"]:
+                    agendamentos_ids.add(ag["agendamento_id"])
+
+                    for p in ag["pacientes"]:
+                        if p.get("paciente_id") is not None:
+                            pacientes_ids.add(p["paciente_id"])
+
+        return {
+            "supervisor": {
+                "id": supervisor["id"],
+                "nome": supervisor["nome"],
+                "ativo": supervisor["ativo"]
+            },
+            "total_agendamentos": len(agendamentos_ids),
+            "total_responsaveis": len(responsaveis_ids),
+            "total_pacientes": len(pacientes_ids),
+            "responsaveis": responsaveis_lista
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+# ============================================================
+# RELATÓRIO: SITUAÇÃO DOS PACIENTES
+# Lista pacientes agrupados por situação do atendimento.
+# Filtros opcionais: data_inicio, data_fim (última sessão), situacao.
+# ============================================================
+@app.get("/relatorio/situacao-pacientes", tags=["Relatórios"])
+def relatorio_situacao_pacientes(
+    current_user: dict = Depends(get_current_user),
+    data_inicio: Optional[date] = Query(None, description="Data inicial (AAAA-MM-DD)"),
+    data_fim: Optional[date] = Query(None, description="Data final (AAAA-MM-DD)"),
+    situacao: Optional[str] = Query(None, description="Filtrar por situação (ex: 'Em andamento', 'Alta')")
+):
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # Monta a query base
+        query = """
+            SELECT 
+                paciente_id,
+                atendimento_id,
+                nome,
+                prontuario,
+                data_inicio_atendimento,
+                situacao_atendimento,
+                data_ultima_sessao
+            FROM vw_situacao_pacientes
+            WHERE 1=1
+        """
+        params = []
+
+        # Filtros de data (última sessão)
+        # Se nenhuma data for informada, default = mês atual (1º dia → hoje)
+        if data_inicio is None and data_fim is None:
+            hoje = date.today()
+            data_inicio = date(hoje.year, hoje.month, 1)
+            data_fim = hoje
+
+        if data_inicio and data_fim:
+            query += " AND data_ultima_sessao BETWEEN %s AND %s"
+            params.extend([data_inicio, data_fim])
+        elif data_inicio:
+            query += " AND data_ultima_sessao >= %s"
+            params.append(data_inicio)
+        elif data_fim:
+            query += " AND data_ultima_sessao <= %s"
+            params.append(data_fim)
+
+        # Filtro por situação
+        if situacao:
+            query += " AND situacao_atendimento = %s"
+            params.append(situacao)
+
+        query += " ORDER BY situacao_atendimento, nome"
+
+        cur.execute(query, params)
+        rows = cur.fetchall()
+
+        cur.close()
+        conn.close()
+
+        # Agrupa por situação
+        agrupado = {}
+        for row in rows:
+            situacao_key = row["situacao_atendimento"] or "Sem situação"
+            if situacao_key not in agrupado:
+                agrupado[situacao_key] = []
+            agrupado[situacao_key].append({
+                "paciente_id": row["paciente_id"],
+                "atendimento_id": row["atendimento_id"],
+                "nome": row["nome"],
+                "prontuario": row["prontuario"],
+                "data_inicio_atendimento": row["data_inicio_atendimento"].isoformat() if row["data_inicio_atendimento"] else None,
+                "data_ultima_sessao": row["data_ultima_sessao"].isoformat() if row["data_ultima_sessao"] else None
+            })
+
+        return {
+            "total_pacientes": len(rows),
+            "por_situacao": agrupado
+        }
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Erro no servidor: {str(e)}")
+
+# ============================================================
+# RELATÓRIO: DETALHAMENTO DE ATENDIMENTOS
+# Lista todos os atendimentos com detalhes por paciente.
+# Inclui campos: agendamento, paciente, responsáveis, supervisores,
+# frequências, status, etc.
+# Resumo: totais por tipo, funções, status, primeiros atendimentos,
+# realizados e desmarcados.
+# ============================================================
+
+
+@app.get("/relatorio/detalhamento-atendimentos", tags=["Relatórios"])
+def relatorio_detalhamento_atendimentos(
+    current_user: dict = Depends(get_current_user),
+    ano: Optional[int] = Query(None, description="Ano (ex: 2026)"),
+    mes: Optional[int] = Query(None, description="Mês (1 a 12)"),
+    data_inicio: Optional[date] = Query(None, description="Data inicial (AAAA-MM-DD)"),
+    data_fim: Optional[date] = Query(None, description="Data final (AAAA-MM-DD)")
+):
+    try:
+        data_inicio_calc, data_fim_calc, tipo_relatorio = _resolver_periodo(
+            ano=ano, mes=mes, data_inicio=data_inicio, data_fim=data_fim
+        )
+
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # ============================================================
+        # CONSULTA PRINCIPAL (INCLUI DESMARCADOS)
+        # ============================================================
+        query = """
+        WITH 
+        agendamentos_periodo AS (
+            SELECT 
+                a.id,
+                a.data,
+                h.hora_inicio,
+                s.numero AS sala,
+                a.tipo_sessao AS tipo_atendimento,
+                a.status AS status_agendamento,
+                a.responsavel_id,
+                a.supervisor_id,
+                a.supervisor_2_id,
+                a.desmarcou,
+                CASE WHEN pa.agendamento_id IS NOT NULL THEN true ELSE false END AS is_primeiro_atendimento_agendamento
+            FROM agendamentos a
+            INNER JOIN horarios h ON a.horario_id = h.id
+            INNER JOIN salas s ON a.sala_id = s.id
+            LEFT JOIN agendaprimeiroatendimento pa ON a.id = pa.agendamento_id
+            WHERE a.data BETWEEN %s AND %s
+              AND (a.tipo_sessao IS NULL OR a.tipo_sessao != 'Reserva')
+              AND (a.status IS NULL OR a.status != 'C')
+            GROUP BY a.id, a.data, h.hora_inicio, s.numero, a.tipo_sessao, a.status, a.responsavel_id, a.supervisor_id, a.supervisor_2_id, a.desmarcou, pa.agendamento_id
+        ),
+        pacientes_agenda AS (
+            SELECT 
+                a.id AS agendamento_id,
+                p.id AS paciente_id,
+                p.prontuario,
+                p.prontuario_hc,
+                p.nome AS paciente_nome,
+                p.sexo,
+                p.data_nascimento,
+                tf.sigla AS frequencia_paciente,
+                st.descricao AS status_atendimento,
+                (SELECT MIN(at2.data_inicio) FROM atendimentos at2 WHERE at2.paciente_id = p.id) AS data_primeiro_atendimento,
+                a.is_primeiro_atendimento_agendamento AS is_primeiro_atendimento,
+                'atendimento_agenda' AS tabela_fonte
+            FROM agendamentos_periodo a
+            INNER JOIN atendimento_agenda aa ON a.id = aa.agendamento_id
+            INNER JOIN atendimentos at ON aa.atendimento_id = at.id
+            INNER JOIN pacientes p ON at.paciente_id = p.id
+            LEFT JOIN tipo_frequencia tf ON aa.tipo_frequencia_id = tf.id
+            LEFT JOIN status_atendimento st ON at.status_id = st.id
+        ),
+        pacientes_primeiro AS (
+            SELECT 
+                a.id AS agendamento_id,
+                NULL::integer AS paciente_id,
+                NULL::integer AS prontuario,
+                pa.prontuario_hc,
+                pa.nome_paciente AS paciente_nome,
+                NULL::char(1) AS sexo,
+                NULL::date AS data_nascimento,
+                tf.sigla AS frequencia_paciente,
+                COALESCE(sa.descricao, 'Primeiros Atend.') AS status_atendimento,
+                a.data AS data_primeiro_atendimento,
+                true AS is_primeiro_atendimento,
+                'primeiro_atendimento' AS tabela_fonte
+            FROM agendamentos_periodo a
+            INNER JOIN agendaprimeiroatendimento pa ON a.id = pa.agendamento_id
+            LEFT JOIN tipo_frequencia tf ON pa.frequencia_id = tf.id
+            LEFT JOIN status_atendimento sa ON pa.status_id = sa.id
+            WHERE pa.virou_paciente = false
+        ),
+        todos_pacientes AS (
+            SELECT * FROM pacientes_agenda
+            UNION ALL
+            SELECT * FROM pacientes_primeiro
+        ),
+        pacientes_por_agendamento AS (
+            SELECT 
+                agendamento_id,
+                json_agg(
+                    json_build_object(
+                        'paciente_id', paciente_id,
+                        'prontuario', prontuario,
+                        'prontuario_hc', prontuario_hc,
+                        'nome', paciente_nome,
+                        'sexo', sexo,
+                        'data_nascimento', data_nascimento,
+                        'frequencia', frequencia_paciente,
+                        'status_atendimento', status_atendimento,
+                        'data_primeiro_atendimento', data_primeiro_atendimento,
+                        'is_primeiro_atendimento', is_primeiro_atendimento,
+                        'tabela_fonte', tabela_fonte
+                    )
+                    ORDER BY (prontuario IS NOT NULL) DESC, prontuario, paciente_nome
+                ) AS pacientes
+            FROM todos_pacientes
+            GROUP BY agendamento_id
+        ),
+        responsaveis_por_agendamento AS (
+            SELECT 
+                a.id AS agendamento_id,
+                json_agg(
+                    json_build_object(
+                        'nome', c.nome,
+                        'funcao', f.descricao,
+                        'frequencia', tf.sigla
+                    )
+                    ORDER BY c.nome
+                ) AS responsaveis
+            FROM agendamentos_periodo a
+            LEFT JOIN (
+                SELECT 
+                    a2.id AS agendamento_id,
+                    a2.responsavel_id,
+                    NULL::integer AS tipo_frequencia_id
+                FROM agendamentos_periodo a2
+                WHERE a2.responsavel_id IS NOT NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM agenda_responsaveis ar 
+                      WHERE ar.agendamento_id = a2.id AND ar.responsavel_id = a2.responsavel_id
+                  )
+                UNION ALL
+                SELECT 
+                    ar.agendamento_id,
+                    ar.responsavel_id,
+                    ar.tipo_frequencia_id
+                FROM agenda_responsaveis ar
+                WHERE ar.agendamento_id IN (SELECT id FROM agendamentos_periodo)
+            ) r ON a.id = r.agendamento_id
+            LEFT JOIN colaboradores c ON r.responsavel_id = c.id
+            LEFT JOIN funcoes f ON c.funcao_id = f.id
+            LEFT JOIN tipo_frequencia tf ON r.tipo_frequencia_id = tf.id
+            WHERE c.id IS NOT NULL
+            GROUP BY a.id
+        ),
+        supervisores_por_agendamento AS (
+            SELECT 
+                a.id AS agendamento_id,
+                json_agg(
+                    json_build_object(
+                        'nome', c.nome,
+                        'funcao', f.descricao
+                    )
+                    ORDER BY c.nome
+                ) AS supervisores
+            FROM agendamentos_periodo a
+            LEFT JOIN (
+                SELECT id, supervisor_id AS sup_id FROM agendamentos_periodo WHERE supervisor_id IS NOT NULL
+                UNION
+                SELECT id, supervisor_2_id AS sup_id FROM agendamentos_periodo WHERE supervisor_2_id IS NOT NULL
+            ) s ON a.id = s.id
+            LEFT JOIN colaboradores c ON s.sup_id = c.id
+            LEFT JOIN funcoes f ON c.funcao_id = f.id
+            WHERE c.id IS NOT NULL
+            GROUP BY a.id
+        )
+        SELECT 
+            a.id AS atendimento_id,
+            a.data,
+            a.hora_inicio AS hora,
+            a.sala,
+            a.tipo_atendimento,
+            a.status_agendamento,
+            a.desmarcou,
+            vc.categoria AS categoria,
+            COALESCE(r.responsaveis, '[]'::json) AS responsaveis,
+            COALESCE(sup.supervisores, '[]'::json) AS supervisores,
+            COALESCE(p.pacientes, '[]'::json) AS pacientes
+        FROM agendamentos_periodo a
+        LEFT JOIN responsaveis_por_agendamento r ON a.id = r.agendamento_id
+        LEFT JOIN supervisores_por_agendamento sup ON a.id = sup.agendamento_id
+        LEFT JOIN pacientes_por_agendamento p ON a.id = p.agendamento_id
+        LEFT JOIN vw_agendamento_categoria vc ON vc.agendamento_id = a.id
+        WHERE p.pacientes IS NOT NULL AND json_array_length(p.pacientes) > 0
+        ORDER BY a.data, a.hora_inicio, a.sala
+        """
+
+        cur.execute(query, (data_inicio_calc, data_fim_calc))
+        rows = cur.fetchall()
+
+        # ============================================================
+        # FUNÇÃO AUXILIAR PARA FORMATAR DATA COM SEGURANÇA
+        # ============================================================
+        def formatar_data_seguro(valor):
+            if valor is None:
+                return None
+            if isinstance(valor, date):
+                return valor.isoformat()
+            if isinstance(valor, str):
+                try:
+                    return date.fromisoformat(valor).isoformat()
+                except ValueError:
+                    return None
+            return None
+
+        # ============================================================
+        # PROCESSAR DADOS E RESUMOS
+        # ============================================================
+        dados = []
+        
+        # Resumos
+        total_atendimentos = len(rows)
+        atendimentos_por_tipo = {}
+        total_desmarcados = 0
+        total_realizados = 0
+        
+        # Para contagens distintas, usamos sets
+        responsaveis_set = set()
+        supervisores_set = set()
+        responsaveis_por_funcao = {}
+        supervisores_por_funcao = {}
+        total_primeiros_atendimentos = 0
+        status_por_tipo = {}
+        pacientes_ids = set()
+
+        categorias_count = {}
+        for row in rows:
+            cat = row["categoria"] or 'INCONS'
+            categorias_count[cat] = categorias_count.get(cat, 0) + 1
+
+            if row["desmarcou"]:
+                total_desmarcados += 1
+
+            # Contar tipos de atendimento (por agendamento)
+            tipo = row["tipo_atendimento"] or "Não definido"
+            atendimentos_por_tipo[tipo] = atendimentos_por_tipo.get(tipo, 0) + 1
+
+            # ============================================================
+            # Responsáveis (contagem DISTINCT por função)
+            # ============================================================
+            if row["responsaveis"]:
+                for resp in row["responsaveis"]:
+                    nome = resp.get("nome")
+                    funcao = resp.get("funcao") or "Sem função"
+                    if nome:
+                        key = f"{nome}_{funcao}"
+                        if key not in responsaveis_set:
+                            responsaveis_set.add(key)
+                            responsaveis_por_funcao[funcao] = responsaveis_por_funcao.get(funcao, 0) + 1
+
+            # ============================================================
+            # Supervisores (contagem DISTINCT por função)
+            # ============================================================
+            if row["supervisores"]:
+                for sup in row["supervisores"]:
+                    nome = sup.get("nome")
+                    funcao = sup.get("funcao") or "Sem função"
+                    if nome:
+                        key = f"{nome}_{funcao}"
+                        if key not in supervisores_set:
+                            supervisores_set.add(key)
+                            supervisores_por_funcao[funcao] = supervisores_por_funcao.get(funcao, 0) + 1
+
+            # ============================================================
+            # Pacientes (contagem DISTINCT por paciente_id)
+            # ============================================================
+            if row["pacientes"]:
+                for p in row["pacientes"]:
+                    paciente_id = p.get("paciente_id")
+                    if paciente_id is not None:
+                        patient_key = str(paciente_id)
+                    else:
+                        patient_key = f"{p.get('nome')}_{p.get('prontuario_hc')}"
+                    
+                    if patient_key not in pacientes_ids:
+                        pacientes_ids.add(patient_key)
+                        
+                        if p.get("is_primeiro_atendimento"):
+                            total_primeiros_atendimentos += 1
+
+                        status = p.get("status_atendimento") or "Sem status"
+                        status_por_tipo[status] = status_por_tipo.get(status, 0) + 1
+
+            # ============================================================
+            # Montar objeto do atendimento para a lista
+            # ============================================================
+            pacientes_lista = []
+            if row["pacientes"]:
+                for p in row["pacientes"]:
+                    pacientes_lista.append({
+                        "paciente_id": p.get("paciente_id"),
+                        "prontuario": p.get("prontuario"),
+                        "prontuario_hc": p.get("prontuario_hc"),
+                        "nome": p.get("nome"),
+                        "sexo": p.get("sexo"),
+                        "data_nascimento": formatar_data_seguro(p.get("data_nascimento")),
+                        "frequencia": p.get("frequencia"),
+                        "status_atendimento": p.get("status_atendimento"),
+                        "data_primeiro_atendimento": formatar_data_seguro(p.get("data_primeiro_atendimento")),
+                        "is_primeiro_atendimento": p.get("is_primeiro_atendimento", False),
+                        "tabela_fonte": p.get("tabela_fonte")
+                    })
+
+            dados.append({
+                "id": row["atendimento_id"],
+                "data": row["data"].isoformat() if isinstance(row["data"], date) else row["data"],
+                "hora": row["hora"].strftime("%H:%M") if row["hora"] else "",
+                "sala": row["sala"] or "",
+                "tipo_atendimento": row["tipo_atendimento"] or "Não definido",
+                "status_agendamento": row["status_agendamento"],
+                "categoria": row["categoria"] or 'INCONS',
+                "

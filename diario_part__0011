@@ -1,0 +1,547 @@
+─────────────┐
+│          FRONTEND            │
+│ React + TypeScript + Vite    │
+│ Mantine + Axios              │
+│ Login + JWT                  │
+└──────────────┬───────────────┘
+               │
+               │ HTTP / JSON
+               ↓
+┌──────────────────────────────┐
+│           BACKEND            │
+│ FastAPI + PostgreSQL         │
+│ Endpoints de leitura         │
+│ Autenticação                 │
+└──────────────┬───────────────┘
+               │
+               ↓
+┌──────────────────────────────┐
+│        BANCO CENPS           │
+│ PostgreSQL reconstruído      │
+└──────────────────────────────┘
+A camada de backend já possui uma base bastante extensa de consultas e regras de negócio.
+A camada de frontend, por sua vez, já consegue:
+abrir a aplicação
+autenticar o usuário
+proteger rotas
+persistir a sessão
+realizar chamadas autenticadas
+consultar pacientes
+apresentar resultados
+encerrar a sessão
+
+13.24. Conclusão
+O dia 15 de setembro de 2026 representa, portanto, o início efetivo da transição do projeto CENPS de uma API funcional para um sistema de aplicação propriamente dito.
+A etapa anterior havia se concentrado na reconstrução dos dados, na compreensão das relações do sistema legado e na criação dos endpoints de leitura.
+A etapa iniciada agora acrescenta uma nova dimensão:
+dados
+   ↓
+regras
+   ↓
+API
+   ↓
+interface
+   ↓
+usuário
+A primeira versão do frontend ainda é simples, como deliberadamente planejado, mas já não é apenas uma demonstração visual. Ela está ligada ao backend real, utiliza autenticação real, recebe dados reais e estabelece padrões que poderão ser repetidos nas demais áreas da aplicação.
+Ao mesmo tempo, a retomada deixou uma nova prioridade registrada: a consolidação da capacidade de replicar o ambiente de desenvolvimento de forma automatizada e documentada.
+Dessa maneira, o projeto entra em uma nova fase sem abandonar a preocupação que marcou sua primeira etapa: reconstruir não apenas o funcionamento do sistema, mas também uma base técnica organizada, compreensível e sustentável para sua evolução.
+A partir daqui, o trabalho passa gradualmente de:
+"construir e validar endpoints"
+para:
+"transformar os endpoints em uma aplicação utilizável"
+mantendo, como fundamento, a separação entre dados, regras de negócio, API e interface.
+
+
+
+
+
+14. Expansão do Frontend: Cadastros, Agenda e Consolidação da Estrutura de Backup
+Após a retomada do projeto em 15 de setembro de 2026, o trabalho de 16 de setembro avançou de maneira significativa sobre a primeira versão do frontend.
+A etapa anterior havia estabelecido a infraestrutura inicial da interface, a autenticação, o layout e a primeira tela de consulta de pacientes. O objetivo deste novo dia foi ampliar essa estrutura para que ela passasse a consumir uma parcela muito maior do backend já desenvolvido.
+O trabalho foi organizado em dois grandes conjuntos:
+Cadastros
+    ↓
+Colaboradores
+Atendimentos
+
+Agenda
+    ↓
+Disponibilidade
+Reservas
+Primeiros Atendimentos
+Histórico do Paciente
+Agenda do Dia
+Ao final da etapa, os módulos de Cadastros e Agenda passaram a possuir suas primeiras telas funcionais, conectadas à API real e utilizando a mesma infraestrutura de autenticação e navegação.
+
+14.1. Retomada do ambiente
+O primeiro procedimento do dia foi restabelecer o ambiente completo de desenvolvimento.
+A ordem consolidada ficou:
+PostgreSQL
+    ↓
+Backend FastAPI
+    ↓
+Frontend Vite
+    ↓
+Navegador
+O backend permanece sendo executado através do ambiente virtual Python e do Uvicorn, enquanto o frontend é iniciado separadamente através de:
+npm run dev
+na pasta:
+~/projetos/cenps/frontend
+O Vite disponibiliza a interface em:
+http://localhost:5173
+enquanto o backend permanece em:
+http://localhost:8000
+Essa separação passou a constituir o procedimento operacional cotidiano do ambiente de desenvolvimento.
+
+14.2. Conclusão do módulo de Colaboradores
+O primeiro grande desenvolvimento foi a conclusão da área de colaboradores.
+A tela passou a consumir o endpoint:
+GET /cadastros/colaboradores/busca
+e oferecer filtros para:
+nome
+função
+status
+limite
+A estrutura da tela segue o mesmo padrão criado para pacientes:
+filtros
+   ↓
+consulta
+   ↓
+tabela
+   ↓
+seleção
+   ↓
+ficha detalhada
+A listagem passou a apresentar, entre outras informações:
+ID
+Nome
+Função
+Matrícula
+Responsável
+Supervisor
+Administrativo
+Ativo
+e cada registro pode ser aberto individualmente.
+
+14.3. Ficha individual do colaborador
+A lista de colaboradores foi integrada à rota:
+/cadastros/colaboradores/:colaboradorId
+permitindo que a seleção de um colaborador conduza para uma página própria.
+Essa página utiliza o endpoint:
+GET /cadastros/colaboradores/{id}
+e passa a apresentar os dados cadastrais em uma estrutura organizada.
+A decisão de utilizar uma página própria, em vez de abrir os dados em um modal, mantém o padrão estabelecido anteriormente para pacientes.
+Assim:
+/cadastros/pacientes/123
+/cadastros/colaboradores/45
+seguem a mesma lógica de navegação.
+
+14.4. Desenvolvimento do módulo de Atendimentos
+O módulo de atendimentos foi desenvolvido seguindo o mesmo princípio.
+A nova tela utiliza:
+GET /cadastros/atendimentos/busca
+com filtros para:
+nome do paciente
+prontuário
+status
+limite
+O resultado é apresentado em tabela, permitindo selecionar um atendimento específico.
+A navegação conduz para:
+/cadastros/atendimentos/:atendimentoId
+e a ficha correspondente utiliza:
+GET /cadastros/atendimentos/{id}
+
+14.5. Relação entre atendimento e paciente
+Um ponto importante foi incorporado à ficha de atendimento.
+Quando o atendimento possui um paciente associado, a tela apresenta a possibilidade de navegar diretamente para sua ficha.
+Assim, passou a existir um encadeamento:
+Atendimentos
+    ↓
+Atendimento específico
+    ↓
+Paciente
+    ↓
+Ficha do paciente
+Essa relação transforma os endpoints separados do backend em uma experiência de navegação integrada no frontend.
+
+14.6. Padronização dos componentes reutilizáveis
+À medida que novas telas foram criadas, confirmou-se a utilidade dos componentes comuns implementados anteriormente.
+Passaram a ser reutilizados:
+useApiQuery
+PaginaDetalhe
+SecaoDetalhe
+JsonViewer
+formatadores
+Isso criou um padrão transversal:
+Tela
+ ├── filtros
+ ├── carregamento
+ ├── tratamento de erro
+ ├── resultado
+ └── JSON bruto
+e, nas páginas de detalhe:
+cabeçalho
+ ├── identificação
+ ├── seções
+ └── relações
+A reutilização reduz a necessidade de implementar novamente a mesma lógica de comunicação com a API e permite que novas telas mantenham comportamento visual e funcional coerente.
+
+14.7. Início do módulo Agenda
+Com os Cadastros praticamente encerrados, começou a implementação da Agenda.
+O conjunto definido para essa etapa foi:
+4A  Disponibilidade
+4B  Reservas
+4C  Primeiros Atendimentos
+4D  Histórico do Paciente
+4E  Agenda do Dia
+A ordem escolhida começou pelas telas mais simples e evoluiu progressivamente para a mais complexa.
+Essa escolha permitiu reaproveitar padrões de formulários, consulta por data e apresentação de resultados antes de enfrentar a estrutura aninhada da Agenda do Dia.
+
+14.8. Tela de Disponibilidade
+A primeira tela da Agenda foi:
+/agenda/disponibilidade
+Seu objetivo foi mantido exatamente conforme a finalidade estabelecida para o endpoint no backend.
+Ela não representa o relatório visual completo da ocupação.
+Seu papel é:
+informar quais horários de cada sala estão ocupados, para subsidiar futuramente a realização de um novo agendamento.
+O backend fornece:
+sala
+horarios_ocupados
+e o frontend utiliza a grade fixa de horários:
+08:00
+09:00
+10:00
+11:00
+12:00
+13:00
+14:00
+15:00
+16:00
+17:00
+para representar a disponibilidade.
+A interpretação da tela foi deliberadamente mantida separada da futura operação de escrita.
+Isso significa:
+Disponibilidade
+      ↓
+apoia o agendamento futuro
+e não:
+Disponibilidade
+      ↓
+substitui o relatório de ocupação
+
+14.9. Tela de Reservas
+A segunda funcionalidade criada foi:
+/agenda/reservas
+associada ao endpoint:
+GET /agenda/reservas
+A tela permite informar uma data e apresenta uma tabela com:
+Sala
+Horário
+Descrição da reserva
+O nome da reserva é obtido através de agenda_externa, preservando a descrição textual existente no modelo de dados.
+O resultado segue o padrão de todas as telas desenvolvidas:
+data
+   ↓
+consultar
+   ↓
+resultado
+   ↓
+JSON bruto
+A tela foi testada e validada antes do avanço para o próximo módulo.
+
+14.10. Tela de Primeiros Atendimentos
+A terceira funcionalidade foi:
+/agenda/primeiro-atendimento
+correspondente a:
+GET /agenda/primeiro-atendimento
+O resultado é apresentado em tabela com:
+Horário
+Sala
+Prontuário HC
+Paciente
+Essa tela também incorpora uma característica importante do modelo CENPS: um primeiro atendimento pode existir mesmo quando ainda não existe um paciente formal no cadastro.
+Assim, o frontend preserva corretamente a possibilidade de:
+nome_paciente
++
+prontuario_hc vazio
+sem considerar isso como erro.
+A funcionalidade foi concluída e testada antes da passagem para o histórico do paciente.
+
+14.11. Histórico do paciente
+A quarta funcionalidade da Agenda foi o histórico de agendamentos de um paciente.
+O endpoint utilizado é:
+GET /agenda/agendamento
+com o prontuário como parâmetro.
+A interface foi construída com:
+campo de prontuário
+botão Consultar
+identificação do paciente
+tabela de histórico
+JSON bruto
+Cada ocorrência apresenta informações como:
+Data
+Tipo de sessão
+Horário
+Sala
+Status de frequência
+Desmarcado
+Essa tela constitui a ponte entre a consulta cadastral e a informação histórica da Agenda.
+
+14.12. A Agenda do Dia: primeira versão funcional
+A quinta tela foi a mais complexa:
+/agenda/dia
+O backend retorna uma estrutura hierárquica em que cada agendamento pode conter:
+pacientes[]
+responsaveis[]
+status
+situacao_atendimento
+aguarda_retorno
+retorno
+A primeira implementação utilizou cartões para acomodar essa estrutura aninhada.
+Entretanto, durante a validação, concluiu-se que o formato mais apropriado para a utilização operacional seria uma tabela.
+Essa mudança foi motivada pelo fato de que a tela deveria ser objetiva e apresentar vários atendimentos de maneira compacta.
+
+14.13. Estrutura final da tabela da Agenda do Dia
+A tabela foi reorganizada em torno das informações necessárias para o atendimento operacional.
+A ordenação passou a considerar:
+horário
+sala
+nome do paciente
+responsável
+e a estrutura passou a trabalhar corretamente com agendamentos contendo múltiplos pacientes.
+Para isso, a tabela utiliza recursos como:
+rowSpan
+para preservar visualmente a unidade do agendamento quando existem vários pacientes relacionados a um mesmo horário.
+Essa solução permite representar:
+09:00 | Sala 25 | Paciente A | Responsável X
+      |         | Paciente B | Responsável X
+      |         | Paciente C | Responsável Y
+sem perder a relação entre os registros.
+A implementação final chegou a uma tela com 11 colunas, incluindo os diferentes indicadores operacionais necessários.
+
+14.14. Tratamento individual das informações
+A tabela da Agenda do Dia preservou uma característica importante do backend já consolidada anteriormente:
+informações que pertencem ao paciente devem ser exibidas por paciente, e não simplesmente repetidas para todo o agendamento.
+Assim, o processamento da interface diferencia:
+dados do agendamento
+de:
+dados do paciente
+e também:
+dados do retorno
+que pode variar entre pacientes.
+Essa separação é essencial para grupos ou atendimentos com múltiplos envolvidos.
+
+14.15. Status de frequência
+Durante a finalização da Agenda do Dia houve ainda uma pequena adequação visual.
+O campo de status foi inicialmente transformado em descrições como:
+Frequência
+Aguardando
+Cancelado
+Desmarcado
+Posteriormente, decidiu-se que a tabela deveria apresentar somente a sigla original:
+F
+A
+quando aplicável.
+Essa decisão aproxima a interface do padrão utilizado nos registros do próprio sistema, evitando transformar uma informação compacta e conhecida pelos usuários em textos excessivamente longos.
+O campo passou a ser apresentado diretamente como a sigla recebida do backend.
+
+14.16. Separação entre informação técnica e apresentação
+Ao longo desse processo consolidou-se uma diferença importante entre os dados recebidos e sua forma de apresentação.
+O backend pode fornecer diversos campos necessários para cálculo ou tomada de decisão, mas isso não significa que todos devam aparecer diretamente na tela.
+A Agenda do Dia é um exemplo claro:
+Backend
+   ↓
+dados completos
+   ↓
+Frontend
+   ↓
+apresentação somente do necessário
+Esse princípio permite que a API continue fornecendo informações suficientemente completas sem transformar todas as telas em representações diretas do JSON.
+
+14.17. Conclusão do Pacote 4 — Agenda
+Com o ajuste final da Agenda do Dia, o conjunto definido para o módulo foi considerado completo:
+Disponibilidade       ✅
+Reservas              ✅
+Primeiros atendimentos ✅
+Histórico do paciente  ✅
+Agenda do Dia          ✅
+A própria organização do projeto passou então a considerar o Pacote 4 como concluído.
+O desenvolvimento da Agenda demonstrou também que as interfaces mais complexas precisam ser construídas respeitando não apenas a estrutura de dados recebida, mas a maneira como essa informação será utilizada operacionalmente.
+A Agenda do Dia foi o melhor exemplo disso: a primeira representação em cartões era capaz de exibir os dados, mas a tabela se mostrou mais adequada à tarefa para a qual a tela foi concebida.
+
+14.18. Ampliação do sistema de backup para o frontend
+Além do desenvolvimento das telas, houve uma etapa importante de infraestrutura.
+Com o crescimento do frontend, surgiu a necessidade de garantir que o código desenvolvido também estivesse incluído na estratégia de backup já existente.
+Foi então decidido que o frontend não deveria ser simplesmente copiado junto aos dados brutos do banco.
+Em vez disso, o código passou a possuir um backup próprio em:
+~/projetos/cenps/bkp/frontend/
+com arquivos no formato:
+frontend_cenps_AAAAMMDD_HHMMSS.7z
+O procedimento foi incorporado ao bkp_projeto_cenps.sh, permitindo que o mesmo script de backup já utilizado para PostgreSQL e Firebird passe a cuidar também do frontend.
+
+14.19. Exclusão de arquivos regeneráveis
+Durante a definição dessa nova etapa foi analisado o conteúdo da pasta frontend.
+A avaliação mostrou:
+node_modules ≈ 136 MB
+demais arquivos ≈ 300 KB
+Foi então decidido que:
+node_modules
+dist
+.vite
+não deveriam integrar o backup.
+Esses elementos são regeneráveis.
+O node_modules, particularmente, contém dependências obtidas novamente através de:
+npm install
+enquanto o dist pode ser reconstruído por:
+npm run build
+Dessa maneira, o backup concentra-se efetivamente no que representa o trabalho realizado no projeto:
+código-fonte
+configurações
+documentação
+package.json
+package-lock.json
+
+14.20. Integração do backup ao procedimento principal
+O novo procedimento foi incorporado ao script existente.
+O script passou a perguntar:
+Incluir backup do Frontend (código-fonte)?
+(s/N)
+Caso a resposta seja afirmativa, é executada a função:
+backup_frontend()
+que:
+    1. verifica a existência da pasta do frontend;
+    2. cria bkp/frontend/, se necessário;
+    3. gera o arquivo .7z com timestamp;
+    4. exclui node_modules, dist e .vite;
+    5. cria o arquivo LEIA-ME.txt;
+    6. registra todo o procedimento no log acumulativo.
+A integração foi realizada de forma a preservar o funcionamento do backup dos bancos, utilizando um subshell no processo de compactação para evitar efeitos colaterais de mudança de diretório.
+
+14.21. O arquivo LEIA-ME do frontend
+Foi acrescentado também:
+bkp/frontend/LEIA-ME.txt
+Seu objetivo é permitir que o backup seja compreendido mesmo fora do contexto atual do projeto.
+O arquivo documenta:
+o que o backup contém
+o que foi excluído
+onde o arquivo foi gerado
+como restaurá-lo
+quais são os pré-requisitos
+A documentação registra inclusive que o .7z contém:
+src/
+public/
+index.html
+package.json
+package-lock.json
+vite.config.ts
+tsconfig*.json
+.env
+.env.example
+README.md
+setup-frontend.sh
+e orienta a restauração através de:
+7z x
+npm install
+npm run dev
+Essa preocupação amplia a estratégia anterior de backup: não se trata apenas de preservar arquivos, mas de preservar informação suficiente para reconstruir o ambiente.
+
+14.22. Backup do próprio script de backup
+Como a alteração do bkp_projeto_cenps.sh modifica uma ferramenta importante de segurança operacional, antes da substituição foi criada uma cópia da versão anterior:
+bkp_projeto_cenps.sh.bkp_20260916_171017
+Isso garante que a alteração do mecanismo de backup também possua uma forma simples de reversão.
+O próprio procedimento passa, portanto, a seguir a lógica:
+alterar ferramenta crítica
+        ↓
+guardar versão anterior
+        ↓
+modificar
+        ↓
+validar sintaxe
+        ↓
+executar
+A validação sintática foi realizada através de:
+bash -n
+e retornou:
+Sintaxe OK
+
+14.23. Resultado da execução do novo backup
+A nova versão do backup foi executada e funcionou corretamente.
+O procedimento passou a contemplar:
+PostgreSQL
+    ↓
+legado_clips
+novo_db_cenps_20260817
+
+Firebird
+    ↓
+opcional
+
+Frontend
+    ↓
+frontend_cenps_TIMESTAMP.7z
+mantendo o log acumulativo e produzindo também o arquivo explicativo.
+Com isso, o código-fonte do frontend passou oficialmente a integrar a estratégia de preservação do projeto.
+
+14.24. Estado do projeto ao final do dia
+Ao final de 16 de setembro de 2026, o frontend havia avançado de uma interface experimental inicial para uma aplicação já capaz de cobrir os principais recursos de consulta da primeira etapa.
+Cadastros
+Pacientes
+Colaboradores
+Atendimentos
+com:
+busca
+ficha detalhada
+navegação entre entidades
+familiares
+Agenda
+Disponibilidade
+Reservas
+Primeiros Atendimentos
+Histórico do Paciente
+Agenda do Dia
+Infraestrutura
+Vite
+React
+TypeScript
+Mantine
+Axios
+React Router
+JWT
+e agora também:
+backup próprio do frontend
+
+14.25. Próxima etapa
+Com Cadastros e Agenda concluídos, a próxima grande etapa definida é o:
+Pacote 5 — Relatórios
+O mapa de trabalho registrado passou a considerar:
+Agenda do Dia
+Agenda por Período
+Ocupação de Salas
+Atendimentos por Responsável
+Atendimentos por Supervisor
+Situação dos Pacientes
+Estatísticas Mensais
+Primeiros Atendimentos
+Detalhamento de Atendimentos
+Os três relatórios mais complexos identificados anteriormente também permanecem no planejamento da interface:
+estatísticas-mensais
+primeiros-atendimentos
+detalhamento-atendimentos
+A sequência agora passa dos módulos operacionais para a camada de análise e impressão.
+
+14.26. Conclusão
+O dia 16 de setembro de 2026 foi particularmente importante porque consolidou a primeira interface operacional do novo sistema.
+A evolução pode ser representada da seguinte forma:
+Backend concluído em leitura
+            ↓
+Frontend inicial
+            ↓
+Autenticação
+            ↓
+Cadastros
+            ↓
+Agenda
+            ↓
+Backup do código-fonte
+O frontend já não é mais apenas um meio de testar a API. Ele começou a assumir efetivamente o papel de camada de apresentação do sistema, consumindo os endpoints reais e organizando suas informações segundo as necessidad

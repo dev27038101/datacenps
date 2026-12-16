@@ -1,0 +1,483 @@
+ndo banco '{TARGET_CONFIG['dbname']}'...")
+        cur.execute(f"CREATE DATABASE {TARGET_CONFIG['dbname']}")
+        print("✅ Banco criado com sucesso.")
+    else:
+        print(f"ℹ️ Banco '{TARGET_CONFIG['dbname']}' já existe. Pulando criação.")
+    cur.close()
+    conn_admin.close()
+
+def executar_ddl(cur):
+    print("📝 Criando estrutura de tabelas...")
+    cur.execute(DDL)
+    print("📝 Instalando extensão unaccent...")
+    cur.execute("CREATE EXTENSION IF NOT EXISTS unaccent;")
+    print("📝 Instalando extensão pg_trgm (similaridade de nomes)...")
+    cur.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm;")
+    print("✅ Estrutura criada com sucesso.")
+
+def truncate_tables(cur):
+    tables = [
+        "historico_log_agenda",
+        "atendimento_familiares",
+        "agendaprimeiroatendimento",
+        "agenda_externa",
+        "agenda_responsaveis",
+        "atendimento_agenda",
+        "agendamentos",
+        "atendimentos",
+        "familiares",
+        "colaboradores",
+        "pacientes",
+        "horarios",
+        "salas",
+        "tipo_frequencia",
+        "status_atendimento",
+        "funcoes",
+        "estados_civis",
+        "estados"
+    ]
+    for t in tables:
+        cur.execute(f'TRUNCATE TABLE {t} RESTART IDENTITY CASCADE;')
+    print("✅ Tabelas truncadas com sucesso.")
+
+def obter_ids_validos(cur, tabela):
+    cur.execute(f"SELECT id FROM {tabela}")
+    return {str(row[0]) for row in cur.fetchall()}
+
+def obter_codigos_estados(cur):
+    cur.execute("SELECT codigo FROM estados")
+    return {row[0] for row in cur.fetchall()}
+
+# ============================================================
+# FUNÇÕES DE MIGRAÇÃO
+# ============================================================
+
+def migrar_estados(cur_origem, cur_destino):
+    print("📥 Migrando estados (UF)...")
+    cur_origem.execute('SELECT "ESTCODIGO", "ESTDESCRICAO" FROM "LEG_ESTADO"')
+    for row in cur_origem.fetchall():
+        cur_destino.execute("""
+            INSERT INTO estados (codigo, descricao) VALUES (%s, %s)
+            ON CONFLICT (codigo) DO NOTHING
+        """, (row[0], row[1]))
+
+def migrar_funcoes(cur_origem, cur_destino):
+    print("📥 Migrando funcoes...")
+    cur_origem.execute('SELECT "FUNCODIGO", "FUNDESCRICAO" FROM "LEG_FUNCAO"')
+    for row in cur_origem.fetchall():
+        cur_destino.execute("""
+            INSERT INTO funcoes (id, descricao) OVERRIDING SYSTEM VALUE VALUES (%s, %s)
+            ON CONFLICT (id) DO NOTHING
+        """, (row[0], row[1]))
+
+def migrar_status_atendimento(cur_origem, cur_destino):
+    print("📥 Migrando status_atendimento...")
+    cur_origem.execute('SELECT "STACODIGO", "STASIGLA", "STADESCRICAO" FROM "LEG_STATUSATENDIMENTO"')
+    for row in cur_origem.fetchall():
+        cur_destino.execute("""
+            INSERT INTO status_atendimento (id, sigla, descricao) OVERRIDING SYSTEM VALUE VALUES (%s, %s, %s)
+            ON CONFLICT (id) DO NOTHING
+        """, (row[0], row[1], row[2]))
+
+def migrar_salas(cur_origem, cur_destino):
+    print("📥 Migrando salas...")
+    cur_origem.execute('SELECT "SALCODIGO", "SALNUMERO", "SALDESCRICAO" FROM "LEG_SALAS"')
+    for row in cur_origem.fetchall():
+        cur_destino.execute("""
+            INSERT INTO salas (id, numero, descricao) OVERRIDING SYSTEM VALUE VALUES (%s, %s, %s)
+            ON CONFLICT (id) DO NOTHING
+        """, (row[0], row[1], row[2]))
+
+def migrar_horarios(cur_origem, cur_destino):
+    print("📥 Migrando horarios...")
+    cur_origem.execute('SELECT "HORCODIGO", "HORINICIO", "HORFIM" FROM "LEG_HORARIO"')
+    for row in cur_origem.fetchall():
+        inicio = row[1] if row[1] else None
+        fim = row[2] if row[2] else None
+        cur_destino.execute("""
+            INSERT INTO horarios (id, hora_inicio, hora_fim) OVERRIDING SYSTEM VALUE VALUES (%s, %s::time, %s::time)
+            ON CONFLICT (id) DO NOTHING
+        """, (row[0], inicio, fim))
+
+def migrar_tipo_frequencia(cur_origem, cur_destino):
+    print("📥 Migrando tipo_frequencia...")
+    cur_origem.execute('SELECT "TIFCODIGO", "TIFSIGLA", "TIFDESCRICAO" FROM "LEG_TIPOFREQUENCIA"')
+    for row in cur_origem.fetchall():
+        cur_destino.execute("""
+            INSERT INTO tipo_frequencia (id, sigla, descricao) OVERRIDING SYSTEM VALUE VALUES (%s, %s, %s)
+            ON CONFLICT (id) DO NOTHING
+        """, (row[0], row[1], row[2]))
+
+def migrar_estados_civis(cur_origem, cur_destino):
+    print("📥 Migrando estados_civis...")
+    cur_origem.execute('SELECT "ESCCODIGO", "ESCDESCRICAO" FROM "LEG_ESTADOCIVIL"')
+    for row in cur_origem.fetchall():
+        cur_destino.execute("""
+            INSERT INTO estados_civis (id, descricao) OVERRIDING SYSTEM VALUE VALUES (%s, %s)
+            ON CONFLICT (id) DO NOTHING
+        """, (row[0], row[1]))
+
+def migrar_pacientes(cur_origem, cur_destino):
+    print("📥 Migrando pacientes...")
+    cur_origem.execute("""
+        SELECT "PACCODIGO", "PACPRONTUARIO", "PACPRONTUARIOHC", "PACNOME", "PACSEXO",
+               "PACDATANASCIMENTO", "PACCIDADENASCIMENTO", "PACESTADONASCIMENTO",
+               "PACNACIONALIDADE", "PACPROFISSAO", "PACNOMEPAI", "PACNOMEMAE",
+               "PACNOMECONJUGUE", "PACRESIDENCIA", "PACBAIRRO", "PACMUNICIPIO",
+               "PACESTADO", "PACTELEFONE", "PACOBSERVACOES", "PACDATAINCLUSAO",
+               "ESCCODIGO"
+        FROM "LEG_PACIENTE"
+        WHERE "PACPRONTUARIO" IS NOT NULL AND TRIM("PACPRONTUARIO") != ''
+    """)
+    count = 0
+    for row in cur_origem.fetchall():
+        try:
+            prontuario = int(row[1]) if row[1] else None
+            prontuario_hc = int(row[2]) if row[2] else None
+            data_nasc = row[5] if row[5] else None
+            data_inclusao = row[19] if row[19] else None
+        except:
+            prontuario = None
+            prontuario_hc = None
+            data_nasc = None
+            data_inclusao = None
+
+        estado_civil_id = row[20] if row[20] else None
+
+        cur_destino.execute("""
+            INSERT INTO pacientes (
+                id, prontuario, prontuario_hc, nome, sexo, data_nascimento,
+                cidade_nascimento, estado_nascimento, nacionalidade, profissao,
+                nome_pai, nome_mae, nome_conjuge, endereco, bairro, municipio,
+                estado, telefone, observacoes, data_inclusao,
+                estado_civil_id
+            ) OVERRIDING SYSTEM VALUE VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+              %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+              %s)
+            ON CONFLICT (id) DO NOTHING
+        """, (
+            row[0], prontuario, prontuario_hc, row[3], row[4],
+            data_nasc, row[6], row[7], row[8], row[9],
+            row[10], row[11], row[12], row[13], row[14],
+            row[15], row[16], row[17], row[18], data_inclusao,
+            estado_civil_id
+        ))
+        count += 1
+        if count % 1000 == 0:
+            print(f"  {count} pacientes migrados...")
+    print(f"  ✅ {count} pacientes migrados.")
+
+def migrar_colaboradores(cur_origem, cur_destino):
+    import bcrypt
+    print("📥 Migrando colaboradores com hash de senha (bcrypt direto)...")
+    cur_origem.execute("""
+        SELECT "COLCODIGO", "COLNOME", "FUNCODIGO", "COLRESPONSAVEL", "COLSUPERVISOR",
+               "COLSTATUS", "COLMATRICULA", "COLADMINISTRATIVO", "COLSENHA"
+        FROM "LEG_COLABORADOR"
+    """)
+    for row in cur_origem.fetchall():
+        resp = True if row[3] == 'S' else False
+        sup = True if row[4] == 'S' else False
+        ativo = True if row[5] in ('A', 'S', '1') else False
+        admin = True if row[7] == 'S' else False
+
+        # Pega a senha original (ou fallback)
+        senha_original = row[8] if row[8] else "123456"
+        # Converte para bytes e trunca para 72 bytes (limite do bcrypt)
+        senha_bytes = senha_original.encode('utf-8')[:72]
+        # Gera o salt e o hash diretamente com bcrypt
+        salt = bcrypt.gensalt()
+        senha_hash = bcrypt.hashpw(senha_bytes, salt).decode('utf-8')
+
+        cur_destino.execute("""
+            INSERT INTO colaboradores (
+                id, nome, funcao_id, responsavel, supervisor, ativo, matricula,
+                administrativo, senha_hash
+            ) OVERRIDING SYSTEM VALUE VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (id) DO NOTHING
+        """, (row[0], row[1], row[2], resp, sup, ativo, row[6], admin, senha_hash))
+        
+def migrar_familiares(cur_origem, cur_destino):
+    print("📥 Migrando familiares...")
+    cur_origem.execute("""
+        SELECT "FAMCODIGO", "PACCODIGO", "FAMNOME", "FAMGRAUPARENTESCO", "FAMPRONTUARIOHC"
+        FROM "LEG_FAMILIARES"
+        WHERE "FAMNOME" IS NOT NULL AND TRIM("FAMNOME") != ''
+    """)
+    for row in cur_origem.fetchall():
+        cur_destino.execute("""
+            INSERT INTO familiares (id, paciente_id, nome, grau_parentesco, prontuario_hc)
+            OVERRIDING SYSTEM VALUE VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (id) DO NOTHING
+        """, (row[0], row[1], row[2], row[3], row[4]))
+
+def migrar_atendimentos(cur_origem, cur_destino):
+    print("📥 Migrando atendimentos...")
+    cur_origem.execute("""
+        SELECT "ATECODIGO", "PACCODIGO", "STACODIGO", "ATERESPONSAVEL", "ATESUPERVISOR",
+               "ATEDATA", "ATEPESO", "ATEALTURA"
+        FROM "LEG_ATENDIMENTO"
+    """)
+    for row in cur_origem.fetchall():
+        data_inicio = row[5] if row[5] else None
+        peso = float(row[6]) if row[6] else None
+        altura = float(row[7]) if row[7] else None
+
+        cur_destino.execute("""
+            INSERT INTO atendimentos (
+                id, paciente_id, status_id, responsavel_id, supervisor_id,
+                data_inicio, peso, altura
+            ) OVERRIDING SYSTEM VALUE VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (id) DO NOTHING
+        """, (row[0], row[1], row[2], row[3], row[4], data_inicio, peso, altura))
+
+def migrar_agendamentos(cur_origem, cur_destino,
+                        ids_horarios, ids_salas,
+                        ids_atendimentos, ids_colaboradores):
+    print("📥 Migrando agendamentos (160k+ registros - pode levar alguns minutos)...")
+    cur_origem.execute("""
+        SELECT "AGECODIGO", "AGEDIA", "HORCODIGO", "SALCODIGO", "ATECODIGO",
+               "AGEPACIENTE", "AGERESPONSAVEL", "AGESUPERVISOR", "AGESTATUS",
+               "AGETIPOSESSAO", "AGEDESMARCOU", "AGESUPERVISOR2",
+               "AGEAGUARDARRETORNO", "AGETIPOATENDIMENTO"
+        FROM "LEG_AGENDA"
+        WHERE "AGEDIA" IS NOT NULL AND TRIM("AGEDIA") != ''
+    """)
+    rows = cur_origem.fetchall()
+    total = len(rows)
+    batch = []
+    count = 0
+
+    horario_fallback = next(iter(ids_horarios)) if ids_horarios else None
+    sala_fallback = next(iter(ids_salas)) if ids_salas else None
+
+    for row in rows:
+        count += 1
+        data = row[1] if row[1] else None
+
+        hor_id = row[2] if (row[2] and str(row[2]) in ids_horarios) else None
+        sal_id = row[3] if (row[3] and str(row[3]) in ids_salas) else None
+        ate_id = row[4] if (row[4] and str(row[4]) in ids_atendimentos) else None
+        resp_id = row[6] if (row[6] and str(row[6]) in ids_colaboradores) else None
+        sup_id = row[7] if (row[7] and str(row[7]) in ids_colaboradores) else None
+        sup2_id = row[11] if (row[11] and str(row[11]) in ids_colaboradores) else None
+
+        if hor_id is None and horario_fallback:
+            hor_id = horario_fallback
+        if sal_id is None and sala_fallback:
+            sal_id = sala_fallback
+
+        status = row[8] if row[8] else 'A'
+        tipo_sessao = row[9] if row[9] else None
+        desmarcou = True if row[10] == 'S' else False
+        aguardar = row[12] if row[12] else 'Não'
+        tipo_atend = row[13] if row[13] else None
+
+        if data and hor_id and sal_id:
+            batch.append((
+                row[0], data, int(hor_id), int(sal_id), ate_id,
+                resp_id, sup_id, sup2_id, status, tipo_sessao,
+                tipo_atend, aguardar, desmarcou
+            ))
+
+        if len(batch) >= 5000 or count == total:
+            if batch:
+                psycopg2.extras.execute_values(
+                    cur_destino,
+                    """
+                    INSERT INTO agendamentos (
+                        id, data, horario_id, sala_id, atendimento_id,
+                        responsavel_id, supervisor_id, supervisor_2_id, status,
+                        tipo_sessao, tipo_atendimento, aguardar_retorno, desmarcou
+                    ) OVERRIDING SYSTEM VALUE VALUES %s
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    batch
+                )
+                print(f"  ✅ Inseridos {len(batch)} agendamentos...")
+                batch = []
+    print(f"  ✅ Total de {total} agendamentos migrados.")
+
+def migrar_atendimento_agenda(cur_origem, cur_destino, ids_atendimentos_validos, ids_agendamentos_validos):
+    print("📥 Migrando atendimento_agenda...")
+    cur_origem.execute("""
+        SELECT "ATECODIGO", "AGECODIGO", "TIFCODIGO"
+        FROM "LEG_ATENDIMENTOAGENDA"
+    """)
+    batch = []
+    for row in cur_origem.fetchall():
+        ate_id = row[0] if (row[0] and str(row[0]) in ids_atendimentos_validos) else None
+        age_id = row[1] if (row[1] and str(row[1]) in ids_agendamentos_validos) else None
+        if ate_id and age_id:
+            batch.append((int(ate_id), int(age_id), row[2]))
+            if len(batch) >= 5000:
+                psycopg2.extras.execute_values(
+                    cur_destino,
+                    """
+                    INSERT INTO atendimento_agenda (atendimento_id, agendamento_id, tipo_frequencia_id)
+                    VALUES %s
+                    ON CONFLICT (atendimento_id, agendamento_id) DO NOTHING
+                    """,
+                    batch
+                )
+                batch = []
+    if batch:
+        psycopg2.extras.execute_values(
+            cur_destino,
+            """
+            INSERT INTO atendimento_agenda (atendimento_id, agendamento_id, tipo_frequencia_id)
+            VALUES %s
+            ON CONFLICT (atendimento_id, agendamento_id) DO NOTHING
+            """,
+            batch
+        )
+    print("  ✅ atendimento_agenda migrado.")
+
+def migrar_agenda_responsaveis(cur_origem, cur_destino, ids_agendamentos_validos, ids_colaboradores_validos):
+    print("📥 Migrando agenda_responsaveis...")
+    cur_origem.execute('SELECT "AGECODIGO", "RESCODIGO", "TIFCODIGO" FROM "LEG_RESPONSAVEL"')
+    batch = []
+    for row in cur_origem.fetchall():
+        age_id = row[0] if (row[0] and str(row[0]) in ids_agendamentos_validos) else None
+        resp_id = row[1] if (row[1] and str(row[1]) in ids_colaboradores_validos) else None
+        if age_id and resp_id:
+            batch.append((int(age_id), int(resp_id), row[2]))
+            if len(batch) >= 5000:
+                psycopg2.extras.execute_values(
+                    cur_destino,
+                    """
+                    INSERT INTO agenda_responsaveis (agendamento_id, responsavel_id, tipo_frequencia_id)
+                    VALUES %s
+                    ON CONFLICT (agendamento_id, responsavel_id) DO NOTHING
+                    """,
+                    batch
+                )
+                batch = []
+    if batch:
+        psycopg2.extras.execute_values(
+            cur_destino,
+            """
+            INSERT INTO agenda_responsaveis (agendamento_id, responsavel_id, tipo_frequencia_id)
+            VALUES %s
+            ON CONFLICT (agendamento_id, responsavel_id) DO NOTHING
+            """,
+            batch
+        )
+    print("  ✅ agenda_responsaveis migrado.")
+
+# ---------- NOVAS MIGRAÇÕES ----------
+
+def migrar_agenda_externa(cur_origem, cur_destino, ids_agendamentos_validos):
+    print("📥 Migrando agenda_externa...")
+    cur_origem.execute("""
+        SELECT "AGECODIGO", "NOME"
+        FROM "LEG_AGENDAEXTERNA"
+        WHERE "NOME" IS NOT NULL AND TRIM("NOME") != ''
+    """)
+    batch = []
+    for row in cur_origem.fetchall():
+        age_id = row[0] if (row[0] and str(row[0]) in ids_agendamentos_validos) else None
+        if age_id:
+            nome = row[1].strip() if row[1] else "Reserva"
+            batch.append((int(age_id), nome))
+            if len(batch) >= 5000:
+                psycopg2.extras.execute_values(
+                    cur_destino,
+                    """
+                    INSERT INTO agenda_externa (agendamento_id, nome)
+                    VALUES %s
+                    ON CONFLICT (agendamento_id) DO NOTHING
+                    """,
+                    batch
+                )
+                batch = []
+    if batch:
+        psycopg2.extras.execute_values(
+            cur_destino,
+            """
+            INSERT INTO agenda_externa (agendamento_id, nome)
+            VALUES %s
+            ON CONFLICT (agendamento_id) DO NOTHING
+            """,
+            batch
+        )
+    print("  ✅ agenda_externa migrado.")
+
+def migrar_agendaprimeiroatendimento(cur_origem, cur_destino, ids_agendamentos_validos, ids_status, ids_freq):
+    print("📥 Migrando agendaprimeiroatendimento...")
+    cur_origem.execute("""
+        SELECT "AGECODIGO", "AGANOMEPACIENTE", "STACODIGO", "TIFCODIGO",
+               "AGAPRONTUARIOHC", "AGACODIGOPACIENTETEMP", "AGAVIROUPACIENTE",
+               "ACOCODIGO", "ACOANO"
+        FROM "LEG_AGENDAPRIMEIROATENDIMENTO"
+        WHERE "AGANOMEPACIENTE" IS NOT NULL AND TRIM("AGANOMEPACIENTE") != ''
+    """)
+    batch = []
+    for row in cur_origem.fetchall():
+        age_id = int(row[0]) if row[0] else None
+        if age_id:
+            status_id = row[2] if (row[2] and str(row[2]) in ids_status) else None
+            freq_id = row[3] if (row[3] and str(row[3]) in ids_freq) else None
+            virou = True if row[6] == 'S' else False
+            batch.append((
+                int(age_id),
+                row[1].strip(),
+                status_id,
+                freq_id,
+                int(row[4]) if row[4] else None,
+                int(row[5]) if row[5] else None,
+                virou,
+                int(row[7]) if row[7] else None,
+                int(row[8]) if row[8] else None
+            ))
+            if len(batch) >= 5000:
+                psycopg2.extras.execute_values(
+                    cur_destino,
+                    """
+                    INSERT INTO agendaprimeiroatendimento (
+                        agendamento_id, nome_paciente, status_id, frequencia_id,
+                        prontuario_hc, paciente_temp_id, virou_paciente,
+                        acolhimento_codigo, acolhimento_ano
+                    ) VALUES %s
+                    ON CONFLICT (agendamento_id, nome_paciente) DO NOTHING
+                    """,
+                    batch
+                )
+                batch = []
+    if batch:
+        psycopg2.extras.execute_values(
+            cur_destino,
+            """
+            INSERT INTO agendaprimeiroatendimento (
+                agendamento_id, nome_paciente, status_id, frequencia_id,
+                prontuario_hc, paciente_temp_id, virou_paciente,
+                acolhimento_codigo, acolhimento_ano
+            ) VALUES %s
+            ON CONFLICT (agendamento_id, nome_paciente) DO NOTHING
+            """,
+            batch
+        )
+    print("  ✅ agendaprimeiroatendimento migrado.")
+
+def migrar_atendimento_familiares(cur_origem, cur_destino,
+                                  ids_familiares_validos, ids_atendimentos_validos, ids_agendamentos_validos):
+    print("📥 Migrando atendimento_familiares...")
+    cur_origem.execute("""
+        SELECT "FAMCODIGO", "ATECODIGO", "AGECODIGO"
+        FROM "LEG_ATENDIMENTOFAMILIARES"
+    """)
+    batch = []
+    for row in cur_origem.fetchall():
+        fam_id = row[0] if (row[0] and str(row[0]) in ids_familiares_validos) else None
+        ate_id = row[1] if (row[1] and str(row[1]) in ids_atendimentos_validos) else None
+        age_id = row[2] if (row[2] and str(row[2]) in ids_agendamentos_validos) else None
+        if fam_id and ate_id and age_id:
+            batch.append((int(fam_id), int(ate_id), int(age_id)))
+            if len(batch) >= 5000:
+                psycopg2.extras.execute_values(
+                    cur_destino,
+                    """
+                    INSERT INTO atendimento_familiares (familiar_id, atendimento_id, agendamento_id)
+                    VALUES %s
+                    ON CONFLICT (familiar_id, atendimento_id, agendamento_id) DO NOTHING
+                    ""

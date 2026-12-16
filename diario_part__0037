@@ -1,0 +1,139 @@
+as subdivisões. Também não exige alterações no esquema ou nos valores do banco de dados: a condição residual será identificada pela aplicação.
+4. Estratégia de implementação paralela: V1 e V2
+4.1. Preservação do sistema atual
+O usuário estabeleceu que as mudanças deveriam ser implementadas primeiro em entradas novas, tanto no backend quanto no frontend, praticamente repetindo os relatórios atuais, mas aplicando a partição.
+A estratégia foi aceita e formalizada com os seguintes endpoints:
+    • /relatorio/estatisticas-mensais-v2;
+    • /relatorio/detalhamento-atendimentos-v2.
+As respectivas telas foram criadas com os nomes EstatisticasMensaisV2.tsx e DetalhamentoAtendimentosV2.tsx, além de rotas próprias e entradas identificadas com “(v2)” no menu.
+Durante a fase de comparação, as versões antigas e novas deveriam permanecer disponíveis lado a lado. Isso permite consultar o mesmo período, confrontar números e diferenças de classificação e avaliar a nova metodologia sem interromper os relatórios existentes.
+A estratégia não se destina à manutenção permanente de dois sistemas paralelos. Sua finalidade é permitir uma avaliação controlada e temporária, após a qual a versão aprovada poderá assumir o lugar da anterior.
+4.2. Limites definidos para a rodada
+Foi decidido que Primeiros Atendimentos permaneceria fora dessa rodada, pois sua regra de conversão exige análise própria. O trabalho concentrou-se nos relatórios que contam sessões e na influência da partição sobre seus indicadores.
+Também ficou estabelecido que os relatórios por paciente, responsável e supervisor manteriam a estrutura e a apresentação atuais. A frequência individual não deveria ser substituída pela categoria do agendamento inteiro, pois isso poderia ocultar a situação específica de um participante em uma sessão coletiva.
+A classificação comum poderia, entretanto, melhorar a fonte utilizada pela coluna “Atendimento Realizado?”, que passaria a consumir a informação consolidada, em vez de depender de cálculos locais potencialmente divergentes.
+A mudança deveria, portanto, preservar a distinção entre duas informações: a frequência individual registrada para a pessoa e a classificação global do agendamento. Essa separação evita, por exemplo, que a realização de uma sessão em grupo apague a informação de que determinado paciente faltou.
+5. Implementação do endpoint Estatísticas Mensais V2
+5.1. Reutilização da estrutura existente
+A função original de Estatísticas Mensais possuía aproximadamente 652 linhas. Em vez de reescrever todo o relatório, foi adotada a estratégia de copiar seu bloco funcional, renomear a rota e a função e modificar somente as partes necessárias à nova classificação.
+A implementação acrescentou o endpoint /relatorio/estatisticas-mensais-v2, preservando a versão original e a maior parte de sua estrutura de consultas e indicadores. O objetivo foi diminuir o risco de introduzir regressões nos componentes que não dependem da partição.
+O principal ajuste foi a substituição da lógica anterior de realizados por uma CTE denominada classificacao, responsável por atribuir cada agendamento a uma das categorias previstas. Essa estrutura passou a servir de fonte para os novos indicadores e para a métrica de atendimentos realizados por paciente.
+5.2. Indicadores definidos para o bloco “Atendimentos”
+A nova versão do bloco foi planejada com quatro cards na mesma linha, preservando o padrão visual da tela atual.
+<text color="secondary" size="sm">Estrutura conceitual dos quatro cards da V2</text>
+Card	Conteúdo
+Atendimentos Agendados	Quantidade de agendamentos e média por dia útil, reunidas no mesmo card.
+Atendimentos Realizados	Quantidade de sessões classificadas como OK e média por dia útil.
+Faltas e Desmarcações	Quantidade de sessões classificadas como Não Realizado e média por dia útil.
+Sem Frequência / Dados Inconsistentes	Dois totais independentes, sem médias por dia.
+Essa organização reduz a fragmentação dos indicadores e aproveita melhor o espaço disponível. A média por dia deixa de ocupar uma unidade de apresentação separada e passa a integrar o card correspondente. O quarto card reúne duas informações que não precisam dessa média.
+No backend, foram definidos os campos específicos:
+    • atendimentos_agendados;
+    • media_agendados_por_dia;
+    • atendimentos_realizados;
+    • media_realizados_por_dia;
+    • faltas_desmarcacoes;
+    • media_faltas_desmarcacoes_por_dia;
+    • sem_frequencia;
+    • inconsistentes.
+O card Faltas e Desmarcações deste bloco representa uma quantidade de sessões, calculada pela soma das subdivisões pertinentes de Não Realizado: NC, NJ, FALTA e DESM.
+5.3. Preservação do bloco inferior “Faltas e Desmarcações”
+O usuário decidiu que o bloco inferior de Faltas e Desmarcações não seria alterado nessa fase. Ele continuaria apresentando seus indicadores conforme a lógica anterior, que contabiliza ocorrências por pessoa, e não necessariamente por sessão.
+Essa decisão evita eliminar informações úteis sobre pacientes que faltaram individualmente, mesmo quando a sessão coletiva ocorreu.
+Os dois blocos podem apresentar números diferentes porque respondem a perguntas diferentes. O card do bloco Atendimentos informa quantas sessões foram classificadas como não realizadas. O bloco inferior conserva a contagem detalhada por pessoa, além dos indicadores existentes e de sua legenda explicativa.
+Não se trata de uma divergência de cálculo, mas de uma diferença de unidade de análise. A preservação da legenda que esclarece essa distinção é essencial para evitar que o leitor interprete os números como se fossem equivalentes.
+5.4. Outros indicadores preservados ou atualizados
+As métricas de acolhimentos, pacientes, sexo, faixa etária, profissionais e supervisores foram mantidas na estrutura copiada, por possuírem finalidades que não dependem diretamente da nova partição.
+A métrica de atendimentos por paciente, entretanto, passou a utilizar a contagem de agendamentos classificados como OK, de modo a preservar a coerência entre o conceito de realizado e seu uso em indicadores derivados.
+O resultado foi uma alteração concentrada nos indicadores diretamente ligados à classificação das sessões, sem reestruturar os demais grupos de informações do relatório.
+5.5. Verificações realizadas e erro identificado
+O patch de criação do endpoint foi aplicado e passou pela verificação sintática do Python. A rota V2 também apareceu na lista de endpoints do openapi.json, confirmando seu registro na aplicação.
+O primeiro teste via Swagger, com o período de agosto de 2026, retornou erro 500. A mensagem indicou que a coluna a.status não existia na estrutura utilizada pela consulta.
+A investigação apontou a causa: o CTE agendamentos_mes do endpoint original não selecionava o campo status, embora a nova CTE classificacao passasse a utilizá-lo. O ajuste necessário consistia em acrescentar status à seleção desse CTE somente na versão V2, preservando a consulta antiga.
+Separadamente, foi executada uma consulta direta de validação para outubro de 2026. O resultado foi:
+Categoria	Quantidade
+NOFREQ — Sem Frequência	18
+OK — Realizado	3
+DESM — Desmarcado	2
+INCONS — Inconsistente	1
+NC — Falta justificada	1
+NJ — Falta não justificada	1
+Soma das categorias	26
+Total de agendamentos considerados	26
+A soma das categorias coincidiu com o total de agendamentos: 26. Esse resultado confirmou, para o conjunto consultado, a propriedade de fechamento da classificação.
+O elevado volume de NOFREQ no período não deve ser interpretado automaticamente como erro: a classificação dos relatórios não utiliza o intervalo temporal de quinze minutos aplicado na agenda operacional e pode incluir agendamentos de datas futuras que ainda não foram processados.
+O ajuste do campo status foi preparado para corrigir a falha do Swagger. Entretanto, o material do diário não contém uma confirmação explícita do novo retorno 200 após essa correção. Essa verificação permanece importante antes da consolidação definitiva da V2 como versão oficial.
+6. Incorporação da partição aos relatórios por pessoa
+6.1. Relatório de atendimentos por paciente
+O componente AtendimentosPaciente.tsx foi mantido em sua estrutura, mas passou a utilizar a classificação compartilhada para alimentar a informação “Atendimento Realizado?” e as regras de filtragem correspondentes.
+Essa alteração foi motivada pelo caso que originou o trabalho das categorias: um paciente de um agendamento coletivo que não recebia o alerta esperado de inconsistência.
+A orientação foi preservar o registro da frequência individual e utilizar a classificação do agendamento como fonte comum da informação sobre realização, evitando recalcular essa condição separadamente no componente.
+A legenda da tabela também foi ajustada para explicitar que, nos atendimentos em grupo, uma sessão pode ter ocorrido mesmo que um determinado paciente tenha faltado, e que a condição de realizado depende do comparecimento de pelo menos um paciente e um responsável.
+6.2. Relatórios de responsável e supervisor
+A mesma lógica foi aplicada a:
+    • AtendimentosResponsavel.tsx;
+    • AtendimentosSupervisor.tsx.
+Os componentes deixaram de depender das funções locais realizadoResponsavel e realizadoSupervisor para determinar o estado de realização e passaram a utilizar a categoria consolidada. O filtro “somente realizados” foi ajustado para considerar a categoria OK.
+Também foi reorganizada a apresentação das colunas. A frequência do paciente permanece visível, enquanto o badge “Atendimento Realizado?” aparece quando a opção de consolidação está ativada. Quando a consolidação não está ativa, a frequência individual continua sendo exibida e as cores são aplicadas conforme a classificação compartilhada.
+Os badges passaram a representar os principais estados da partição: verde para OK, amarelo para NOFREQ, vermelho para INCONS e cinza para categorias de não realização, como DESM, NC, NJ e FALTA.
+Os patches dos componentes foram estruturados com cópias de segurança dos arquivos antes da edição. As verificações de TypeScript foram incorporadas à execução dos patches, e o usuário confirmou que o comportamento dos relatórios estava satisfatório.
+A decisão de manter as linhas e frequências individuais foi preservada como requisito de interpretação. A classificação por sessão não deve eliminar a informação específica de cada paciente ou responsável.
+7. Otimização dos endpoints e redução de consultas repetidas
+7.1. Diagnóstico do endpoint /agenda/dia
+A segunda frente de trabalho concentrou-se na otimização da agenda operacional. A análise identificou que /agenda/dia executava uma consulta principal para obter os agendamentos e, dentro do loop de processamento, realizava novas consultas para carregar pacientes, recuperar descrições de status, localizar próximos agendamentos, obter informações relacionadas a primeiros atendimentos e buscar responsáveis.
+Esse padrão caracteriza o problema conhecido como N+1: quanto maior o número de agendamentos e pacientes, maior o número de consultas repetidas executadas individualmente.
+Para ilustrar a escala do problema, foi estimado que uma agenda com 50 agendamentos e aproximadamente dois pacientes por sessão poderia exigir centenas de consultas. Essa estimativa não representa uma medição de tempo, mas evidencia por que a estrutura deveria ser alterada.
+A solução proposta foi transferir parte do trabalho para consultas em lote, realizadas antes do loop principal, e armazenar os resultados em estruturas de consulta rápida em Python.
+7.2. Nova função _buscar_pacientes_batch
+Foi adicionada ao main.py a função _buscar_pacientes_batch, mantendo intacta a função singular _buscar_pacientes_do_agendamento, utilizada em outros pontos do sistema.
+A nova função recebe uma lista de identificadores de agendamentos e retorna um dicionário que associa cada identificador à lista de pacientes e à fonte utilizada.
+Ela consolida em consultas em lote a recuperação de pacientes pelas três fontes consideradas:
+    1. atendimento associado diretamente ao agendamento;
+    2. relação por atendimento_agenda, utilizada como alternativa quando a busca direta não retorna pacientes;
+    3. primeiros atendimentos ainda não convertidos.
+Os resultados são organizados por agendamento e reunidos em Python, reproduzindo a prioridade das fontes usada pela função anterior.
+O patch foi aplicado com sucesso e a sintaxe do Python foi validada. Essa etapa foi importante porque isolou a função batch como um novo recurso, sem exigir a alteração imediata de todas as chamadas já existentes no sistema.
+7.3. Pré-carregamento no endpoint operacional
+Na sequência, foi apresentado e aplicado o patch de pré-carregamento no endpoint /agenda/dia. O loop passou a utilizar o resultado de _buscar_pacientes_batch, substituindo a busca individual de pacientes por um acesso ao dicionário previamente carregado.
+Também foram centralizados:
+    • os descritores de status_atendimento, carregados uma vez e consultados por um mapa em memória;
+    • os responsáveis de todos os agendamentos do dia, obtidos por consulta em lote à view vw_agendamento_responsavel.
+Essas alterações reduziram a repetição de consultas dentro do loop. A busca dos próximos agendamentos e a consulta de similaridade de nomes continuaram como itens a avaliar separadamente, uma vez que envolvem regras próprias e precisavam de cuidado adicional para preservar o comportamento existente.
+A sintaxe do arquivo foi validada após a aplicação do patch. O material não contém uma medição cronometrada explícita do endpoint /agenda/dia após essa modificação, de modo que a avaliação final do ganho de desempenho operacional continua dependente de um teste de execução.
+7.4. Identificação e correção de uma migração parcial em /relatorio/agenda-dia
+Durante a inspeção dos relatórios, foi encontrado um problema importante no endpoint /relatorio/agenda-dia.
+O código utilizava variáveis que pressupunham o pré-carregamento de responsáveis, supervisores, familiares e pacientes — como resp_por_ag, mapa_sup, familiares_por_ag_e_at e pac_batch — mas não havia inicialização correspondente dentro daquela função.
+Uma consulta via grep mostrou que a pré-carga já existia em outros pontos, inclusive na agenda operacional e na agenda por período, mas não naquele endpoint. O teste de execução confirmou a suspeita, retornando erro 500 com a mensagem:
+name 'familiares_por_ag_e_at' is not defined
+A falha revelou que o relatório estava em um estado de migração incompleta: havia referências ao modelo batch sem toda a estrutura necessária para fornecê-las.
+Foi então preparado um patch para completar a migração. Ele acrescentou o pré-carregamento de pacientes com suas frequências, status, responsáveis, supervisores, familiares e próximos agendamentos. A chamada individual de busca de pacientes foi substituída por um acesso ao mapa pac_batch, e as consultas de frequência, situação do paciente e retorno foram substituídas pelos respectivos dados previamente carregados.
+A alteração passou pela verificação sintática de Python.
+7.5. Medição após a correção do relatório diário
+Após o patch, o endpoint /relatorio/agenda-dia foi testado novamente para 16 de outubro de 2026. A resposta foi bem-sucedida, e o cronômetro registrou aproximadamente 0,303 segundo.
+A resposta apresentou dados válidos:
+    • data: 16/10/2026, sexta-feira;
+    • total: 8 atendimentos;
+    • primeiro horário: 10h;
+    • sala: 09;
+    • pacientes no primeiro atendimento: 6;
+    • responsáveis: 2;
+    • supervisores: 1.
+Esse teste foi especialmente relevante porque demonstrou dois resultados distintos: a recuperação do funcionamento de uma rota que estava falhando e a obtenção de uma resposta rápida em um cenário real de consulta.
+O resultado também confirmou o valor do trabalho de pré-carga em lote, embora não deva ser extrapolado para afirmar que todos os endpoints ou todos os períodos terão o mesmo tempo de resposta.
+8. Definição da consolidação final das versões V1 e V2
+Ao final da jornada, o usuário reafirmou uma decisão importante para a estratégia de comparação: as versões V1 não deveriam permanecer indefinidamente em paralelo com as V2.
+O procedimento definido é copiar o código das V2 para substituir as implementações V1 e, depois, excluir as versões V2 temporárias. Esse processo deverá ser realizado tanto no backend quanto no frontend.
+No backend, o código de /relatorio/estatisticas-mensais-v2 deverá substituir o corpo da implementação de /relatorio/estatisticas-mensais, preservando a rota oficial sem o sufixo. O mesmo procedimento será aplicado ao relatório de detalhamento. Depois da substituição, as funções e rotas V2 temporárias serão removidas.
+No frontend, EstatisticasMensaisV2.tsx deverá substituir EstatisticasMensais.tsx, com o nome do componente e o endpoint restaurados à nomenclatura oficial. O mesmo será feito com DetalhamentoAtendimentosV2.tsx e DetalhamentoAtendimentos.tsx.
+Por fim, os imports e rotas V2 serão removidos de App.tsx, e os itens identificados com “(v2)” serão retirados de Layout.tsx. A interface voltará a apresentar um item para cada relatório, utilizando a implementação baseada na partição.
+A substituição somente deverá ocorrer após o backup e a conferência do estado atual. Os arquivos V1 deverão ser preservados em backups, para permitir a recuperação do comportamento anterior caso algum problema seja identificado.
+A consolidação ainda não foi executada ao final do material analisado. Ela permanece como o próximo passo, após a proteção do estado atual e a confirmação final do endpoint V2 de Estatísticas Mensais.
+9. Considerações sobre o backup e a operação dos serviços
+Antes da consolidação, o usuário questionou se seria necessário interromper Uvicorn, Vite, o ambiente virtual Python ou os contêineres Docker para realizar o backup.
+Foi esclarecido que, no fluxo atual, o backup pode ser realizado com os serviços em execução, pois a cópia lógica do PostgreSQL é feita com pg_dump, que produz uma visão consistente da base mesmo durante operações concorrentes. Os arquivos-fonte também podem ser copiados enquanto Uvicorn e Vite estão ativos, desde que nenhum processo esteja editando simultaneamente esses mesmos arquivos. O cache do Vite, por sua vez, é excluído do backup.
+A ressalva mais importante se refere ao arquivo físico do Firebird. No contexto atual, ele é uma base histórica reconstruída, utilizada apenas para consultas e sem gravações durante o trabalho. Nessas condições, a cópia direta é segura. Um arquivo .fdb de uma base Firebird em produção, com gravações concorrentes, exigiria um procedimento apropriado, como gbak, ou a interrupção controlada da escrita, para evitar uma cópia inconsistente.
+No encerramento do diário, o usuário estava realizando o backup que precederia a consolidação definitiva das V2. A saída final do procedimento ainda não consta do material. Portanto, o início das substituições deve permanecer condicionado à confirmação de que o backup foi concluído e está disponível.
+10. Estado consolidado ao término do material
+A jornada de 15 e 16 de outubro produziu avanços importantes tanto na lógica dos relatórios quanto na infraestrutura de execução.
+Na frente de classificação, foram definidos os quatro estados principais — Realizado, Não Realizado, Sem Frequência e Inconsistente — e as subdivisões de Não Realizado conforme o tipo de sessão. A ordem de precedência foi aprovada, o destino do caso residual foi estabelecido como Inconsistente e o teste de existência de agendamentos F sem frequência explícita retornou zero.
+Na frente de relatórios, foi criada a estrutura comparativa V2 de Estatísticas Mensais e definida a nova orga
