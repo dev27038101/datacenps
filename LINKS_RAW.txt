@@ -1,12 +1,11 @@
 # Links RAW - datacenps (2026-12-16 10:46)
 https://raw.githubusercontent.com/dev27038101/datacenps/main/14 e 15 de dez.txt
-https://raw.githubusercontent.com/dev27038101/datacenps/main/back_all.txt
-https://raw.githubusercontent.com/dev27038101/datacenps/main/doc_all_part_00.txt
-https://raw.githubusercontent.com/dev27038101/datacenps/main/doc_all_part_01.txt
-https://raw.githubusercontent.com/dev27038101/datacenps/main/front_all_part_00.txt
-https://raw.githubusercontent.com/dev27038101/datacenps/main/last_log_parte_0000
-https://raw.githubusercontent.com/dev27038101/datacenps/main/last_log_parte_0001
+https://raw.githubusercontent.com/dev27038101/datacenps/main/back_acento.txt
+https://raw.githubusercontent.com/dev27038101/datacenps/main/front_acento.txt
+https://raw.githubusercontent.com/dev27038101/datacenps/main/inconsistencias_full.txt
 https://raw.githubusercontent.com/dev27038101/datacenps/main/last_log.txt
 https://raw.githubusercontent.com/dev27038101/datacenps/main/log_20261214_1
 https://raw.githubusercontent.com/dev27038101/datacenps/main/log_20261214_1_2
 https://raw.githubusercontent.com/dev27038101/datacenps/main/log261202_2
+https://raw.githubusercontent.com/dev27038101/datacenps/main/main_incons.txt
+https://raw.githubusercontent.com/dev27038101/datacenps/main/vw_refs.txt
