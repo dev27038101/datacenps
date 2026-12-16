@@ -1,0 +1,2 @@
+gerar_contexto_ia.sh:4614:   COR_LINHA_INCONSISTENTE: red-1 → red-6
+gerar_contexto_ia.sh:4750:    (classificarAgendamento, detectarInconsistencias*,
