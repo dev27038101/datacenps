@@ -1,0 +1,692 @@
+3028 "non-printable" bytes = emojis (🚀✅⚠️❌) - 4-byte UTF-8 each
+
+The 13:45:32 repeated is $DATE not updated
+
+279KB is accumulated over months of executions (2026-08-13 to 2026-12-17)
+
+Fixes needed:
+
+requirements.txt - DECIDE: create or remove from criticals
+
+exit 1 in backup_backend when it fails
+
+Align criticals between backup_backend and compactar_tudo
+
+log() - fresh date per line + rotate file
+
+--exclude should be depth-agnostic (--exclude='venv' not --exclude='./venv')
+
+Investigate 318M - probably IA_CONTEXT + scripts + other non-obvious stuff
+
+How to know the Dec 18 backup is OK:
+
+7z t = "Everything is OK" ✓ (already done)
+
+Content verified (critical files, dumps) ✓ (already done)
+
+Restore test (mentioned previously - test in isolated env)
+
+Let me write a clear, actionable response focusing on:
+
+Good news: the archive is valid
+
+Log is not corrupt
+
+What we still need to fix
+
+What to do now
+
+Let me also think - the user mentioned they deleted the log and copied an older version. That's why the log shows "2026-08-13" first lines - it's an OLD accumulated log they had saved somewhere. And the last lines show Dec 17 executions. The Dec 18 executions aren't in this log we're seeing - because the user deleted the "current" log and restored an older snapshot.
+
+But the LOG is also inside the archive! So if we extract it we can see the full log from Dec 18. Wait, the log inside the archive is what was there at pack time - which was the accumulated one. So we can extract from the archive to see the FULL Dec 18 log.
+
+Hmm actually the log is copied BEFORE the archive is created (line cp "$LOG_FILE" "$STAGE_DIR/cenps/backup_projeto.log"). But the log entries for the CURRENT run were added during the run... So the copied log should include the full current run. Good.
+
+But - the last lines shown are from Dec 17, not Dec 18. So either:
+
+The log inside the archive is also from Dec 17 (unlikely - it's copied fresh)
+
+The user is showing us the OLD log file they had on disk (which they restored from backup)
+
+OR the Dec 18 log lines are AT THE END of the 279KB file (which is where tail -30 showed - and yes, we see Dec 17 entries... hmm)
+
+Wait, let me look again at tail -30:
+
+text
+[2026-12-17 17:40:11] ✅ Container postgres_cenps está rodando.
+These are ALL from Dec 17 17:40. Not Dec 18. So the last successful backup logged was Dec 17.
+
+But the Dec 18 archive exists (cenps_20261218_134532.7z) and its 7z test passed. And there's also cenps_20261218_133335.7z and cenps_20261218_134117.7z (the 3 attempts).
+
+So what happened to the Dec 18 log entries? The user says they deleted the log and copied an older version. So the CURRENT log file is the Dec 17 version (from an old backup). And the Dec 18 entries were lost when they deleted the file.
+
+BUT - the Dec 18 log should be inside cenps_20261218_134532.7z because the script does cp "$LOG_FILE" "$STAGE_DIR/cenps/backup_projeto.log" at the end before compression. Let me check the flow:
+
+Script starts: log "INICIANDO BACKUP" → appends to $LOG_FILE (the current log file)
+
+All the run logs get appended
+
+At the end: cp "$LOG_FILE" "$STAGE_DIR/cenps/backup_projeto.log" → the accumulated log is copied to stage
+
+7z a → compresses with the log inside
+
+So the log inside the archive = the log file's full content at time of pack = includes Dec 18 run.
+
+Unless the user's script had some issue where the log file was truncated or something.
+
+Actually wait - one of the user's earlier messages showed the user has been making MULTIPLE backup attempts today (3 times). Each one appends to the log. So by the time the Dec 18 archive was created, the log had 3 Dec 18 runs in it.
+
+Then the user says "apaguei e copiei uma das últimas versões que tinha" - deleted the log and copied an older version. So the current log on disk = some old version from before Dec 18.
+
+But the log INSIDE the Dec 18 archive should still have all the Dec 18 entries (since it was copied fresh at pack time).
+
+So: 7z e -so bkp/cenps_20261218_134532.7z cenps/backup_projeto.log > /tmp/log_from_dec18.txt would give the full log.
+
+Now for the main issue: What does the log tell us?
+
+The log we see ends at Dec 17 (before the Dec 18 attempts). It's not the Dec 18 log. But the Dec 18 log is inside the archive.
+
+Let me focus my response on:
+
+Good news - the backup is validated and works
+
+The log is not corrupt - it's accumulated emojis + fixed timestamp
+
+Two real fixes still needed:
+
+requirements.txt - never existed in the project. DECIDE: create or remove from criticals
+
+exit 1 after backup_backend failure - currently "aborts" but doesn't stop
+
+Align criticals between backup_backend (5 checks) and compactar_tudo (6 checks)
+
+Log rotation
+
+The 318M mystery - du -sh --max-depth=1 . returned empty (because -s + --max-depth conflict). Need to re-run properly: du -h --max-depth=1 . | sort -hr | head -20 or du -sh */ .??* 2>/dev/null | sort -hr | head -20
+
+How to know backup is OK: 7z t + check criticals + restore test
+
+Let me also note: the "requirements.txt" - if it never existed, the LEIA-ME already provides manual pip install. But for a real "restore from zero", having a proper requirements.txt is essential.
+
+Let me also look at the LEIA-ME more carefully - from earlier output:
+
+text
+pip install fastapi uvicorn psycopg2-binary \
+            python-jose passlib bcrypt python-multipart
+Missing weasyprint! That's a real problem for PDF generation on the new machine.
+
+So the fixes needed:
+
+Either CREATE requirements.txt (with pip freeze or manual) OR remove from criticals
+
+Add weasyprint to LEIA-ME pip install (critical!)
+
+exit 1 when backup_backend fails
+
+Align criticals
+
+Log rotation + fresh date
+
+Investigate 318M (with proper du syntax)
+
+Let me also check: the archive listing shows both cenps/backend/pdf/router.py (23KB) AND 20+ .bkp_* versions. Each .bkp is a full copy. The user probably doesn't need all those in the archive - but the option to exclude is EXCLUIR_BKP_TIMESTAMP=s.
+
+Actually one issue I noticed: main.py.bkp_* files are 425KB EACH. There are 7 of them. That's 3M just in main.py backups. And with EXCLUIR_BKP_TIMESTAMP=n (current default), they're all in the archive. Not a bug per se, just bloat.
+
+Let me also note about IA_CONTEXT_ATUAL.txt - this is REGENERATED every run (line in the script). It contains the entire context for AI. If the codebase has grown, this file could be 50-200MB. That's probably where most of the 318M is.
+
+And IA_CONTEXT_COMPLETO.txt - also possibly huge, included in root (tar of everything except excludes). This is a static file the user maintains.
+
+Hmm. Actually looking at the historical log from Aug:
+
+text
+[2026-08-13 09:39:34] ✅ Backup de legado_clips concluído com sucesso. Tamanho: 3.3M
+The old backups were 3.3M for legado_clips dump. Same as Dec 18. So the dumps are stable.
+
+But the archive size grew from 13M (Nov) to 17M (Dec 18). Not a huge jump. So something got bigger.
+
+Actually, the old 13M archives probably didn't have backend/ + we added backend/ (3M) + IA_CONTEXT_ATUAL.txt (which might be several MB). So 13M → 17M makes sense.
+
+But wait - 329MB uncompressed is a LOT. 42 folders, 1415 files. Average file is ~230KB. That's suspicious.
+
+Hmm. Let me look at file sizes I know:
+
+main.py backups: 10 files x 425KB = 4.25M
+
+router.py backups: 20+ files, average 10KB = 200KB
+
+Firebird: 53M
+
+Frontend: 25M (but this includes node_modules? No, excluded. So 25M is legit code + bkp folder)
+
+Dumps: 7M
+
+Sum so far: ~90M
+
+What's ~240M?
+
+Let me think about what COULD be large in cenps/:
+
+IA_CONTEXT_COMPLETO.txt - the "context for AI" file. This is likely a static file that dumps a lot of stuff. Could be 10-100MB.
+
+IA_CONTEXT_ATUAL.txt - freshly generated. Similar size to above.
+
+Various templates' .bkp_* - each 5-20KB, there could be 100+ of these = ~1M
+
+scripts/ folder - unknown
+
+bkp/scripts/*.py - historical scripts, but these are typically small
+
+So the big file is almost certainly IA_CONTEXT_ATUAL.txt or IA_CONTEXT_COMPLETO.txt or both.
+
+The user should check:
+
+Size of IA_CONTEXT_* files
+
+Size of scripts/
+
+If IA_CONTEXT_ATUAL is 100MB, that explains most of it.
+
+Solution for the bloat (optional):
+
+Exclude IA_CONTEXT_ATUAL.txt from the archive (it's regenerated each backup, no need to keep history)
+
+Keep IA_CONTEXT_COMPLETO.txt (it's the static source of truth)
+
+Add --exclude='./IA_CONTEXT_ATUAL.txt' to the tar
+
+Or:
+
+Keep both, but be aware of the size
+
+OK I think I have enough to write a response.
+
+Let me structure my response:
+
+Good news about Dec 18 backup - it's valid per 7z t
+
+The log - not corrupted, just accumulated emojis + fixed timestamp
+
+What's still broken (3 fixes):
+
+requirements.txt missing (delete from criticals OR create it)
+
+exit 1 not enforced
+
+criticals mismatch
+
+(also: weasyprint missing from LEIA-ME)
+
+The 318M mystery - du failed due to -s + --max-depth conflict. Need to re-run
+
+How to verify backup - checks to run
+
+Let me write this.
+
+Actually let me reconsider - the du command the user showed was:
+
+text
+du -sh --max-depth=1 . 2>/dev/null | sort -hr | head -25
+The -s (summarize) and --max-depth conflict. GNU du would either:
+
+Warn "cannot both summarize and show all entries"
+
+Or ignore --max-depth and just show total for .
+
+But the output was EMPTY. That's weird. Unless there was an error.
+
+Actually looking again - the user did:
+
+text
+echo "═══ Tamanho dos itens da raiz ═══" && \
+du -sh --max-depth=1 . 2>/dev/null | sort -hr | head -25
+2>/dev/null suppresses stderr. So if du errored, the error would be hidden. And if du printed nothing (because of error), the pipe to sort/head prints nothing.
+
+So the fix is to run without -s and without 2>/dev/null to see errors:
+
+text
+du -h --max-depth=1 . | sort -hr | head -25
+Or use glob-based:
+
+text
+du -sh */ .[^.]* 2>/dev/null | sort -hr | head -20
+Or use find:
+
+text
+find . -maxdepth 1 -type d -exec du -sh {} \; | sort -hr | head
+Let me also check: does --max-depth work on this du? Test with:
+
+text
+du --version
+If it's GNU coreutils, it should work. If it's busybox du, it might not.
+
+OK, I'll write the response now.
+
+Also - the user has been trying 3 times today. Let me make sure to answer:
+
+"Como poderei tê-lo novamente?" (how to recover the log)
+
+"Como vou saber se meu back-up está ok?"
+
+Both answered:
+
+Log: extract from archive 7z e -so cenps_20261218_134532.7z cenps/backup_projeto.log > /tmp/log.txt
+
+Backup OK: 7z t + check criticals + restore test
+
+Now let me structure everything concisely.
+
+I want to also mention:
+
+The requirements.txt was NEVER in the project. The criticals check will always fail on that. So the script has been "aborting" on every run but continuing. That's why we got archives (the flow continued).
+
+The post-7z check catches (some) success despite the failure
+
+Actually - looking more carefully at the flow after backup_backend fails:
+
+bash
+if [[ "$INCLUIR_BACKEND" == "s" ]]; then
+    log "--- Backup do Backend ---"
+    backup_backend      # <-- returns 1 (failure)
+fi
+
+log "--- Regeneração do schema.sql ---"
+regenerar_schema       # <-- continues
+
+log "--- Gerando MANIFEST do código ---"
+gerar_manifest
+
+... (IA context)
+... (LEIA-ME)
+... (compactar_tudo)
+... (post-7z check)
+So after backup_backend returns 1, the flow continues. Because there's no || exit 1 or check.
+
+But wait - the "abort" message is INSIDE backup_backend:
+
+bash
+if [[ $faltando -gt 0 ]]; then
+    log "❌ $faltando arquivo(s) crítico(s) faltando — ABORTANDO."
+    return 1
+fi
+The return 1 only returns from backup_backend. The caller (main flow) doesn't check the return code. So it continues.
+
+Fix: change return 1 to exit 1 OR add || exit 1 at the caller.
+
+Also gerar_manifest and regenerar_schema - if they fail, they also just log and return 1.
+
+OK, main fixes:
+
+backup_backend - if fails, exit 1 (or check caller)
+
+Remove requirements.txt from criticals (or create the file)
+
+Add weasyprint to LEIA-ME pip install (CRITICAL for restore)
+
+Align backup_backend criticals (5 files) vs compactar_tudo criticals (6 files) - currently requirements.txt is in backup_backend but not in compactar_tudo, and vice versa for frontend/src/main.tsx
+
+Log: fresh date per line + rotate file
+
+du command - user needs to fix the syntax to find what's taking 318M
+
+Let me also mention:
+
+The archive has 20+ .bkp_* files for router.py alone. If the user wants a smaller archive, set EXCLUIR_BKP_TIMESTAMP=s
+
+The archive has 10+ main.py.bkp_* files at 425KB each = ~4M just in main.py backups
+
+IA_CONTEXT_* files likely dominate the 318M - need to verify
+
+Now the actual response.
+
+Actually wait - I need to think about the user's actual question. They said:
+
+"O que vê no log agora, já não é o original" - What do you see in the log now, it's no longer the original
+
+"Eu apaguei e copiei uma das últimas versões que tinha" - I deleted and copied one of the last versions I had
+
+So they want me to look at the log they showed and tell them what I see.
+
+What I see in the log:
+
+First lines: 2026-08-13 - old accumulated logs
+
+Last lines: 2026-12-17 17:40 - the last successful backup before Dec 18
+
+Between: months of accumulated logs (Aug to Dec)
+
+3028 "non-printable" bytes = emojis and Portuguese accents (UTF-8 multibyte chars)
+
+279KB total = accumulated history
+
+Timestamp $DATE fixed at script start = every line in a run has same timestamp
+
+So the log is READABLE, just OLD (ends Dec 17) and ACCUMULATED (months of history).
+
+The Dec 18 log entries are NOT in this file (they were deleted with the original log).
+
+But the Dec 18 log IS inside the archive cenps_20261218_134532.7z:
+
+text
+7z e -so bkp/cenps_20261218_134532.7z cenps/backup_projeto.log > /tmp/log_dec18.txt
+Now - "Como vou saber se meu back-up está ok?"
+
+7z t = OK (already confirmed - "Everything is Ok")
+
+Content check: critical files present (already confirmed - router, gerador, main.py, LEIA-ME, MANIFEST, main.tsx, dumps, firebird)
+
+Restore test: extract to temp and try to restore - this is the ultimate test
+
+Let me also mention the LOG FILE that's inside the archive - it's the FULL log up to the moment of packing. So the user can recover the Dec 18 entries from there.
+
+Now what to do next - the fixes.
+
+OK I've been thinking long enough. Let me write a focused, actionable response.
+
+Key points to make:
+
+The Dec 18 backup IS valid - 7z test passed, all critical content present
+
+The log you showed is not corrupt - it's accumulated history from Aug to Dec 17 + emojis that look like "non-printable"
+
+The Dec 18 log is recoverable from inside the archive
+
+Two things still broken in the script:
+
+requirements.txt never existed → criticals always fail → "aborts" but continues
+
+exit 1 not enforced after backup_backend fails
+
+The 318M mystery - the du command failed (wrong syntax: -s + --max-depth conflict). Need to re-run properly
+
+What to do now:
+
+To recover the Dec 18 log: extract from archive
+
+To validate: 7z t + criticals (both done, all OK)
+
+To restore-test: extract to /tmp and try opening a PDF template
+
+To fix script: apply patch (main + requirements.txt decision)
+
+Actually let me also note - the user's confusion. They've been trying 3 times. Each time the "abort" happened but the archive was still created. So they had 3 archives from Dec 18:
+
+cenps_20261218_133335.7z (13:33)
+
+cenps_20261218_134117.7z (13:41)
+
+cenps_20261218_134532.7z (13:45) - the latest, which we just verified is OK
+
+So all 3 succeeded at creating valid archives despite the "abort" message. The only thing "wrong" is the message "❌ 1 arquivo(s) crítico(s) faltando — ABORTANDO" - but it wasn't actually aborting.
+
+OK let me also think about - why did the archive size jump from ~13M to 17M?
+
+Looking at the archive listing more carefully:
+
+Firebird 53M
+
+Dumps 6.8M
+
+Frontend 25M
+
+Backend 3M
+
+main.py + backups 5M
+
+IA_CONTEXT files - unknown
+
+The log says "Backend + scripts + configs copiados (1413 arquivo(s), tamanho: 318M)". So the BACKEND copy (which is actually "everything except excluded") is 318M. But we see the archive content sum to maybe ~90M.
+
+The discrepancy... hmm.
+
+Oh! Maybe the 318M includes something that got compressed out? Let me check: 318M uncompressed total for cenps/. And 7z reports "Size: 329958243" - that's 330MB uncompressed in the archive. So the archive contains 330MB.
+
+But the top-level contents shown sum to ~90M. Where's the other 240M?
+
+Wait - the archive Size in 7z is the total uncompressed size of ALL files. Not just the top level. So the 330M includes everything inside folders too.
+
+But if backend/ is 3M, bd/ is 7M, firebird/ is 53M, frontend/ is 25M, main.py + backups 5M, scripts/ unknown, IA_CONTEXT_* unknown...
+
+The math doesn't add up unless one of those unknowns is ~240M.
+
+I'm going to bet the IA_CONTEXT_ATUAL.txt (freshly regenerated each backup) is HUGE. The context for AI generated by gerar_contexto_ia.sh contains the entire codebase. If the codebase is big (frontend + backend + docs + everything), the context could easily be 50-200MB.
+
+OR - the cenps/frontend/bkp/ folder might be huge (old backups of every file).
+
+OR - cenps/scripts/ might be big.
+
+OK let me just recommend the fix (proper du command) and wait for the output.
+
+Actually, let me also check: could the frontend tar include .bkp files that are large? The frontend tar has:
+
+--exclude='*.bak.*' - excludes files like foo.tsx.bak_20261218? No - *.bak.* means "anything.bak.anything"
+
+--exclude='*.bkp' - excludes exactly *.bkp files
+
+But the frontend's backups are probably foo.tsx.bkp_20261218 (like our Python ones) - which does NOT match *.bkp. So they'd be INCLUDED.
+
+Looking at cenps/frontend/bkp/api, cenps/frontend/bkp/auth etc. - so the frontend has a bkp/ folder with old code organized in subfolders. That could be big - many old versions of every file, each in its own subfolder structure.
+
+So cenps/frontend/ = 25M from log... but that's what tar reports. If frontend/bkp is 24M of that 25M, then regular frontend/src is only 1M.
+
+OK this is getting deep. Let me just:
+
+Confirm the backup is valid ✓
+
+Address the log mystery
+
+Point out the requirements.txt issue
+
+Give proper du syntax to find what's big
+
+Explain the fixes to apply
+
+Let me write concisely and helpfully.
+
+One more thing - the log the user showed ENDS at Dec 17. So the Dec 18 entries are NOT in the current log. But they ARE in the Dec 18 archive (that's what was packed). So:
+
+bash
+7z e -so bkp/cenps_20261218_134532.7z cenps/backup_projeto.log > /tmp/log_dec18.txt
+This will give the full log up to Dec 18 (which includes the accumulated history + Dec 18 entries).
+
+Now let me write the response.
+
+I'll also mention that the "3273 non-printable bytes" grep count is just emojis - not corruption. grep -cP '[^\x00-\x7F]' matches any byte above 127, which is UTF-8 continuation bytes for emojis, accented chars, etc. The log has ✅ ⚠️ ❌ 🚀 in thousands of lines.
+
+Actually wait - the user wrote "3028" - let me count: grep -cP '[^\x00-\x7F]' returns the COUNT OF LINES that match, not bytes. So 3028 LINES contain at least one non-ASCII byte. That makes sense - the log has ~5000+ lines and ~3000 have emojis. Not corruption.
+
+Great, my analysis is solid. Let me write the response.
+
+O que o log mostra (e o que não mostra)
+1. O arquivo de Dec 18 está válido ✅
+O 7z t no cenps_20261218_134532.7z deu Everything is Ok — 1415 arquivos, 42 pastas, 330 MB descomprimido, 17 MB comprimido. E os críticos estão todos lá:
+
+cenps/backend/pdf/router.py (23 KB) + gerador.py (1,6 KB)
+
+cenps/main.py (426 KB) + LEIA-ME.txt + MANIFEST_CODIGO.txt
+
+cenps/frontend/src/main.tsx
+
+cenps/bd/legado_clips_..._134532.dump (3,4 MB) e novo_db_cenps_..._134532.dump (3,5 MB)
+
+cenps/firebird/legado_novo_..._134532.fdb (53 MB)
+
+Ou seja: o backup de Dec 18 está restaurável. As 3 tentativas geraram arquivos, e a 3ª está íntegra. As outras duas (_133335 e _134117) provavelmente também — se quiser confirmar, 7z t nelas.
+
+2. O log que você mostrou não está corrompido — é antigo e acumulado
+O que o head/tail mostram:
+
+Observação	Explicação
+Começa em 2026-08-13, termina em 2026-12-17 17:40	É o histórico acumulado desde agosto (279 KB), não a execução de Dec 18. Você restaurou uma versão antiga (como disse). As linhas de Dec 18 não estão aí
+Todas as linhas com o mesmo timestamp (13:45:32) na execução atual	Bug do script: DATE=$(date ...) é fixo no topo; log() nunca atualiza. Não é corrupção
+grep -cP '[^\x00-\x7F]' = 3028	São 3028 linhas com pelo menos um byte >127 — ou seja, emojis (🚀✅⚠️❌) e acentos (ção, é). Não é corrupção. grep -c conta linhas, não bytes
+279 KB	Acúmulo de ~4 meses (teve 80+ execuções desde Aug). tee -a só anexa
+O log de Dec 18 está dentro do archive (é copiado antes do 7z a). Recupere assim:
+
+bash
+cd ~/projetos/cenps && \
+7z e -so bkp/cenps_20261218_134532.7z cenps/backup_projeto.log > /tmp/log_dec18.txt && \
+tail -80 /tmp/log_dec18.txt
+3. Os problemas reais do script (o que ainda precisa consertar)
+#	Problema	Impacto
+1	requirements.txt nunca existiu — o ls -la requirements* voltou vazio. Foi colocado na lista de críticos do backup_backend desde o script antigo, e sempre falha	Mensagem ❌ CRÍTICO FALTANDO: requirements.txt / ABORTANDO em toda execução. Mas o return 1 só sai da função — o fluxo continua e o archive é gerado (por isso "funcionou" mesmo com "abortando")
+2	backup_backend falha mas fluxo segue	schema.sql, MANIFEST, IA_CONTEXT, LEIA-ME, compactar_tudo rodam mesmo após falha. Sem exit 1
+3	compactar_tudo não inclui requirements.txt nos críticos — mas inclui frontend/src/main.tsx, que não está no backup_backend	Os dois conjuntos de críticos são inconsistentes. Por isso o post-check deu ✅ Verificação pós-backup OK (6 arquivos críticos presentes) mesmo com o backend tendo falhado
+4	weasyprint NÃO está no LEIA-ME — o gerador.py usa from weasyprint import HTML, CSS. O LEIA-ME tem pip install fastapi uvicorn psycopg2-binary python-jose passlib bcrypt python-multipart sem weasyprint	Numa máquina nova, pip install do LEIA-ME → PDFs quebram (ModuleNotFoundError: weasyprint)
+5	log() com date fixo no topo	Todas as linhas da execução têm o mesmo timestamp. Dificulta leitura
+6	log_file acumula para sempre (tee -a)	279 KB após 4 meses. Vai continuar crescendo
+4. O mistério dos 318 MB
+O du -sh --max-depth=1 . que você rodou não funcionou porque -s (summarize) conflita com --max-depth. Por isso o output foi vazio. O comando certo é sem -s:
+
+bash
+cd ~/projetos/cenpos && \
+du -h --max-depth=1 . 2>/dev/null | sort -hr | head -20
+(se preferir, também funciona: du -sh */ .[^.]* 2>/dev/null | sort -hr | head -20)
+
+Minha suspeita forte do que está ocupando os 318 MB (o backend "puro" tem só 3 MB):
+
+Suspeito	Tamanho estimado
+IA_CONTEXT_ATUAL.txt (gerado a cada backup) + IA_CONTEXT_COMPLETO.txt	50–200 MB? (o gerar_contexto_ia.sh tem 209 KB — o output é o codebase inteiro)
+frontend/bkp/ (vi no archive: cenps/frontend/bkp/{api,auth,components,config})	20+ MB (versões antigas de tudo)
+main.py.bkp_* × 7 + main.py.bak_* × 3 = ~4,25 MB	4 MB
+scripts/	desconhecido
+Rode o du e me diga a saída — com os nomes dos "campeões" eu decido se vale a pena excluir algum ou se o tamanho está normal.
+
+5. Como você vai saber se o backup está OK (checklist)
+Para o Dec 18 (já passou nos 2 primeiros — falta o 3º):
+
+bash
+cd ~/projetos/cenps && A=bkp/cenps_20261218_134532.7z && \
+echo "═══ 1) CRC ═══" && 7z t "$A" 2>&1 | tail -5 && \
+echo "═══ 2) Críticos ═══" && 7z l "$A" 2>/dev/null | grep -cE 'cenps/(backend/pdf/router\.py|main\.py|LEIA-ME\.txt|MANIFEST_CODIGO\.txt|bd/.*\.dump|firebird/.*\.fdb)' && \
+echo "═══ 3) Teste de restauração (extrair para /tmp) ═══" && \
+rm -rf /tmp/cenps_test && mkdir -p /tmp/cenps_test && \
+7z x -o/tmp/cenps_test "$A" > /dev/null && \
+ls -la /tmp/cenps_test/cenps/backend/pdf/templates/ | head -5 && \
+echo "Templates extraídos: $(ls /tmp/cenps_test/cenps/backend/pdf/templates/*.html 2>/dev/null | wc -l)"
+Esperado: CRC = Everything is Ok; Críticos = 6; templates extraídos ≥ 12.
+
+A prova definitiva (opcional mas recomendo): extrair o .7z em /tmp, tentar abrir um PDF (via python -c "from jinja2 import ..." com um template, ou renderizar um PDF real com WeasyPrint no venv). Se renderizar, o backup é restaurável.
+
+6. O que precisa ser corrigido — patch único (aguardo seu OK + decisão sobre requirements.txt)
+Decisão necessária antes do patch: requirements.txt nunca existiu. Você quer:
+
+(a) Remover da lista de críticos (nunca existiu → nunca vai existir → nunca falha). O LEIA-ME continua com pip install manual, mas adicione weasyprint lá.
+
+(b) Criar requirements.txt agora (via pip freeze do venv, ou mínimo: fastapi uvicorn psycopg2-binary python-jose passlib bcrypt python-multipart weasyprint) e manter nos críticos.
+
+(c) Ambos (recomendo): criar + manter nos críticos.
+
+Independente da escolha, o patch faz:
+
+exit 1 no caller de backup_backend (não return 1)
+
+Alinhar os críticos: backup_backend e compactar_tudo usam a mesma lista (extrair para array compartilhada)
+
+log() com date fresco (usar $(date ...) direto dentro da função) + rotação (arquivo novo bkp/backup_YYYYMMDD_HHMMSS.log por execução; backup_projeto.log vira symlink/cópia do último)
+
+--exclude='venv' (sem ./) e similares — para pegar backend/venv/ etc em qualquer subnível
+
+LEIA-ME: adicionar weasyprint ao pip install
+
+(Opcional, se o du mostrar que IA_CONTEXT_* domina) --exclude='./IA_CONTEXT_ATUAL.txt' no tar — ele é regenerado a cada execução; o COMPLETO fica
+
+Me diga (a/b/c) e me manda a saída do du corrigido — aí eu aplico o patch no mesmo dia.
+
+Resumo
+O backup de Dec 18 está OK. 7z t = Everything is Ok; críticos presentes; dumps + firebird presentes.
+
+O log não é corrompido — é antigo (até 17/12) e acumulado (4 meses). O de Dec 18 está dentro do .7z.
+
+As 3 mensagens de "ABORTANDO" foram falso alarme do script (requirements.txt nunca existiu) — o fluxo seguiu e gerou o arquivo válido.
+
+Falta: alinhar críticos, exit 1, rotacionar log, adicionar weasyprint ao LEIA-ME, investigar 318 MB (com du -h --max-depth=1 . sem -s).
+
+The user is trying to restore a Firebird backup (.fbk) inside a Docker container firebird_cenps (image jacobalberty/firebird:3.0). They got:
+
+gbak -charset UTF8 failed — unknown switch CHARSET in FB 3.0. The correct option is -default_character_set or in restore, we need to recreate the DB with UTF8. Let me check: in Firebird 3.0 gbak -r, the option is -c or -r and there's a -charset option but it might be called differently.
+
+Actually looking at the switches listed:
+
+-FIX_FSS_D(ATA) — fix malformed UNICODE_FSS data
+
+-FIX_FSS_M(ETADATA) — fix malformed UNICODE_FSS metadata
+
+-P(AGE_SIZE)
+
+There's NO -charset switch in FB 3.0 gbak. The -charset is an option for isql connection, not gbak.
+
+To restore a backup with a specific charset, you typically:
+
+Create the database first with CREATE DATABASE '...' DEFAULT CHARACTER SET UTF8
+
+Then use gbak -r -o (overwrite) or gbak -c with the connection specifying charset
+
+Actually the way it works:
+
+gbak -c (create) — creates a new database from backup, using the charset specified in the connection string
+
+The -charset is part of the database connection string, not a gbak switch
+
+Wait, actually in Firebird, the way to specify charset on restore is:
+
+text
+gbak -c -user SYSDBA -password masterkey /tmp/BDPSICOLOGIA_20261218.fbk /firebird/data/bdpsicologia_20261218.fdb
+But to convert the charset, you typically need to either:
+
+Use -FIX_FSS_D and -FIX_FSS_M for UNICODE_FSS columns (but our DB is ISO8859_1, not UNICODE_FSS)
+
+Create the target DB with UTF8 default charset first, then restore
+
+Hmm, actually the correct approach for FB 3.0:
+
+The database charset is stored in the backup file for metadata. When you do gbak -c (create), it creates the database with the charset from the backup. To override, you need to:
+
+Create the database empty with UTF8 charset:
+
+text
+isql -user SYSDBA -password masterkey -c "CREATE DATABASE '/firebird/data/bdpsicologia_20261218.fdb' DEFAULT CHARACTER SET UTF8;"
+Then restore with -o (overwrite) or by connecting to it:
+
+text
+gbak -c -o -user SYSDBA -password masterkey /tmp/BDPSICOLOGIA_20261218.fbk /firebird/data/bdpsicologia_20261218.fdb
+Wait, but -o (overwrite) would destroy the newly created DB...
+
+Actually, the correct way in Firebird:
+
+The charset conversion happens via the connection charset, not via gbak options. When you restore, the connection charset specifies how the data is interpreted. If you want UTF8, you need to create the DB with UTF8 first.
+
+Actually, let me think again. In Firebird:
+
+gbak -c connects to the target database (or creates it)
+
+The target DB charset is determined by either the backup file metadata OR the connection charset when creating
+
+The data conversion happens based on the source charset (from backup) and target charset
+
+For FB 3.0, the typical approach for charset conversion during restore:
+
+text
+# Method 1: Create empty DB with UTF8 first, then restore
+docker exec firebird_cenps /usr/local/firebird/bin/isql -user SYSDBA -password masterkey << 'EOF'
+CREATE DATABASE '/firebird/data/bdpsicologia_20261218.fdb'
+  USER 'SYSDBA' PASSWORD 'masterkey'
+  PAGE_SIZE 8192
+  DEFAULT CHARACTER SET UTF8;
+EOF
+
+docker exec firebird_cenps /usr/local/firebird/bin/gbak -c -o -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+Wait, but -o means overwrite (drop existing DB). That would lose the UTF8 charset we just created.
+
+Hmm. Let me look at what actually happens.
+
+In Firebird, the way gbak -c works:
+
+It creates a new database file
+
+The charset is taken from the backup file metadata by default
+
+If you want to override, you need to connect with a charset, or use the -charset option in the connection
+

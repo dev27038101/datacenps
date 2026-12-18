@@ -1,0 +1,733 @@
+─── 9. Resumo final ────────────────────────────────────────
+print()
+print('─' * 60)
+print(f'📦 Pacote pronto em: {BASE}')
+print('─' * 60)
+total = 0
+for f in sorted(BASE.rglob('*')):
+if f.is_file():
+total += f.stat().st_size
+print(f'Tamanho total: {total / 1024 / 1024:.1f} MB')
+print()
+print('Estrutura:')
+for sub in ['app_backup', 'backup_windows', 'firebird', 'scripts', 'dumps', 'configs']:
+d = BASE / sub
+if d.exists():
+files_in = [x for x in d.iterdir() if x.is_file()]
+if files_in:
+for f in files_in:
+print(f' {sub}/{f.name} ({f.stat().st_size / 1024 / 1024:.1f} MB)')
+print(f' README.md ({(BASE / "README.md").stat().st_size} bytes)')
+print(f' SHA256SUMS ({(BASE / "SHA256SUMS").stat().st_size} bytes)')
+
+text
+
+OK this is getting long. Let me simplify — write it as a shell script instead of embedded python for readability.
+
+Actually, python is fine. Let me write it.
+
+Hmm, wait. Let me think about one thing: I need `subprocess` to run `docker exec` for pg_dump. Should have `check=False` and check return code manually for better error messages.
+
+Also — the "app_backup/" copying: I check `sorted((CENPS / 'bkp').glob('cenps_*.7z'))` and take the latest. That should be `cenps_20261218_142114.7z` (the successful one).
+
+Let me now write the response.
+
+Actually, one thing I'm unsure about: the `legado_clips_20261218` dump size. Let me think — it has `LEG_*` tables, all columns are TEXT (created by `migrar_legado_final.py`). 24 tables, ~680k rows total, TEXT columns. Each row maybe ~200-500 bytes. So ~140-340 MB uncompressed → 30-80 MB compressed dump. Hmm, could be bigger than expected.
+
+And `novo_db_cenps_20261218` — proper types, ~316k rows. Maybe 20-40 MB dump.
+
+Total dumps: 50-120 MB. Plus .fbk (26 MB) + .fdb (51 MB) + .7z (17 MB) = ~150-215 MB total.
+
+OK that's manageable for a "package".
+
+Let me finalize the response.
+
+One more thought: I should provide the verification step in the command as part of the script — showing the resulting structure.
+
+Let me structure as:
+1. Single command that does everything (create files, organize, dumps, README, SHA256SUMS, verify)
+2. Show the resulting structure (ls -R or similar)
+
+Actually, let me split:
+1. Command 1: organize (creates main_beta.py, .env.beta, structure, copies, dumps, README, SHA256SUMS)
+2. Command 2: verify structure
+
+Or combine in one script that prints everything at the end. Let me do combined — one command does all, prints final structure.
+
+Actually, if I make it a bash script, it's more readable. But Python gives me better error handling.
+
+Let me use Python with subprocess, as I've been doing throughout the conversation.
+
+Actually, let me reconsider the dumps step. Using `subprocess` with `open(file, 'wb')` as stdout handles the piping. That works but has a caveat: if pg_dump writes to stderr (warnings), we miss them. Let me redirect stderr to a capture buffer and print if error.
+
+Or simpler — use `shell=True` with `docker exec ... > file` pattern.
+
+Actually, let me use `subprocess.run` with `stdout=file, stderr=subprocess.PIPE`, and check returncode. If it fails, print stderr.
+
+OK let me write it.
+
+Actually, for cleanliness, let me use a shell script for the whole thing. Bash is more readable for the mix of docker commands + file operations.
+
+But — python gives better cross-platform (Windows later). Hmm, but on Windows the user won't run this script — they'll follow the README. The script is for Linux only.
+
+OK let me use bash. Actually no, python with subprocess gives better error handling. Let me use python.
+
+Let me write:
+
+```python
+#!/usr/bin/env python3
+from pathlib import Path
+import shutil
+import subprocess
+import hashlib
+
+CENPS = Path.home() / 'projetos/cenps'
+BASE = Path.home() / 'projetos/data_cenps_beta'
+
+def step(n, msg):
+    print(f'\n{n}) {msg}')
+    print('─' * 60)
+
+# 1. main_beta.py
+step(1, 'main_beta.py')
+src = (CENPS / 'main.py').read_text(encoding='utf-8')
+src_new = src.replace(
+    'dbname="novo_db_cenps_20260921"',
+    'dbname="novo_db_cenps_20261218"',
+    1
+).replace(
+    'Banco novo_db_cenps_20260921',
+    'Banco novo_db_cenps_20261218',
+    1
+)
+assert src_new != src, 'nada mudou'
+(CENPS / 'main_beta.py').write_text(src_new, encoding='utf-8')
+print(f'   ✓ {CENPS}/main_beta.py')
+
+# 2. .env.beta
+step(2, '.env.beta')
+env = (CENPS / 'frontend/.env').read_text(encoding='utf-8')
+env_new = env.replace('http://localhost:8000', 'http://localhost:8001', 1)
+(CENPS / 'frontend/.env.beta').write_text(env_new, encoding='utf-8')
+print(f'   ✓ {CENPS}/frontend/.env.beta')
+
+# 3. Estrutura
+step(3, 'Estrutura base')
+for sub in ['app_backup', 'backup_windows', 'firebird', 'scripts', 'dumps', 'configs']:
+    (BASE / sub).mkdir(parents=True, exist_ok=True)
+print(f'   ✓ {BASE}/')
+
+# 4. Copy files
+step(4, 'Copiar arquivos')
+copies = [
+    (CENPS / 'bdpsicologia_20261218.fdb', BASE / 'firebird/bdpsicologia_20261218.fdb'),
+    (CENPS / 'main_beta.py', BASE / 'scripts/main_beta.py'),
+    (CENPS / 'migrar_legado_20261218.py', BASE / 'scripts/migrar_legado_20261218.py'),
+    (CENPS / 'criar_novo_db_20261218.py', BASE / 'scripts/criar_novo_db_20261218.py'),
+    (CENPS / 'frontend/.env.beta', BASE / 'configs/.env.beta'),
+    (CENPS / 'requirements.txt', BASE / 'configs/requirements.txt'),
+    (CENPS / 'docker-compose.yml', BASE / 'configs/docker-compose.yml'),
+]
+for s, d in copies:
+    if s.exists():
+        shutil.copy2(s, d)
+        print(f'   ✓ {d.relative_to(BASE)} ({d.stat().st_size // 1024} KB)')
+    else:
+        print(f'   ⚠️  {s} não existe')
+
+# Copy latest .7z
+step(4.5, 'Backup .7z (app completo)')
+backups = sorted((CENPS / 'bkp').glob('cenps_*.7z'), key=lambda p: p.stat().st_mtime, reverse=True)
+if backups:
+    latest = backups[0]
+    shutil.copy2(latest, BASE / 'app_backup' / latest.name)
+    print(f'   ✓ app_backup/{latest.name} ({latest.stat().st_size // 1024 // 1024} MB)')
+
+# 5. Dumps
+step(5, 'Dumps Postgres')
+for db in ['legado_clips_20261218', 'novo_db_cenps_20261218']:
+    dump = BASE / 'dumps' / f'{db}.dump'
+    with open(dump, 'wb') as f:
+        r = subprocess.run(
+            ['docker', 'exec', 'postgres_cenps', 'pg_dump', '-U', 'postgres', '-Fc', db],
+            stdout=f, stderr=subprocess.PIPE, check=False
+        )
+    if r.returncode != 0:
+        print(f'   ❌ {db}: {r.stderr.decode()}')
+    else:
+        print(f'   ✓ dumps/{db}.dump ({dump.stat().st_size // 1024 // 1024} MB)')
+
+# 6. README
+step(6, 'README.md')
+readme = '''...'''  # (o longo)
+(BASE / 'README.md').write_text(readme, encoding='utf-8')
+print(f'   ✓ README.md ({len(readme.splitlines())} linhas)')
+
+# 7. SHA256SUMS
+step(7, 'SHA256SUMS')
+def sha256(p):
+    h = hashlib.sha256()
+    with open(p, 'rb') as f:
+        for chunk in iter(lambda: f.read(8192), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+sizes = {}
+sums = []
+for f in sorted(BASE.rglob('*')):
+    if f.is_file() and f.name != 'SHA256SUMS':
+        sums.append(f'{sha256(f)}  {f.relative_to(BASE)}')
+        sizes[f.relative_to(BASE)] = f.stat().st_size
+
+(BASE / 'SHA256SUMS').write_text('\n'.join(sums) + '\n', encoding='utf-8')
+print(f'   ✓ SHA256SUMS ({len(sums)} arquivos)')
+
+# 8. Final summary
+print()
+print('=' * 60)
+print(f'📦 PACOTE PRONTO: {BASE}')
+print('=' * 60)
+total = sum(sizes.values())
+print(f'Tamanho total: {total / 1024 / 1024:.1f} MB')
+print()
+for sub in ['app_backup', 'backup_windows', 'firebird', 'scripts', 'dumps', 'configs']:
+    print(f'{sub}/')
+    for f in sorted((BASE / sub).iterdir()):
+        if f.is_file():
+            print(f'  {f.name}  ({f.stat().st_size / 1024 / 1024:.1f} MB)')
+print(f'  README.md  ({(BASE / "README.md").stat().st_size} bytes)')
+print(f'  SHA256SUMS  ({(BASE / "SHA256SUMS").stat().st_size} bytes)')
+OK let me finalize the README content. Should be concise but complete.
+
+Actually, wait — I need to think about a nuance. When the user extracts the .7z on Windows, it produces cenps/ (with backend/, frontend/, main.py, etc.). Then they need to cp scripts/main_beta.py cenps/.
+
+But when the user does npm run dev -- --mode beta, Vite reads .env.beta from the current directory (cenps/frontend/). So .env.beta must be inside cenps/frontend/. That's configs/.env.beta copied to cenps/frontend/. Good.
+
+Similarly, main_beta.py must be in cenps/ (next to main.py, backend/, frontend/). Good.
+
+OK I think it's clear. Let me finalize.
+
+One more thing: the user asked "organizar agora". So my response should:
+
+Confirm FK check is OK (same in both DBs)
+
+Confirm the correction of the query syntax
+
+Do the organizing
+
+Then, since Fase 6 is still pending, I should probably also mention:
+
+After organizing, ready for Fase 6 (start beta) — ask if want me to do it
+
+Or just do it as next step
+
+Actually — given the user is at the end of the day, let me do organize + offer to do Fase 6 as next step. Or maybe include Fase 6 commands too but not run them? No — Fase 6 has background processes (uvicorn ... &, npm run dev), so it's better as a separate step.
+
+Let me do organize now and offer Fase 6 next.
+
+Or maybe I should just do it all: organize + start beta. That's the most useful.
+
+Actually let me do organize only, then user decides when to start beta. That's cleaner — user can review the package first.
+
+Hmm, but user is at the end of the day and wants everything working. Let me do organize + start beta in one command, but separate sections.
+
+Actually, let me just do organize. Then in the response, say:
+
+"Pacote pronto em data_cenps_beta/"
+
+"Próximo: Fase 6 — subir o beta (porta 8001 / 5174). Roda os comandos abaixo quando quiser:"
+
+List the Fase 6 commands ready to copy-paste
+
+That gives the user control. Or...
+
+Actually you know what, let me do both in one command — organize and start beta. The user can then check the folder AND have beta running. Two birds.
+
+Hmm, but if beta fails to start (e.g. port already in use, or main_beta.py has error), the organize is already done. So it's fine to combine.
+
+Let me combine. Command does:
+
+Organize everything
+
+Start uvicorn on 8001 (background)
+
+Start frontend dev server on 5174 (background)
+
+Wait and curl to verify
+
+Actually — npm run dev runs in foreground. To background it, use &. But then user loses output. Hmm.
+
+Let me do:
+
+Organize (foreground)
+
+Start uvicorn (background, log to /tmp/uvicorn_beta.log)
+
+Start frontend (background, log to /tmp/frontend_beta.log)
+
+Wait 5s, curl the API to verify
+
+Let me write:
+
+bash
+# After organize
+cd ~/projetos/cenps
+./venv/bin/uvicorn main_beta:app --port 8001 > /tmp/uvicorn_beta.log 2>&1 &
+sleep 3
+curl -s http://localhost:8001/health
+
+cd ~/projetos/cenps/frontend
+npm run dev -- --mode beta --port 5174 > /tmp/frontend_beta.log 2>&1 &
+sleep 3
+curl -s http://localhost:5174/ | head -20
+Hmm, but the uvicorn would use --reload or not? For beta, --reload is fine (dev mode). Or without reload for stability. Let me use --reload (dev).
+
+Actually for simplicity and stability, use without reload — the beta is for validation, not for dev iteration. But if it needs restart, user can Ctrl+C and re-run.
+
+Hmm actually, both approaches work. Let me use --reload (so if main_beta.py has issues, uvicorn shows error clearly).
+
+Let me structure the combined command:
+
+bash
+cd ~/projetos/cenps && python3 << 'PYEOF'
+# Organize everything
+...
+PYEOF
+
+# After python completes
+echo ""
+echo "═" * 60
+echo "🚀 Iniciando beta (porta 8001 / 5174)"
+echo "═" * 60
+
+# uvicorn
+cd ~/projetos/cenps
+pkill -f "uvicorn main_beta" 2>/dev/null || true  # kill any previous
+./venv/bin/uvicorn main_beta:app --reload --port 8001 > /tmp/uvicorn_beta.log 2>&1 &
+sleep 3
+
+# Verify API
+echo "→ curl health:"
+curl -s http://localhost:8001/health
+echo ""
+
+# frontend
+cd ~/projetos/cenps/frontend
+npm run dev -- --mode beta --port 5174 > /tmp/frontend_beta.log 2>&1 &
+sleep 5
+
+# Verify frontend
+echo "→ curl frontend:"
+curl -s -o /dev/null -w "HTTP %{http_code}\n" http://localhost:5174/
+
+echo ""
+echo "Logs:"
+echo "  tail -f /tmp/uvicorn_beta.log"
+echo "  tail -f /tmp/frontend_beta.log"
+OK let me put this all together. Big command, but it's the natural "final step of the day".
+
+Let me write it.
+
+Actually wait, one more thing. The pkill -f "uvicorn main_beta" might kill other unrelated uvicorn processes if pattern matches. Let me be more specific: check port 8001 with lsof.
+
+Or just fuser -k 8001/tcp to kill whatever's on 8001.
+
+Hmm, let me just not kill — user can deal with conflicts manually. Or use pkill -f "uvicorn main_beta:app" — specific enough.
+
+OK final structure. Let me write it now.
+
+Actually, one final thing I want to double-check: does main.py import backend.pdf.router? Let me check... in the earlier grep I saw from backend.pdf.router import router as pdf_router or similar. Yes, so main_beta.py will import the same. And backend/ needs to be in cwd when running uvicorn main_beta:app. From ~/projetos/cenps/, backend/ is there. Good.
+
+And frontend doesn't have any python deps.
+
+For the frontend, npm run dev -- --mode beta --port 5174 — the --mode beta tells Vite to load .env.beta instead of .env. Wait, does Vite support --mode? Let me think...
+
+Vite has --mode option: vite --mode beta loads .env.beta + .env. Yes, this works in Vite 3+.
+
+But the current Vite config may override --mode. Let me assume it's fine — if it doesn't work, user will see.
+
+Alternatively, we could put the URL directly in .env.beta and use VITE_API_URL=http://localhost:8001 — but the --mode beta is cleaner (keeps .env default for 8000).
+
+OK let me finalize.
+
+One more thought — the main_beta.py is copy of main.py. If the user later updates main.py, they'd need to re-do the copy. That's a maintenance concern — but for the beta validation it's fine.
+
+Alright, let me write the response now.
+
+Structure:
+
+Quick confirmation: FK check OK (2 FKs same in both DBs)
+
+Explain the "organizar agora" plan
+
+Command (one big patch — organize + start beta)
+
+Verify
+
+What to expect
+
+Let me draft the actual commands.
+
+For the SHA256SUMS - it should be relative paths and run from BASE. So:
+
+text
+cd ~/projetos/data_cenps_beta && sha256sum -c SHA256SUMS
+OK.
+
+Let me also add a helpful "how to view the package" command — tree or ls -laR.
+
+Alright, writing now.
+
+Hmm one more question — should I ALSO dump the .fbk SHA256? The SHA256SUMS already does all files in BASE, including backup_windows/BDPSICOLOGIA_20261218.fbk. Good.
+
+But wait — should I verify the .fbk hash before writing it to SHA256SUMS? No, just hash and record. The user can compare with the original later if needed.
+
+OK writing.
+
+FK check ✅ + organizar agora
+1. FK check — OK, meu erro de sintaxe
+'novo_db_cenps_20261218.agendaprimeiroatendimento'::regclass não funciona — regclass não aceita schema. Com -d <banco> (como você fez agora) dá:
+
+text
+novo_db_cenps_20261218:  agendaprimeiroatendimento_status_id_fkey, _frequencia_id_fkey
+novo_db_cenps_20260921:  agendaprimeiroatendimento_status_id_fkey, _frequencia_id_fkey
+Idênticas — schema consistente entre os dois bancos. ✅
+
+2. Organizar — plano + execução
+Estrutura final em ~/projetos/data_cenps_beta/:
+
+text
+data_cenps_beta/
+├── README.md                       passo a passo (Linux + Windows)
+├── SHA256SUMS                      checksums
+├── app_backup/
+│   └── cenps_20261218_142114.7z   app completo (17 MB, backup de hoje)
+├── backup_windows/
+│   └── BDPSICOLOGIA_20261218.fbk  Firebird lógico (26 MB)
+├── firebird/
+│   └── bdpsicologia_20261218.fdb  Firebird restaurado (51 MB)
+├── scripts/
+│   ├── main_beta.py               backend → _20261218
+│   ├── migrar_legado_20261218.py
+│   └── criar_novo_db_20261218.py
+├── dumps/
+│   ├── legado_clips_20261218.dump
+│   └── novo_db_cenps_20261218.dump
+└── configs/
+    ├── .env.beta                  frontend → porta 8001
+    ├── requirements.txt           49 pacotes
+    └── docker-compose.yml         Postgres
+Comando — organizar + subir o beta (8001 / 5174)
+bash
+cd ~/projetos/cenps && \
+python3 << 'PYEOF'
+from pathlib import Path
+import shutil, subprocess, hashlib
+
+CENPS = Path.home() / 'projetos/cenps'
+BASE  = Path.home() / 'projetos/data_cenps_beta'
+
+def step(n, msg):
+    print(f'\n{n}) {msg}')
+    print('─' * 60)
+
+# ── 1. main_beta.py ─────────────────────────────────────────
+step(1, 'main_beta.py')
+src = (CENPS / 'main.py').read_text(encoding='utf-8')
+new_src = src.replace(
+    'dbname="novo_db_cenps_20260921"',
+    'dbname="novo_db_cenps_20261218"', 1
+).replace(
+    'Banco novo_db_cenps_20260921',
+    'Banco novo_db_cenps_20261218', 1
+)
+assert new_src != src, 'nada mudou no main.py'
+(CENPS / 'main_beta.py').write_text(new_src, encoding='utf-8')
+print(f'   ✓ {CENPS}/main_beta.py')
+
+# ── 2. .env.beta ────────────────────────────────────────────
+step(2, '.env.beta')
+env = (CENPS / 'frontend/.env').read_text(encoding='utf-8')
+env_new = env.replace('http://localhost:8000', 'http://localhost:8001', 1)
+(CENPS / 'frontend/.env.beta').write_text(env_new, encoding='utf-8')
+print(f'   ✓ {CENPS}/frontend/.env.beta')
+
+# ── 3. Estrutura ────────────────────────────────────────────
+step(3, 'Estrutura base')
+for sub in ['app_backup', 'backup_windows', 'firebird', 'scripts', 'dumps', 'configs']:
+    (BASE / sub).mkdir(parents=True, exist_ok=True)
+print(f'   ✓ {BASE}/')
+
+# ── 4. Copy arquivos ────────────────────────────────────────
+step(4, 'Copiar arquivos')
+copies = [
+    (CENPS / 'bdpsicologia_20261218.fdb', BASE / 'firebird/bdpsicologia_20261218.fdb'),
+    (CENPS / 'main_beta.py', BASE / 'scripts/main_beta.py'),
+    (CENPS / 'migrar_legado_20261218.py', BASE / 'scripts/migrar_legado_20261218.py'),
+    (CENPS / 'criar_novo_db_20261218.py', BASE / 'scripts/criar_novo_db_20261218.py'),
+    (CENPS / 'frontend/.env.beta', BASE / 'configs/.env.beta'),
+    (CENPS / 'requirements.txt', BASE / 'configs/requirements.txt'),
+    (CENPS / 'docker-compose.yml', BASE / 'configs/docker-compose.yml'),
+]
+for s, d in copies:
+    if s.exists():
+        shutil.copy2(s, d)
+        print(f'   ✓ {d.relative_to(BASE)} ({d.stat().st_size // 1024} KB)')
+    else:
+        print(f'   ⚠️  {s} não existe')
+
+# backup .7z mais recente
+backups = sorted((CENPS / 'bkp').glob('cenps_*.7z'), key=lambda p: p.stat().st_mtime, reverse=True)
+if backups:
+    latest = backups[0]
+    shutil.copy2(latest, BASE / 'app_backup' / latest.name)
+    print(f'   ✓ app_backup/{latest.name} ({latest.stat().st_size // 1024 // 1024} MB)')
+
+# ── 5. Dumps Postgres ───────────────────────────────────────
+step(5, 'Dumps Postgres')
+for db in ['legado_clips_20261218', 'novo_db_cenps_20261218']:
+    dump = BASE / 'dumps' / f'{db}.dump'
+    with open(dump, 'wb') as f:
+        r = subprocess.run(
+            ['docker', 'exec', 'postgres_cenps', 'pg_dump', '-U', 'postgres', '-Fc', db],
+            stdout=f, stderr=subprocess.PIPE, check=False,
+        )
+    if r.returncode != 0:
+        print(f'   ❌ {db}: {r.stderr.decode()[:200]}')
+    else:
+        print(f'   ✓ dumps/{db}.dump ({dump.stat().st_size / 1024 / 1024:.1f} MB)')
+
+# ── 6. Verificar .fbk ───────────────────────────────────────
+step(6, '.fbk')
+fbk = BASE / 'backup_windows/BDPSICOLOGIA_20261218.fbk'
+if fbk.exists():
+    print(f'   ✓ backup_windows/{fbk.name} ({fbk.stat().st_size // 1024 // 1024} MB)')
+else:
+    print(f'   ⚠️  não encontrado: {fbk}')
+
+# ── 7. README ───────────────────────────────────────────────
+step(7, 'README.md')
+readme = r'''# data_cenps_beta — pacote da versão beta do CENPS (2026-12-18)
+
+Snapshot completo do sistema CENPS, com bancos populados a partir do `.fdb`
+oficial do Windows (`D:\CLIPS\bd\BDPSICOLOGIA.FDB`).
+
+## Estrutura
+
+    data_cenps_beta/
+    ├── README.md                       (este arquivo)
+    ├── SHA256SUMS                      checksums
+    ├── app_backup/
+    │   └── cenps_20261218_142114.7z    app completo (backend, frontend, main.py)
+    ├── backup_windows/
+    │   └── BDPSICOLOGIA_20261218.fbk   backup lógico Firebird (gbak -b)
+    ├── firebird/
+    │   └── bdpsicologia_20261218.fdb   Firebird restaurado (ISO8859_1)
+    ├── scripts/
+    │   ├── main_beta.py                backend (aponta para _20261218)
+    │   ├── migrar_legado_20261218.py   migra .fdb → legado_clips_20261218
+    │   └── criar_novo_db_20261218.py   cria novo_db_cenps_20261218
+    ├── dumps/
+    │   ├── legado_clips_20261218.dump  Postgres dump (-Fc) — legado
+    │   └── novo_db_cenps_20261218.dump Postgres dump (-Fc) — novo
+    └── configs/
+        ├── .env.beta                   frontend → porta 8001
+        ├── requirements.txt            49 pacotes Python
+        └── docker-compose.yml          Postgres (porta 5432)
+
+## Bancos de dados
+
+| Banco | Origem |
+|---|---|
+| `legado_clips_20261218` | Migrado do `.fdb` (24 tabelas `LEG_*`) |
+| `novo_db_cenps_20261218` | Schema novo + populate via `criar_novo_db_20261218.py` |
+
+## Como subir o beta — Linux (rápido, a partir dos dumps)
+
+```bash
+# 1. Postgres (se ainda não tem)
+docker run -d --name postgres_cenps -p 5432:5432 \
+  -e POSTGRES_PASSWORD=masterkey -e POSTGRES_DB=cenps_novo \
+  -v ~/projetos/cenps/pgdata:/var/lib/postgresql/data \
+  postgres:16
+
+# 2. Criar bancos + restaurar
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE legado_clips_20261218;"
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE novo_db_cenps_20261218;"
+docker exec -i postgres_cenps pg_restore -U postgres -d legado_clips_20261218 < dumps/legado_clips_20261218.dump
+docker exec -i postgres_cenps pg_restore -U postgres -d novo_db_cenps_20261218 < dumps/novo_db_cenps_20261218.dump
+
+# 3. App
+mkdir -p ~/projetos && cd ~/projetos
+7z x /caminho/data_cenps_beta/app_backup/cenps_20261218_142114.7z
+
+# 4. Configurar
+cp /caminho/data_cenps_beta/scripts/main_beta.py ~/projetos/cenps/
+cp /caminho/data_cenps_beta/configs/.env.beta ~/projetos/cenps/frontend/
+cp /caminho/data_cenps_beta/configs/requirements.txt ~/projetos/cenps/
+
+# 5. Backend (porta 8001)
+cd ~/projetos/cenps
+python3 -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
+uvicorn main_beta:app --port 8001 &
+
+# 6. Frontend (porta 5174)
+cd ~/projetos/cenps/frontend
+npm install
+npm run dev -- --mode beta --port 5174
+Abra http://localhost:5174 — beta no ar.
+
+Como subir o beta — Windows 10
+Pré-requisitos: Python 3.11+, Node 18+, Docker Desktop, 7-Zip.
+
+powershell
+docker run -d --name postgres_cenps -p 5432:5432 `
+  -e POSTGRES_PASSWORD=masterkey -e POSTGRES_DB=cenps_novo postgres:16
+
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE legado_clips_20261218;"
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE novo_db_cenps_20261218;"
+
+Get-Content dumps\legado_clips_20261218.dump -Raw | docker exec -i postgres_cenps pg_restore -U postgres -d legado_clips_20261218
+Get-Content dumps\novo_db_cenps_20261218.dump -Raw | docker exec -i postgres_cenps pg_restore -U postgres -d novo_db_cenps_20261218
+
+cd $HOME\projetos
+7z x cenps_20261218_142114.7z
+copy scripts\main_beta.py .\cenps\
+copy configs\.env.beta .\cenps\frontend\
+copy configs\requirements.txt .\cenps\
+
+cd cenps
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+uvicorn main_beta:app --port 8001
+Em outro terminal:
+
+powershell
+cd cenps\frontend
+npm install
+npm run dev -- --mode beta --port 5174
+Abra http://localhost:5174.
+
+Como restaurar do zero (a partir do .fbk)
+bash
+docker run -d --name firebird_cenps -p 3051:3050 \
+  -e ISC_PASSWORD=masterkey -v ~/projetos/cenps:/firebird/data \
+  jacobalberty/firebird:3.0
+
+docker cp backup_windows/BDPSICOLOGIA_20261218.fbk firebird_cenps:/tmp/
+docker exec firebird_cenps /usr/local/firebird/bin/gbak -c \
+  -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk /firebird/data/bdpsicologia_20261218.fdb
+
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE legado_clips_20261218;"
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE novo_db_cenps_20261218;"
+
+python3 migrar_legado_20261218.py
+python3 criar_novo_db_20261218.py
+Contagens (verificadas)
+Tabela	_20261218	_20260921 (antigo)
+pacientes	12506	12506
+agendamentos	164122	164122
+atendimentos	5866	5866
+colaboradores	1607	1607
+atendimento_agenda	117488	117488
+agenda_responsaveis	122991	122991
+agendaprimeiroatendimento	16712	16712
+familiares	839	839
+LEG_ACOLHIMENTO	1692	1692
+LEG_AGENDAEXTERNA	48320	48320
+Origem dos dados
+.fdb oficial do Windows: D:\CLIPS\bd\BDPSICOLOGIA.FDB
+
+Exportado via gbak -b em 18/12/2026 (Firebird 1.5, charset ISO8859_1)
+
+Restaurado em Firebird 3.0 (container jacobalberty/firebird:3.0)
+
+Migrado via migrar_legado_20261218.py → legado_clips_20261218 (24 tabelas LEG_*)
+
+Schema novo + populate via criar_novo_db_20261218.py → novo_db_cenps_20261218
+
+Diferenças vs _20260921
+_20260921 (antigo)	_20261218 (novo)
+legado_clips	_20260921	_20261218
+novo_db_cenps	_20260921	_20261218
+main	main.py	main_beta.py
+.env frontend	porta 8000	VITE_API_URL=http://localhost:8001
+Scripts	migrar_legado_final.py, criar_novo_db_cenps.py	migrar_legado_20261218.py, criar_novo_db_20261218.py
+Os bancos antigos (_20260921) e o sistema em uso (porta 8000) permanecem intactos.
+
+Verificação de integridade
+bash
+cd data_cenps_beta && sha256sum -c SHA256SUMS
+Histórico
+2026-12-18: pacote beta gerado — .fdb do Windows migrado para
+legado_clips_20261218 + novo_db_cenps_20261218; contagens confirmadas
+equivalentes; scripts + main_beta + .env.beta configurados.
+'''
+(BASE / 'README.md').write_text(readme, encoding='utf-8')
+print(f' ✓ README.md ({len(readme.splitlines())} linhas)')
+
+── 8. SHA256SUMS ───────────────────────────────────────────
+step(8, 'SHA256SUMS')
+def sha256(p):
+h = hashlib.sha256()
+with open(p, 'rb') as f:
+for chunk in iter(lambda: f.read(8192), b''):
+h.update(chunk)
+return h.hexdigest()
+
+sums = []
+for f in sorted(BASE.rglob('*')):
+if f.is_file() and f.name != 'SHA256SUMS':
+sums.append(f'{sha256(f)} {f.relative_to(BASE)}')
+(BASE / 'SHA256SUMS').write_text('\n'.join(sums) + '\n', encoding='utf-8')
+print(f' ✓ SHA256SUMS ({len(sums)} arquivos)')
+
+── 9. Resumo ───────────────────────────────────────────────
+print()
+print('=' * 60)
+print(f'📦 PACOTE PRONTO: {BASE}')
+print('=' * 60)
+total = sum(f.stat().st_size for f in BASE.rglob('*') if f.is_file())
+print(f'Tamanho total: {total / 1024 / 1024:.1f} MB\n')
+for sub in ['app_backup', 'backup_windows', 'firebird', 'scripts', 'dumps', 'configs']:
+d = BASE / sub
+if d.exists() and any(d.iterdir()):
+print(f'{sub}/')
+for f in sorted(d.iterdir()):
+if f.is_file():
+print(f' {f.name} ({f.stat().st_size / 1024 / 1024:.1f} MB)')
+print(f'README.md ({(BASE / "README.md").stat().st_size} bytes)')
+print(f'SHA256SUMS ({(BASE / "SHA256SUMS").stat().st_size} bytes)')
+PYEOF
+
+text
+
+## Depois de organizar — subir o beta (Fase 6)
+
+```bash
+# Backend beta (porta 8001)
+cd ~/projetos/cenps && \
+pkill -f "uvicorn main_beta" 2>/dev/null || true ; \
+./venv/bin/uvicorn main_beta:app --reload --port 8001 > /tmp/uvicorn_beta.log 2>&1 & \
+sleep 3 && \
+echo "→ health:" && curl -s http://localhost:8001/health && echo ""
+
+# Frontend beta (porta 5174)
+cd ~/projetos/cenps/frontend && \
+npm run dev -- --mode beta --port 5174 > /tmp/frontend_beta.log 2>&1 & \
+sleep 5 && \
+echo "→ frontend:" && curl -s -o /dev/null -w "HTTP %{http_code}\n" http://localhost:5174/
+Esperado:
+
+→ health: {"status":"Online","sistema":"CENPS Backend","banco":"novo_db_cenps"} (banco novo)
+
+→ frontend: HTTP 200
+
+Abrir http://localhost:5174 — login com mesmo usuário, dados idênticos, PDFs funcionando. Sistema em uso (8000/5173) intacto.
+
+Logs: tail -f /tmp/uvicorn_beta.log e tail -f /tmp/frontend_beta.log.
+
+Roda o primeiro bloco (organizar) e me manda a saída do final (PACOTE PRONTO + estrutura). Depois roda o segundo bloco (Fase 6) — se o health responder com novo_db_cenps, o beta está no ar. Aí fechamos o ano com chave de ouro. 🎉

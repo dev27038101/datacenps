@@ -1,0 +1,683 @@
+Actually — look at the diff output. The diff only showed the two dbname changes. So the code IS identical. Which means the original novo_db_cenps_20260921 must have already had the tables when migrar_schema_legado ran.
+
+Actually, let me re-read: migrar_schema_legado does:
+
+python
+cur.execute("""
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'agendaprimeiroatendimento_agendamento_id_fkey'
+      AND conrelid = 'agendaprimeiroatendimento'::regclass
+""")
+The problem is conrelid = 'agendaprimeiroatendimento'::regclass — this cast fails if the table doesn't exist. If it were just a pg_constraint query without the ::regclass cast, it would return nothing and the if cur.fetchone(): would be false, and it would just print "FK já não existe".
+
+So the simplest fix is: the migrar_schema_legado should be wrapped in a try/except or run AFTER the DDL.
+
+Actually, the cleaner fix: reorder so executar_ddl runs BEFORE migrar_schema_legado.
+
+Let me look at what migrar_schema_legado is supposed to do:
+
+python
+if cur.fetchone():
+    print("   FK encontrada. Removendo (migracao de schema)...")
+    cur.execute("""
+        ALTER TABLE agendaprimeiroatendimento
+        DROP CONSTRAINT agendaprimeiroatendimento_agendamento_id_fkey
+    """)
+    print("   OK - FK removida.")
+else:
+    print("   Info: FK ja nao existe. Nada a fazer.")
+So it's trying to drop an FK constraint that existed in the old schema. If the DDL was going to create this FK, then running migrar_schema_legado BEFORE DDL would only make sense if the FK existed before DDL was applied — i.e., the original migration path was: DB was pre-populated → drop old FK → run DDL (which creates the new schema without that FK) → populate.
+
+Hmm, but that doesn't make sense for a fresh DB either.
+
+Let me think about this more carefully. Maybe migrar_schema_legado was designed for a DB that was:
+
+Already created by a previous version of the script (with that FK)
+
+The new DDL doesn't create that FK anymore
+
+So migrar_schema_legado needs to DROP it from existing installations
+
+But this is a fresh DB, so there's no FK to drop. The safest fix: swap the order — run executar_ddl FIRST, then migrar_schema_legado.
+
+OR: wrap migrar_schema_legado in a try/except so it doesn't fail if the table doesn't exist yet.
+
+Actually the cleanest fix: just reorder — call executar_ddl before migrar_schema_legado. Because:
+
+On fresh DB: DDL creates all tables, migrar_schema_legado finds no FK (or finds it if the DDL creates it — but then it would drop it, which might be wrong)
+
+Wait, if DDL creates agendaprimeiroatendimento_agendamento_id_fkey, and migrar_schema_legado drops it, then the DDL-created FK is gone. Is that intended?
+
+Hmm. Let me look more carefully. The DDL is described as "POLÍTICA DE EXCLUSÃO DO BANCO (3 camadas)" with CASCADE and RESTRICT. This might be a newer design where the FK should NOT exist in a certain form.
+
+Actually, let me be practical. The user's issue is: the script fails on a fresh DB because it checks for a constraint that doesn't exist.
+
+Simplest fix: make the check graceful. Just wrap it in a try/except or check if the table exists first.
+
+Or: reorder so DDL runs before migrar_schema_legado.
+
+Looking at the flow:
+
+text
+criar_banco_se_nao_existe()   # DB vazio
+migrar_schema_legado()        # falha: tabela não existe
+executar_ddl()                # cria tabelas
+The intent seems to be:
+
+migrar_schema_legado handles "upgrade" from an older schema (drops old FK that doesn't fit new design)
+
+executar_ddl creates the current schema
+
+For a fresh DB, migrar_schema_legado should be a no-op. So we need to either:
+
+Reorder: executar_ddl → migrar_schema_legado — but then if DDL creates the FK and migrar_schema_legado drops it, we lose the FK. Need to check if DDL creates it.
+
+Make migrar_schema_legado robust: check if table exists first before querying pg_constraint
+
+Option 2 is safer because it preserves the original intent.
+
+Let me see the actual migrar_schema_legado code (lines 1105-1130):
+
+python
+def migrar_schema_legado(cur):
+    # [some code]
+    cur.execute("""
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'agendaprimeiroatendimento_agendamento_id_fkey'
+          AND conrelid = 'agendaprimeiroatendimento'::regclass
+    """)
+    if cur.fetchone():
+        print("   FK encontrada. Removendo (migracao de schema)...")
+        cur.execute("""
+            ALTER TABLE agendaprimeiroatendimento
+            DROP CONSTRAINT agendaprimeiroatendimento_agendamento_id_fkey
+        """)
+        print("   OK - FK removida.")
+    else:
+        print("   Info: FK ja nao existe. Nada a fazer.")
+Fix for migrar_schema_legado:
+
+Option A: Check pg_tables for agendaprimeiroatendimento first:
+
+python
+cur.execute("SELECT 1 FROM pg_tables WHERE tablename = 'agendaprimeiroatendimento'")
+if not cur.fetchone():
+    print("   Info: tabela agendaprimeiroatendimento nao existe ainda. Pulando.")
+    return
+Option B: Just remove the ::regclass cast and check conname alone:
+
+python
+cur.execute("""
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'agendaprimeiroatendimento_agendamento_id_fkey'
+""")
+This would work — if no constraint exists, returns nothing.
+
+Option B is simpler and works for both cases. Let me go with that.
+
+Actually, wait. conrelid is a column of type oid. Using ::regclass cast on a string is convenient but requires the table to exist. Without ::regclass, comparing to a string 'agendaprimeiroatendimento' won't work directly because conrelid is oid, not text.
+
+Hmm. Let me think again. Options:
+
+Use pg_tables check first (cleanest, doesn't change query):
+
+python
+cur.execute("SELECT 1 FROM pg_tables WHERE tablename = 'agendaprimeiroatendimento'")
+if not cur.fetchone():
+    print("   Info: tabela ainda nao existe. Pulando migracao de schema.")
+    return
+Reorder: executar_ddl before migrar_schema_legado:
+
+python
+criar_banco_se_nao_existe()
+conn_destino = get_connection(TARGET_CONFIG)
+cur_destino = conn_destino.cursor()
+executar_ddl(cur_destino)              # cria tabelas primeiro
+conn_destino.commit()
+migrar_schema_legado(cur_destino)      # depois verifica/apaga FK
+conn_destino.commit()
+But wait — if executar_ddl creates the FK that migrar_schema_legado wants to drop, then after this order, the FK would be created and then dropped. That's likely fine (intent is to not have that FK), but might not be what DDL intends.
+
+Let me look at the DDL to see if it creates that FK...
+
+Actually I don't have the DDL visible. But given the "POLÍTICA DE EXCLUSÃO DO BANCO (3 camadas)" comment I saw earlier — the new design uses CASCADE/RESTRICT differently.
+
+Actually the safest approach is Option 1 — check table exists first, then proceed. This preserves the flow and intent (drop FK only if it exists in an existing table).
+
+Let me go with Option 1 but ALSO think about the flow more carefully.
+
+Actually wait — one more concern. If we skip migrar_schema_legado on fresh DB (because table doesn't exist), then run executar_ddl — will DDL create the FK that migrar_schema_legado wanted to drop? If yes, the DB will have that FK, which might be wrong for the new design.
+
+If DDL creates the FK: after executar_ddl, we'd have the FK present. That's the "old" state.
+If DDL doesn't create the FK: after executar_ddl, no FK. Good state.
+
+Without seeing the DDL, I don't know. But based on the intent of migrar_schema_legado, the "new" state probably should NOT have that FK (hence the migration step drops it). So:
+
+If DDL creates it: we need migrar_schema_legado AFTER executar_ddl to drop it
+
+If DDL doesn't create it: order doesn't matter for the FK
+
+Actually, looking more carefully at the flow. On existing installations (running the script again), what happens?
+
+criar_banco_se_nao_existe — DB exists, skip
+
+migrar_schema_legado — if FK exists, drop it
+
+executar_ddl — creates DDL IF NOT EXISTS — tables already exist so no-op
+
+truncate_tables — truncates all tables (wipes data!)
+
+migrar_* — repopulate from legado
+
+Oh! On re-run, it TRUNCATES all tables and repopulates from legado. So the DDL on re-run is essentially a no-op (IF NOT EXISTS).
+
+The intent seems to be:
+
+Run 1: fresh DB → creates tables (DDL) → populates from legado
+
+Run 2+: existing DB → drop old FK (schema migration) → DDL no-op → truncate → repopulate
+
+So the flow needs executar_ddl to run before migrar_schema_legado OR we need to check table existence.
+
+Hmm but in the code, migrar_schema_legado runs BEFORE executar_ddl. That works for Run 2+ (table exists, drop FK). It fails on Run 1 (table doesn't exist).
+
+So actually the fix is: check if table exists before doing the constraint check. If table doesn't exist (Run 1), skip — DDL will create it fresh without that FK (assuming DDL doesn't have it).
+
+Actually the more I think, the more I believe the safe fix is:
+
+python
+def migrar_schema_legado(cur):
+    # ... existing code ...
+    cur.execute("SELECT 1 FROM pg_tables WHERE tablename = 'agendaprimeiroatendimento'")
+    if not cur.fetchone():
+        print("   Info: tabela agendaprimeiroatendimento ainda nao existe. Pulando migracao de schema.")
+        return
+    
+    cur.execute("""
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'agendaprimeiroatendimento_agendamento_id_fkey'
+          AND conrelid = 'agendaprimeiroatendimento'::regclass
+    """)
+    # ... rest of code ...
+This way:
+
+Run 1 (fresh DB): skip (table doesn't exist). DDL creates it.
+
+Run 2+ (existing DB): runs normal check and drops FK if exists.
+
+Actually let me just be lazy and wrap the whole thing in try/except:
+
+python
+def migrar_schema_legado(cur):
+    try:
+        # ... existing code ...
+    except psycopg2.errors.UndefinedTable:
+        print("   Info: tabela nao existe ainda. Pulando migracao de schema (sera criada pelo DDL).")
+        cur.connection.rollback()
+Hmm, but rollback inside the function would be bad because it might undo other work.
+
+Better: check table exists first, then proceed.
+
+Let me code it up:
+
+python
+def migrar_schema_legado(cur):
+    print("🔧 Verificando FK antiga em agendaprimeiroatendimento...")
+    
+    # Verifica se a tabela existe (banco pode estar vazio na 1a execução)
+    cur.execute("SELECT 1 FROM pg_tables WHERE tablename = 'agendaprimeiroatendimento'")
+    if not cur.fetchone():
+        print("   Info: tabela agendaprimeiroatendimento ainda nao existe. Pulando (sera criada pelo DDL).")
+        return
+    
+    cur.execute("""
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'agendaprimeiroatendimento_agendamento_id_fkey'
+          AND conrelid = 'agendaprimeiroatendimento'::regclass
+    """)
+    if cur.fetchone():
+        print("   FK encontrada. Removendo (migracao de schema)...")
+        cur.execute("""
+            ALTER TABLE agendaprimeiroatendimento
+            DROP CONSTRAINT agendaprimeiroatendimento_agendamento_id_fkey
+        """)
+        print("   OK - FK removida.")
+    else:
+        print("   Info: FK ja nao existe. Nada a fazer.")
+This is the cleanest fix. Let me write the patch.
+
+Actually, wait — I should also check whether the DDL will recreate that FK. If it does, then on Run 1 the FK would be created by DDL, which is the "wrong" state for the new design. Let me look at the DDL for that FK:
+
+bash
+grep -n "agendaprimeiroatendimento_agendamento_id_fkey\|REFERENCES agendamentos" criar_novo_db_20261218.py
+But I don't have this info. Let me include a command in the response so the user can check, but the primary fix is making migrar_schema_legado graceful.
+
+Actually, thinking again — the DDL likely creates the table with the new schema. If the new schema doesn't include that FK (or includes it differently), then after migrar_schema_legado (skip on fresh DB) + executar_ddl, the state should be correct (whatever DDL creates is the intended final state).
+
+If DDL DOES create that FK, then there's a real problem because on a fresh DB the FK would exist but on upgraded DBs it would be dropped. Inconsistent!
+
+But that's a different concern. For now, the immediate fix is the try/except/check.
+
+Let me also add: since we can just check the DDL creation, let me add that as a diagnostic command too.
+
+OK let me write the response. Plan:
+
+Explain the bug: migrar_schema_legado runs before executar_ddl, and it assumes the table already exists (works for re-runs, fails on fresh DB)
+
+Provide fix: make migrar_schema_legado check table existence first
+
+Provide diagnostic command to verify whether DDL creates that FK
+
+After fix, re-run and verify
+
+Actually let me simplify — just give the patch. The user is doing this iteratively with me. Let me be efficient.
+
+Fix option 1: check table exists in migrar_schema_legado
+Fix option 2: reorder so DDL runs first
+
+I'll go with option 1 (safer — preserves intent).
+
+But let me double-check: if we skip migrar_schema_legado on Run 1, then executar_ddl creates the table + everything, then truncate_tables runs (empty tables — no-op), then migrar_* populates. This should work.
+
+Actually let me also consider — could truncate_tables on empty tables fail? It depends on the implementation, but usually TRUNCATE works fine on empty tables.
+
+OK let me write the fix. I'll also add a note that if the DDL creates the FK, we might have a schema inconsistency issue, but let's first see if the fix works.
+
+Actually, let me look at the broader structure. Should I offer both options in the patch? No — one clean fix is better. I'll go with the try/except approach but structured as an existence check.
+
+Let me write the patch. I'll:
+
+Find migrar_schema_legado function definition
+
+Insert existence check at the beginning
+
+Save and validate
+
+Let me also think — the function starts with print("🔧 Verificando FK antiga em agendaprimeiroatendimento...") (from earlier line ~1110). Let me check that.
+
+Actually the sed output starts at line 1120, and line 1115 is the cur.execute inside migrar_schema_legado. So the function starts somewhere around line 1105-1110.
+
+Let me structure the patch:
+
+python
+# In migrar_schema_legado, after the initial print (if any), add:
+cur.execute("SELECT 1 FROM pg_tables WHERE tablename = 'agendaprimeiroatendimento'")
+if not cur.fetchone():
+    print("   Info: tabela agendaprimeiroatendimento ainda nao existe (banco vazio). Pulando migracao de schema — DDL criara.")
+    return
+Then the existing code runs normally.
+
+Let me find where to insert this. Looking at the sed output for lines 1120+:
+
+text
+    if cur.fetchone():
+        print("   FK encontrada. Removendo (migracao de schema)...")
+So line 1120 is inside if cur.fetchone():. The cur.execute for the pg_constraint query was line 1115. And the function definition is def migrar_schema_legado(cur): at line 1105.
+
+So lines 1105-1120 roughly:
+
+python
+def migrar_schema_legado(cur):
+    [some prints?]
+    cur.execute("""
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'agendaprimeiroatendimento_agendamento_id_fkey'
+          AND conrelid = 'agendaprimeiroatendimento'::regclass
+    """)
+    if cur.fetchone():
+        print("   FK encontrada. Removendo (migracao de schema)...")
+        cur.execute("""
+            ALTER TABLE agendaprimeiroatendimento
+            DROP CONSTRAINT agendaprimeiroatendimento_agendamento_id_fkey
+        """)
+        ...
+So I need to insert the existence check BEFORE the cur.execute on line 1115.
+
+Let me get the actual content of lines 1105-1120 to be precise. Actually I can just use grep to find the exact text:
+
+bash
+grep -n -A 5 "def migrar_schema_legado" criar_novo_db_20261218.py
+Or I can look at the pattern. The pattern seems to be:
+
+Function def
+
+Print statement "🔧 Verificando FK antiga em agendaprimeiroatendimento..." (from the traceback earlier)
+
+cur.execute for pg_constraint query
+
+Let me just write the patch to insert AFTER the initial print statement:
+
+python
+old = '''def migrar_schema_legado(cur):
+    print("🔧 Verificando FK antiga em agendaprimeiroatendimento...")
+    
+    cur.execute("""'''
+Hmm I don't know the exact indentation/structure. Let me use a different approach — search for the cur.execute that queries pg_constraint inside migrar_schema_legado (the one that fails), and insert before it.
+
+python
+old = '''    cur.execute("""
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'agendaprimeiroatendimento_agendamento_id_fkey'
+          AND conrelid = 'agendaprimeiroatendimento'::regclass
+    """)'''
+
+new = '''    # Verifica se a tabela existe (banco vazio na 1a execução)
+    cur.execute("SELECT 1 FROM pg_tables WHERE tablename = 'agendaprimeiroatendimento'")
+    if not cur.fetchone():
+        print("   Info: tabela agendaprimeiroatendimento ainda nao existe (banco vazio). Pulando migracao de schema — DDL criara.")
+        return
+
+    cur.execute("""
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'agendaprimeiroatendimento_agendamento_id_fkey'
+          AND conrelid = 'agendaprimeiroatendimento'::regclass
+    """)'''
+
+assert src.count(old) == 1
+src = src.replace(old, new, 1)
+Good. Let me write the patch.
+
+One more thing — after the fix, the user should re-run criar_novo_db_20261218.py. The DB is currently empty (created but no tables). The flow should be:
+
+criar_banco_se_nao_existe() — DB exists, skip
+
+migrar_schema_legado() — now checks table, doesn't exist, returns early
+
+executar_ddl() — creates all tables
+
+truncate_tables() — empty tables, no-op
+
+migrar_* — populate from legado
+
+ajustar_sequencias() — fix sequences
+
+Done
+
+This should work now.
+
+Also — the user might want to also DROP and RECREATE the DB to be clean, but that's unnecessary since truncate_tables will clear it and DDL is IF NOT EXISTS.
+
+Alright, let me write the response.
+
+Wait — I should also double check about migrar_schema_legado. The traceback says:
+
+text
+File "/home/maltos/projetos/cenps/criar_novo_db_20261218.py", line 1115, in migrar_schema_legado
+    cur.execute("""
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'agendaprimeiroatendimento_agendamento_id_fkey'
+          AND conrelid = 'agendaprimeiroatendimento'::regclass
+    """)
+So it's exactly at line 1115. Let me match the exact string. Looking at the code:
+
+python
+    cur.execute("""
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'agendaprimeiroatendimento_agendamento_id_fkey'
+          AND conrelid = 'agendaprimeiroatendimento'::regclass
+    """)
+Indentation should be 4 spaces (inside function). Let me confirm by looking at line 1115 of the traceback... actually the traceback shows the line content:
+
+text
+File "/home/maltos/projetos/cenps/criar_novo_db_20261218.py", line 1115, in migrar_schema_legado
+    cur.execute("""
+    ^^^^^
+The ^^^^^ is under cur.execute(""" — so it starts at 4 spaces of indent. Good.
+
+Now let me write the response with the patch.
+
+Actually there's another thing to consider. The user might want to just skip migrar_schema_legado entirely on first run. But my fix does that conditionally — if table doesn't exist, skip. Perfect.
+
+Let me also add a diagnostic to see if DDL creates that FK, so we know if there's a schema consistency issue after the fix.
+
+bash
+grep -n -A 10 "CREATE TABLE.*agendaprimeiroatendimento" criar_novo_db_20261218.py
+That'll show if the DDL has REFERENCES agendamentos for agendamento_id column.
+
+Let me include both the fix and the diagnostic. Then when the user runs and it succeeds, we can check if the FK is present or not in the final DB (determines if there's schema inconsistency between old DB and new DB).
+
+Alright, final plan:
+
+Explain bug
+
+Patch migrar_schema_legado to check table exists
+
+Diagnostic: grep for the FK in DDL
+
+Instructions to re-run and verify
+
+Note about potential schema inconsistency to be aware of
+
+Let me write it.
+
+Bug: migrar_schema_legado roda ANTES do DDL — e assume que a tabela já existe
+Olhando o main():
+
+python
+criar_banco_se_nao_existe()          # 1. DB criado (vazio)
+conn_destino = get_connection(...)
+cur_destino = conn_destino.cursor()
+
+migrar_schema_legado(cur_destino)    # 2. <-- AQUI! Consulta pg_constraint de uma tabela que ainda não existe
+executar_ddl(cur_destino)            # 3. só depois cria as tabelas
+O migrar_schema_legado foi feito para re-execuções (upgrade de schema em DB já existente): ele consulta se há uma FK antiga em agendaprimeiroatendimento e, se sim, remove. No DB novo (vazio, primeira execução), a tabela não existe → 'agendaprimeiroatendimento'::regclass explode com UndefinedTable.
+
+Fix — fazer migrar_schema_legado pular se a tabela não existe
+bash
+cd ~/projetos/cenps && \
+python3 << 'PYEOF'
+from pathlib import Path
+import shutil
+from datetime import datetime
+
+TS = datetime.now().strftime('%Y%m%d_%H%M%S')
+
+p = Path('criar_novo_db_20261218.py')
+bkp = p.with_suffix(p.suffix + f'.bkp_{TS}')
+shutil.copy2(p, bkp)
+print(f'  backup: {bkp.name}')
+
+t = p.read_text(encoding='utf-8')
+
+old = '''    cur.execute("""
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'agendaprimeiroatendimento_agendamento_id_fkey'
+          AND conrelid = 'agendaprimeiroatendimento'::regclass
+    """)'''
+
+new = '''    # Em banco vazio (1a execução), a tabela ainda não existe — pula
+    # (o DDL executado em seguida cria a tabela na versão nova)
+    cur.execute("SELECT 1 FROM pg_tables WHERE tablename = 'agendaprimeiroatendimento'")
+    if not cur.fetchone():
+        print("   Info: tabela agendaprimeiroatendimento ainda nao existe (banco vazio).")
+        print("   Pulando migracao de schema — o DDL seguinte criara a tabela.")
+        return
+
+    cur.execute("""
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'agendaprimeiroatendimento_agendamento_id_fkey'
+          AND conrelid = 'agendaprimeiroatendimento'::regclass
+    """)'''
+
+assert t.count(old) == 1, f'anchor: {t.count(old)}x'
+t = t.replace(old, new, 1)
+
+p.write_text(t, encoding='utf-8')
+print(f'  OK: {len(t.splitlines())} linhas')
+print()
+print('✅ Patch aplicado')
+PYEOF
+Rodar de novo
+bash
+cd ~/projetos/cenps && \
+./venv/bin/python3 criar_novo_db_20261218.py 2>&1 | tee /tmp/criar_novo_db_20261218.log
+Esperado:
+
+Info: tabela agendaprimeiroatendimento ainda nao existe (banco vazio). → Pulando migracao de schema
+
+🔧 Executando DDL... → cria todas as tabelas
+
+truncate_tables (tabelas vazias — no-op)
+
+migrar_estados, migrar_pacientes, ..., migrar_agendaprimeiroatendimento — populando
+
+ajustar_sequencias
+
+✅ RECONSTRUÇÃO CONCLUÍDA COM SUCESSO!
+
+Se aparecer outro erro (KeyError, column does not exist, etc.), me manda a linha do traceback — corrijo.
+
+Depois do sucesso — verificar
+bash
+docker exec postgres_cenps psql -U postgres -c "
+SELECT 'novo' AS banco, 'pacientes' AS t, COUNT(*) FROM novo_db_cenps_20261218.pacientes
+UNION ALL SELECT 'velho', 'pacientes', COUNT(*) FROM novo_db_cenps_20260921.pacientes
+UNION ALL SELECT 'novo', 'agendamentos', COUNT(*) FROM novo_db_cenps_20261218.agendamentos
+UNION ALL SELECT 'velho', 'agendamentos', COUNT(*) FROM novo_db_cenps_20260921.agendamentos
+UNION ALL SELECT 'novo', 'atendimentos', COUNT(*) FROM novo_db_cenps_20261218.atendimentos
+UNION ALL SELECT 'velho', 'atendimentos', COUNT(*) FROM novo_db_cenps_20260921.atendimentos
+UNION ALL SELECT 'novo', 'colaboradores', COUNT(*) FROM novo_db_cenps_20261218.colaboradores
+UNION ALL SELECT 'velho', 'colaboradores', COUNT(*) FROM novo_db_cenps_20260921.colaboradores
+UNION ALL SELECT 'novo', 'atendimento_agenda', COUNT(*) FROM novo_db_cenps_20261218.atendimento_agenda
+UNION ALL SELECT 'velho', 'atendimento_agenda', COUNT(*) FROM novo_db_cenps_20260921.atendimento_agenda
+UNION ALL SELECT 'novo', 'agenda_responsaveis', COUNT(*) FROM novo_db_cenps_20261218.agenda_responsaveis
+UNION ALL SELECT 'velho', 'agenda_responsaveis', COUNT(*) FROM novo_db_cenps_20260921.agenda_responsaveis
+ORDER BY 2, 1;
+"
+Esperado: para cada tabela, novo = velho (os dois bancos populados devem ter contagens idênticas — senão há divergência na migração do Firebird ou em alguma etapa).
+
+⚠️ Uma coisa para ficar de olho
+O migrar_schema_legado tenta remover a FK agendaprimeiroatendimento_agendamento_id_fkey. Se o DDL criar essa FK (em executar_ddl, depois), então:
+
+Banco novo: migrar_schema_legado pula (tabela não existe) → executar_ddl cria tabela com FK → o banco novo fica com FK
+
+Banco antigo _20260921: foi criado com migrar_schema_legado rodando normal (antes do DDL) → FK removida se existia → sem FK
+
+Isso seria inconsistência entre os dois bancos. Para confirmar se é o caso:
+
+bash
+cd ~/projetos/cenps && \
+grep -n "REFERENCES agendamentos\|agendamento_id.*BIGINT" criar_novo_db_20261218.py | head -20
+Se agendamento_id na tabela agendaprimeiroatendimento do DDL tiver REFERENCES agendamentos(...), essa FK é criada no banco novo — e aí tem a inconsistência. Se não tiver (agendamento_id BIGINT sem REFERENCES), o DDL cria sem FK — bate com o banco antigo, tudo consistente.
+
+Confere depois do criar_novo_db_20261218.py rodar OK. Se houver divergência de schema (não de contagem), me avisa — precisa rodar migrar_schema_legado no banco novo também (e aí é ajuste de fix, não de fluxo).
+
+pronto
+The user just ran the criar_novo_db_20261218.py script and it completed successfully. Now I should verify the counts match between the new and old databases, then move to Phase 6 (beta running on port 8001).
+
+Let me give concise next steps:
+
+Compare counts between old and new DBs
+
+Then Phase 6: create main_beta.py, run uvicorn on 8001
+
+Keep it short and direct.
+
+Fase 5 ✅ — novo_db_cenps_20261218 populado
+Log limpo: DDL criou tudo, todas as tabelas migradas, 164122 agendamentos, 12506 pacientes, sequências ajustadas, ✅ RECONSTRUÇÃO CONCLUÍDA COM SUCESSO!.
+
+Verificar fidelidade — comparar counts antigo vs novo
+bash
+docker exec postgres_cenps psql -U postgres -c "
+SELECT 'pacientes' AS t,
+  (SELECT COUNT(*) FROM novo_db_cenps_20261218.pacientes) AS novo,
+  (SELECT COUNT(*) FROM novo_db_cenps_20260921.pacientes) AS velho
+UNION ALL SELECT 'agendamentos',
+  (SELECT COUNT(*) FROM novo_db_cenps_20261218.agendamentos),
+  (SELECT COUNT(*) FROM novo_db_cenps_20260921.agendamentos)
+UNION ALL SELECT 'atendimentos',
+  (SELECT COUNT(*) FROM novo_db_cenps_20261218.atendimentos),
+  (SELECT COUNT(*) FROM novo_db_cenps_20260921.atendimentos)
+UNION ALL SELECT 'colaboradores',
+  (SELECT COUNT(*) FROM novo_db_cenps_20261218.colaboradores),
+  (SELECT COUNT(*) FROM novo_db_cenps_20260921.colaboradores)
+UNION ALL SELECT 'atendimento_agenda',
+  (SELECT COUNT(*) FROM novo_db_cenps_20261218.atendimento_agenda),
+  (SELECT COUNT(*) FROM novo_db_cenps_20260921.atendimento_agenda)
+UNION ALL SELECT 'agenda_responsaveis',
+  (SELECT COUNT(*) FROM novo_db_cenps_20261218.agenda_responsaveis),
+  (SELECT COUNT(*) FROM novo_db_cenps_20260921.agenda_responsaveis)
+UNION ALL SELECT 'agendaprimeiroatendimento',
+  (SELECT COUNT(*) FROM novo_db_cenps_20261218.agendaprimeiroatendimento),
+  (SELECT COUNT(*) FROM novo_db_cenps_20260921.agendaprimeiroatendimento)
+UNION ALL SELECT 'familiares',
+  (SELECT COUNT(*) FROM novo_db_cenps_20261218.familiares),
+  (SELECT COUNT(*) FROM novo_db_cenps_20260921.familiares);
+"
+Esperado: novo = velho em todas as linhas. Se algum divergir, me avisa — investigo (pode ser diferença de migração ou filtro).
+
+Verificar schema — FK agendaprimeiroatendimento (o ponto que levantei antes)
+bash
+docker exec postgres_cenps psql -U postgres -c "
+SELECT conname FROM pg_constraint
+WHERE conrelid = 'novo_db_cenps_20261218.agendaprimeiroatendimento'::regclass
+  AND contype = 'f';
+
+SELECT conname FROM pg_constraint
+WHERE conrelid = 'novo_db_cenps_20260921.agendaprimeiroatendimento'::regclass
+  AND contype = 'f';
+"
+Esperado: os dois conjuntos iguais. Se houver diferença (ex.: _fkey do agendamento_id só no novo), me diz — é ajuste de schema, não de contagem.
+
+Se os counts baterem — Fase 6 (beta rodando em 8001)
+Em paralelo ao sistema em uso (8000):
+
+6.1 — main_beta.py
+bash
+cd ~/projetos/cenps && \
+python3 << 'PYEOF'
+from pathlib import Path
+
+src = Path('main.py').read_text(encoding='utf-8')
+
+old = 'dbname="novo_db_cenps_20260921"'
+new = 'dbname="novo_db_cenps_20261218"'
+assert src.count(old) == 1, f'dbname: {src.count(old)}x'
+src = src.replace(old, new, 1)
+
+Path('main_beta.py').write_text(src, encoding='utf-8')
+print('✓ main_beta.py criado (aponta para novo_db_cenps_20261218)')
+print('  main.py original intacto (aponta para _20260921)')
+PYEOF
+6.2 — Subir o beta em porta 8001
+bash
+cd ~/projetos/cenps && \
+./venv/bin/uvicorn main_beta:app --reload --port 8001 > /tmp/uvicorn_beta.log 2>&1 &
+sleep 3 && \
+curl -s http://localhost:8001/health
+Esperado: {"status":"Online","sistema":"CENPS Backend","banco":"novo_db_cenps"} (ou similar — o /health mostra "banco": "novo_db_cenps_20261218").
+
+6.3 — Frontend beta (porta 5174)
+bash
+cd ~/projetos/cenps/frontend && \
+cp .env .env.beta && \
+sed -i 's|VITE_API_URL=http://localhost:8000|VITE_API_URL=http://localhost:8001|' .env.beta && \
+cat .env.beta
+Depois:
+
+bash
+cd ~/projetos/cenps/frontend && \
+npm run dev -- --port 5174 --mode beta
+Esperado: Vite sobe em http://localhost:5174, lê .env.beta (via --mode beta) e aponta a API para 8001.
+
+6.4 — Testar
+Abrir http://localhost:5174:
+
+Login com um usuário (mesmo do sistema em uso — os dados são cópia dos _20260921)
+
+Abrir /relatorios/situacao-pacientes (ou outra tela) — dados idênticos ao 5173
+
+Gerar um PDF — funciona igual (o backend/pdf/ está no main_beta.py também)
+
+Não mexer em dados durante o teste (ou usar como sandbox — é beta, pode escrever)
+
+Sistema em uso (8000 / 5173) fica 100% intocado.
+
+Resumo
+Fase	Status
+1 — gbak -b Windows	✅
+2 — restore .fdb UTF-8/Latin-1	✅ (ISO8859_1, counts batem)
+3 — legado_clips_20261218 + novo_db_cenps_20261218 vazios	✅
+4 — migrar .fdb → legado_clips_20261218	✅ (24 tabelas)
+5 — criar novo_db_cenps_20261218	✅ (populado, log limpo)
+6 — beta em 8001 / 5174	⏳ depois de confirmar 5

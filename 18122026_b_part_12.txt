@@ -1,0 +1,858 @@
+Roda o compare de counts + schema FK e me manda o resultado. Se tudo bater, é só rodar 6.1 → 6.4 e o beta está no ar.
+
+^
+maltos@lubdev:~/projetos/cenps$ docker exec postgres_cenps psql -U postgres -c "
+SELECT conname FROM pg_constraint
+WHERE conrelid = 'novo_db_cenps_20261218.agendaprimeiroatendimento'::regclass
+  AND contype = 'f';
+
+SELECT conname FROM pg_constraint
+WHERE conrelid = 'novo_db_cenps_20260921.agendaprimeiroatendimento'::regclass
+  AND contype = 'f';
+"
+ERROR:  relation "novo_db_cenps_20261218.agendaprimeiroatendimento" does not exist
+LINE 3: WHERE conrelid = 'novo_db_cenps_20261218.agendaprimeiroatend...
+                         ^
+maltos@lubdev:~/projetos/cenps$ 
+
+
+
+pelo que vejo aqui no caminho, além do erro, me pergunto?
+
+Eu não tinha dito que queria que tudo agora, da nova versão, ficasse no /home/maltos/projetos/data_cenps_beta
+The user is asking two things:
+
+The FK check query failed because I used the wrong syntax - conrelid = 'schema.table'::regclass requires the schema to be in the search_path. Need to use regclass with proper schema qualification.
+
+They're asking - didn't they say everything for the new version should go in /home/maltos/projetos/data_cenps_beta?
+
+Let me address both:
+
+Point 1 - The FK check error:
+The error relation "novo_db_cenps_20261218.agendaprimeiroatendimento" does not exist - this is because conrelid expects an OID. When you do 'schema.table'::regclass, the casting doesn't work the same way. You need to either:
+
+Connect to the specific database with -d novo_db_cenps_20261218
+
+Or use a different query
+
+The correct way:
+
+bash
+docker exec postgres_cenps psql -U postgres -d novo_db_cenps_20261218 -c "
+SELECT conname FROM pg_constraint
+WHERE conrelid = 'agendaprimeiroatendimento'::regclass AND contype = 'f';
+"
+Need to connect to the DB first.
+
+Point 2 - The folder question:
+The user is right - they mentioned at the start:
+
+"Quero importar tudo para uma pasta, /home/maltos/projetos/data_cenps_beta"
+
+So all the beta version artifacts should live there. Right now:
+
+The .fbk is in ~/projetos/data_cenps_beta/backup_windows/ ✓
+
+But bdpsicologia_20261218.fdb was placed in ~/projetos/cenps/ (host mount of container)
+
+The scripts migrar_legado_20261218.py and criar_novo_db_20261218.py and main_beta.py are being created in ~/projetos/cenps/
+
+main_beta.py would still be in ~/projetos/cenps/
+
+So the user is concerned that we're scattering beta files in ~/projetos/cenps/ instead of putting them all in ~/projetos/data_cenps_beta/.
+
+But there's a reality: the Firebird container mounts /firebird/data from /home/maltos/projetos/cenps. So bdpsicologia_20261218.fdb HAD to go there for the container to see it. Same with main_beta.py - it needs to be in a location where uvicorn main_beta:app can import it, and it imports from ./backend/... paths etc.
+
+So the honest answer is:
+
+Some things MUST be in ~/projetos/cenps/ because that's where the runtime depends on them (Firebird data mount, main.py imports backend/)
+
+Other things (backup files, docs, scripts that are "references") can live in ~/projetos/data_cenps_beta/
+
+The data_cenps_beta/ folder was meant as the packaging folder — what you'd take to another machine. Not necessarily the runtime location for the local beta test.
+
+But wait — the user also mentioned at the very beginning:
+
+"Colocar tudo rodando em um Windows 10"
+
+So the ultimate goal is Windows 10. For that, we need:
+
+A clean package in ~/projetos/data_cenps_beta/ that can be transferred
+
+All scripts/config for the new version
+
+Let me think about how to structure this properly:
+
+Option A: Everything in data_cenps_beta
+
+Would require duplicating the backend/frontend code into data_cenps_beta
+
+Or symlinking
+
+Problem: main.py imports backend.pdf.router etc. which uses relative paths
+
+Option B: Runtime in cenps/, packaged artifacts in data_cenps_beta/
+
+Firebird data mount stays in cenps/ (already there)
+
+main_beta.py stays in cenps/ (needs to import backend/)
+
+data_cenps_beta/ has: the .fbk, scripts, README, configs — the "packaging"
+
+Option C: Move everything (cenps/ becomes the beta too)
+
+Not viable — the production system runs on 8000 and uses cenps/ source
+
+So the most sensible is B, but with a clear README/structure in data_cenps_beta explaining what's where and why.
+
+Actually, thinking again — maybe the user wants the entire deployment to be in data_cenps_beta. Like a complete copy of cenps/ for the beta test, so they can run it from there. This would be a "clean" environment.
+
+But the database (PostgreSQL) runs in the postgres_cenps container which mounts ~/projetos/cenps/pgdata. And Firebird container mounts ~/projetos/cenps/. So for a truly isolated beta in data_cenps_beta, we'd need new containers with new volumes.
+
+That's more work but actually matches what user asked.
+
+Actually, let me re-read the original request:
+
+"Quero importar tudo para uma pasta, /home/maltos/projetos/data_cenps_beta"
+
+"Quero importar tudo" = "I want to import everything" - to import the fdb, the databases, etc. into that folder. It's about organizing the artifacts of this new version, not necessarily about the runtime.
+
+So we have:
+
+✓ The .fbk is in data_cenps_beta/backup_windows/
+
+✓ Could move/create bdpsicologia_20261218.fdb there... but it's in cenps/ because that's what the Firebird container mounts
+
+✓ Scripts migrar_legado_20261218.py and criar_novo_db_20261218.py in cenps/ — could also have copies/refs in data_cenps_beta/
+
+✗ main_beta.py not created yet (was going to be created in Fase 6)
+
+The user is essentially saying: "wait, where are all my beta files going? I wanted them in data_cenps_beta"
+
+The honest answer:
+
+The FK query has a bug (I used wrong syntax - need -d or ::regclass differently)
+
+About the folder: some things MUST be in cenps/ for the runtime to work (Firebird mount, main.py imports), but the "artifacts" for the beta (scripts, docs, package) can and should live in data_cenps_beta/. Let me propose a clean structure:
+
+text
+~/projetos/data_cenps_beta/
+├── README.md
+├── backup_windows/
+│   └── BDPSICOLOGIA_20261218.fbk          ✓ already there
+├── firebird/
+│   └── bdpsicologia_20261218.fdb          ← copy from cenps/ (source of truth)
+├── scripts/
+│   ├── migrar_legado_20261218.py          ← copy from cenps/
+│   ├── criar_novo_db_20261218.py          ← copy from cenps/
+│   └── main_beta.py                        ← copy from cenps/ (after creation)
+├── dumps/
+│   ├── legado_clips_20261218.dump          ← can export from postgres
+│   └── novo_db_cenps_20261218.dump         ← can export from postgres
+├── configs/
+│   └── .env.beta                           ← frontend env
+└── STARTUP.md                              ← how to run beta locally
+But there's a subtlety: if we copy files, we have duplicates that can go out of sync. Better to keep the "source of truth" in cenps/ (because that's where the runtime lives), and in data_cenps_beta/ put:
+
+References/documentation
+
+Backup artifacts (the .fbk, maybe .fdb copy)
+
+A README explaining how to reproduce
+
+OR — we could symlink. ~/projetos/data_cenps_beta/firebird/bdpsicologia_20261218.fdb -> ~/projetos/cenps/bdpsicologia_20261218.fdb — no duplication, always in sync.
+
+Hmm. Actually, I think the most pragmatic interpretation:
+
+The user wanted data_cenps_beta/ to be the staging area for the new beta version — so that when they're ready to move to Windows 10, everything is in one place.
+
+For that, we need:
+
+All scripts needed to reproduce the migration (from .fbk to working system)
+
+The .fbk file itself (already there)
+
+README/instructions
+
+Configs
+
+The runtime artifacts (Firebird data, Postgres data) live in Docker volumes / bind mounts elsewhere — those are ephemeral/technical.
+
+Let me answer:
+
+Fix the FK query — need -d novo_db_cenps_20261218 first, then agendaprimeiroatendimento (no schema prefix needed since we're in the DB).
+
+About the folder — acknowledge: yes, you're right, everything for the beta should be packageable in data_cenps_beta/. Explain the constraint: some runtime files have to be in cenps/ (Firebird container mounts there, main.py imports backend/). But we can organize the artifacts in data_cenps_beta/ with a clean structure. Propose the structure.
+
+Let me be concise and focused. The user is tired, end of year, wants this to work.
+
+Let me draft the response:
+
+Part 1: Fix the FK query
+
+bash
+docker exec postgres_cenps psql -U postgres -d novo_db_cenps_20261218 -c "
+SELECT conname FROM pg_constraint
+WHERE conrelid = 'agendaprimeiroatendimento'::regclass AND contype = 'f';
+"
+docker exec postgres_cenps psql -U postgres -d novo_db_cenps_20260921 -c "
+SELECT conname FROM pg_constraint
+WHERE conrelid = 'agendaprimeiroatendimento'::regclass AND contype = 'f';
+"
+Part 2: About the folder
+
+You're right — everything for the beta should be packageable in data_cenps_beta/. Two categories of files:
+
+Runtime (must be in cenps/) — because the running system needs them:
+
+bdpsicologia_20261218.fdb → Firebird container mounts /firebird/data = ~/projetos/cenps/
+
+main_beta.py → needs to import backend/, main.py helpers, etc. (all in cenps/)
+
+pgdata → Postgres container mount is ~/projetos/cenps/pgdata
+
+Artifacts/package (data_cenps_beta/) — for reproducibility/transport:
+
+.fbk file (already there ✓)
+
+Copy of scripts (migrar_legado_20261218.py, criar_novo_db_20261218.py, main_beta.py)
+
+.fdb copy (for the Windows 10 migration later)
+
+.env.beta (frontend)
+
+Dumps of the two new PostgreSQL DBs
+
+README.md with full reproduction steps
+
+Propose the structure. Ask if they want me to organize it now or after the beta is running.
+
+Actually, maybe I should propose: for the local beta test (Fase 6, port 8001), we keep runtime files in cenps/ (mandatory) — then after beta is validated, we package everything in data_cenps_beta/. Or we can do both now (hardlink/copy).
+
+Let me write the response. Be concise, actionable.
+
+Duas coisas
+1. O erro do FK é sintaxe do regclass
+'schema.table'::regclass não funciona como pensei — o regclass só aceita table (sem schema) e usa o search_path. Precisa conectar no banco primeiro (-d). Correto:
+
+bash
+docker exec postgres_cenps psql -U postgres -d novo_db_cenps_20261218 -c "
+SELECT conname FROM pg_constraint
+WHERE conrelid = 'agendaprimeiroatendimento'::regclass AND contype = 'f';
+"
+docker exec postgres_cenps psql -U postgres -d novo_db_cenps_20260921 -c "
+SELECT conname FROM pg_constraint
+WHERE conrelid = 'agendaprimeiroatendimento'::regclass AND contype = 'f';
+"
+Erro meu na consulta, não nos dados. Compara os dois — devem ser idênticos.
+
+2. Sobre data_cenps_beta/ — você está certo
+Você pediu: "Quero importar tudo para uma pasta, /home/maltos/projetos/data_cenps_beta". Até agora só o .fbk está lá (o bdpsicologia_20261218.fdb foi para ~/projetos/cenps/ porque o container Firebird monta /firebird/data → ~/projetos/cenps/). Você tem razão em cobrar.
+
+A divisão real
+Onde	O quê	Por que
+~/projetos/cenps/ (runtime — não dá pra evitar)	bdpsicologia_20261218.fdb	Container Firebird monta /firebird/data aqui
+pgdata/	Container Postgres monta aqui
+main_beta.py	Precisa importar backend/, utils/, etc. (relativos)
+migrar_legado_20261218.py / criar_novo_db_20261218.py	Idem — usam backend/ indiretamente
+~/projetos/data_cenps_beta/ (pacote — o que sai daqui)	.fbk (já está)	Vai para o Windows 10
+Cópia dos scripts .py	Reproduz a migração
+Cópia do .fdb restaurado	Backup / transporte
+.env.beta (frontend)	Config do beta
+Dumps do Postgres (legado_clips_20261218, novo_db_cenps_20261218)	Backup lógico portável
+README.md	Passo a passo completo
+Proposta de estrutura
+text
+~/projetos/data_cenps_beta/
+├── README.md                            ← passo a passo (gbak, restore, migração, beta)
+├── backup_windows/
+│   └── BDPSICOLOGIA_20261218.fbk        ✓ já está
+├── firebird/
+│   └── bdpsicologia_20261218.fdb        ← copiar de ~/projetos/cenps/
+├── scripts/
+│   ├── migrar_legado_20261218.py        ← copiar de ~/projetos/cenps/
+│   ├── criar_novo_db_20261218.py        ← copiar de ~/projetos/cenps/
+│   └── main_beta.py                     ← após Fase 6
+├── dumps/
+│   ├── legado_clips_20261218.dump       ← pg_dump -Fc
+│   └── novo_db_cenps_20261218.dump      ← pg_dump -Fc
+└── configs/
+    └── .env.beta                        ← frontend (após Fase 6)
+Sincronização: cópia simples (não symlink) — a pasta data_cenps_beta/ é pacote fechado para levar ao Windows 10. Se algo mudar no cenps/, re-copia. O cenps/ continua sendo a fonte de verdade do que está rodando.
+
+Quando organizar
+Duas opções:
+
+A. Agora, parcialmente — copiar .fdb, scripts, dumps para data_cenps_beta/ e criar README.md. A Fase 6 (rodar beta) usa os arquivos em cenps/ (o runtime precisa estar lá). Depois de validar o beta, completa com main_beta.py + .env.beta.
+
+B. Depois da Fase 6 — primeiro colocar o beta rodando (8001/5174), validar; depois empacotar tudo em data_cenps_beta/ de uma vez com o README definitivo.
+
+Minha sugestão: B. Faz o beta rodar primeiro (é o que valida que a migração funcionou), depois empacota o "release beta" completo em data_cenps_beta/. Se preferir A, é só rodar os cp e eu monto o README agora.
+
+Resumo do que fazer agora
+Roda a query do FK com -d (correção da minha sintaxe) — confirma que os dois bancos têm as mesmas FKs.
+
+Me diz: A (organizar agora) ou B (organizar depois do beta rodar)?
+
+Se B, seguimos direto para a Fase 6: main_beta.py → uvicorn --port 8001 → npm run dev --port 5174 → testar → depois empacotar em data_cenps_beta/.
+
+The user wants to organize now (option A). They confirmed the FK structure is identical between old and new DBs (2 FKs each, same names).
+
+So now I need to:
+
+Create the data_cenps_beta/ structure
+
+Copy all needed files there:
+
+.fbk (already there)
+
+.fdb restored
+
+migrar_legado_20261218.py
+
+criar_novo_db_20261218.py
+
+main_beta.py (need to create first)
+
+dumps of the two new Postgres DBs
+
+.env.beta (frontend)
+
+README.md
+
+But wait — the Fase 6 (beta rodando) hasn't been done yet. The user wants to organize now, before Fase 6. So I need to:
+
+Create main_beta.py (copy of main.py with dbname changed)
+
+Create .env.beta (frontend)
+
+Copy scripts and files to data_cenps_beta/
+
+Generate dumps of the two new Postgres DBs
+
+Create README.md
+
+Then after organizing, run Fase 6 (beta running).
+
+Actually, let me think about this carefully. The user wants "organizar agora". Given they said "organizar agora", it probably means:
+
+Create the folder structure
+
+Copy the files
+
+Create main_beta.py (needed for the package)
+
+Create .env.beta (needed for the package)
+
+Generate dumps
+
+Create README.md
+
+Then they can run Fase 6 after. Or the Fase 6 can be part of the organizing — meaning the beta will be ready to run.
+
+Let me structure the steps:
+
+Step 1: Create main_beta.py — copy of main.py with dbname changed
+
+Step 2: Create .env.beta (frontend) — copy of .env with API_URL pointing to 8001
+
+Step 3: Create data_cenps_beta/ structure and copy files
+
+Step 4: Generate Postgres dumps of both new DBs
+
+Step 5: Create README.md with full restore instructions
+
+Step 6: Verify the structure
+
+Let me also think about what's really needed vs what's nice-to-have.
+
+For the "release beta" package, the essential files are:
+
+.fbk (already there) — source of .fdb restore
+
+.fdb (restored) — actually the runtime file, but good to have as backup
+
+migrar_legado_20261218.py — reproducible migration
+
+criar_novo_db_20261218.py — reproducible DDL + populate
+
+main_beta.py — the beta backend
+
+legado_clips_20261218.dump — Postgres dump (portable backup)
+
+novo_db_cenps_20261218.dump — Postgres dump (portable backup)
+
+.env.beta — frontend config
+
+README.md — instructions
+
+Optional/nice:
+
+Copy of backend/pdf/ (or just note it's part of cenps/)
+
+Copy of docker-compose.yml
+
+Actually for a complete "package" — since the goal is to run on Windows 10 later — the README should describe:
+
+How to restore the .fdb from .fbk (or directly use the .fbk)
+
+How to create the Postgres DBs from the dumps (or run migration from .fdb)
+
+How to run the backend (main_beta.py)
+
+How to run the frontend
+
+Two approaches in the README:
+
+Restore from dumps (faster) — pg_restore the two dumps
+
+Restore from scratch (reproducible) — run gbak + migrations
+
+The dumps are the "fast path"; the scripts + .fbk are the "reproducible path".
+
+Let me write the whole thing.
+
+For the dumps — the pg_dump of legado_clips_20261218 and novo_db_cenps_20261218 should be -Fc (custom format, compressible, portable).
+
+Let me also think about sizes:
+
+legado_clips_20261218 has ~680k rows across 24 LEG_* tables — probably 20-50 MB dump
+
+novo_db_cenps_20261218 has ~316k rows across normal tables — probably 10-30 MB dump
+
+So the whole package will be ~100 MB (mostly .fbk + .fdb + dumps).
+
+Actually, since .fbk and .fdb are quite large and contain the same data (.fdb was restored from .fbk), we could:
+
+Keep both (redundant but safe)
+
+Or just .fbk (source) and dumps (final product)
+
+I'll keep both — they serve different purposes:
+
+.fbk = Firebird logical backup (source of truth for Firebird)
+
+.fdb = Firebird database (working copy, restored from .fbk with ISO8859_1 charset)
+
+.dump files = Postgres logical backups (source of truth for Postgres)
+
+That's actually a comprehensive "everything you need to restore from scratch" package.
+
+Let me draft the commands now.
+
+For main_beta.py — must change dbname="novo_db_cenps_20260921" → dbname="novo_db_cenps_20261218". That's on line 448 (I saw earlier).
+
+Let me also verify: does main.py reference novo_db_cenps_20260921 in any other place? Earlier grep -n "novo_db_cenps\|legado_clips_20260921" showed:
+
+Line 448: dbname="novo_db_cenps_20260921"
+
+Line 367: description="Backend para gestão da clínica CENPS - Banco novo_db_cenps_20260921"
+
+Wait, the description mentions the old DB name. Should I change that too? It's cosmetic (just a description shown in the OpenAPI docs), but for consistency yes. Let me include it.
+
+Actually let me check the grep output again:
+
+text
+367:    description="Backend para gestão da clínica CENPS - Banco novo_db_cenps_20260921",
+444:def get_db_connection():
+445:    return psycopg2.connect(
+448:        dbname="novo_db_cenps_20260921",
+So there are 2 occurrences: line 367 (description) and line 448 (dbname). Only line 448 is functional. Line 367 is cosmetic but should be changed too for consistency.
+
+Also get_db_connection() at line 444-448 — I should check if there are other places where the DB name appears. Let me not worry — the grep showed everything. Two changes.
+
+Now let me write the commands:
+
+Create main_beta.py
+
+Create .env.beta
+
+Create folder structure
+
+Copy files
+
+Generate dumps
+
+Create README
+
+Let me also think about whether to do pg_dump inside or outside the container. pg_dump needs to run inside (or from host with docker exec). Since the container is running with credentials postgres/masterkey, the command is:
+
+bash
+docker exec postgres_cenps pg_dump -U postgres -Fc legado_clips_20261218 > data_cenps_beta/dumps/legado_clips_20261218.dump
+docker exec postgres_cenps pg_dump -U postgres -Fc novo_db_cenps_20261218 > data_cenps_beta/dumps/novo_db_cenps_20261218.dump
+The -Fc (custom format) is compressible and portable. To restore: pg_restore -U postgres -d <db> <file>.
+
+Or use -Fd (directory) or plain .sql for full portability. Custom -Fc is the standard.
+
+Now let me think about the README structure:
+
+text
+# data_cenps_beta — pacote de restauração do CENPS (versão 2026-12-18)
+
+## Estrutura
+
+data_cenps_beta/
+├── README.md                        (este arquivo)
+├── backup_windows/
+│   └── BDPSICOLOGIA_20261218.fbk    backup Firebird lógico (do Windows)
+├── firebird/
+│   └── bdpsicologia_20261218.fdb    Firebird restaurado (ISO8859_1)
+├── scripts/
+│   ├── main_beta.py                 backend apontando para _20261218
+│   ├── migrar_legado_20261218.py    migra .fdb → legado_clips_20261218
+│   └── criar_novo_db_20261218.py    cria novo_db_cenps_20261218
+├── dumps/
+│   ├── legado_clips_20261218.dump   Postgres dump (fonte de verdade do legado)
+│   └── novo_db_cenps_20261218.dump  Postgres dump (fonte de verdade do novo)
+└── configs/
+    └── .env.beta                    frontend apontando para porta 8001
+
+## Pré-requisitos
+
+- Docker + Docker Compose
+- Python 3.11+
+- Node 18+
+- Firebird 3.0 (container jacobalberty/firebird:3.0)
+- PostgreSQL 16 (container postgres_cenps)
+
+## Restauração rápida (a partir dos dumps)
+
+### 1. Firebird (opcional — só se quiser o .fdb)
+
+docker run -d --name firebird_cenps -p 3051:3050 \
+  -e ISC_PASSWORD=masterkey \
+  -v ~/projetos/cenps:/firebird/data \
+  jacobalberty/firebird:3.0
+
+cp firebird/bdpsicologia_20261218.fdb ~/projetos/cenps/
+
+### 2. PostgreSQL
+
+docker run -d --name postgres_cenps -p 5432:5432 \
+  -e POSTGRES_PASSWORD=masterkey \
+  -e POSTGRES_DB=cenps_novo \
+  postgres:16
+
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE legado_clips_20261218;"
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE novo_db_cenps_20261218;"
+
+docker exec -i postgres_cenps pg_restore -U postgres -d legado_clips_20261218 < dumps/legado_clips_20261218.dump
+docker exec -i postgres_cenps pg_restore -U postgres -d novo_db_cenps_20261218 < dumps/novo_db_cenps_20261218.dump
+
+### 3. Backend
+
+cd ~/projetos/cenps
+python3 -m venv venv
+source venv/bin/activate  # Linux; no Windows: venv\Scripts\activate
+pip install -r requirements.txt
+cp scripts/main_beta.py .
+uvicorn main_beta:app --port 8001
+
+### 4. Frontend
+
+cd ~/projetos/cenps/frontend
+cp configs/.env.beta .env.beta
+npm install
+npm run dev -- --mode beta --port 5174
+
+## Restauração do zero (a partir do .fbk)
+
+### 1. Firebird
+
+gbak -c -user SYSDBA -password masterkey \
+  backup_windows/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+
+### 2. Postgres — criar bancos vazios + migrar
+
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE legado_clips_20261218;"
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE novo_db_cenps_20261218;"
+
+cp scripts/migrar_legado_20261218.py .
+cp scripts/criar_novo_db_20261218.py .
+python3 migrar_legado_20261218.py
+python3 criar_novo_db_20261218.py
+
+## Diferenças vs versão anterior (_20260921)
+
+[list]
+
+## Histórico
+
+- 2026-12-18: migração completa do .fdb oficial → _20261218
+Wait, I need to think about what to actually do with the config for Firebird. In the "restauração rápida" from dumps, do we even need Firebird running?
+
+For the beta to run, main_beta.py connects to Postgres only (not Firebird — the Firebird is only used during migration). So for "beta rodando", Firebird is optional.
+
+Let me re-check: main.py uses psycopg2 only. The Firebird is used only in migrar_legado_20261218.py (one-time migration). So for beta running:
+
+Postgres: required
+
+Firebird: NOT required (only for migration)
+
+Backend: main_beta.py — connects Postgres
+
+Frontend: connects backend
+
+So the "restauração rápida" from dumps is:
+
+Postgres + dumps → restore two DBs
+
+Backend (main_beta.py) → connect to novo_db_cenps_20261218
+
+Frontend → connect to backend
+
+Firebird only needed if you want to re-run migration from .fbk. So the "restauração do zero" path uses .fbk.
+
+Now the .fdb restored in ~/projetos/cenps/bdpsicologia_20261218.fdb — should we copy to data_cenps_beta/firebird/? Yes, for completeness — it's the artifact ready to use.
+
+Also, the .env.beta file — since .env is VITE_API_URL=http://localhost:8000, .env.beta should be VITE_API_URL=http://localhost:8001.
+
+Let me now compose the actual commands.
+
+Plan:
+
+Create main_beta.py (from main.py, change 2 lines)
+
+Create .env.beta (from frontend/.env, change URL)
+
+Create folder structure in data_cenps_beta/
+
+Copy files: .fdb, scripts, main_beta.py, .env.beta
+
+Dump the 2 new Postgres DBs
+
+Create README.md
+
+Verify structure (ls -R)
+
+Let me also think about what might be missing:
+
+requirements.txt — should be included (it's essential)
+
+docker-compose.yml — should be included (or mention it's in cenps/)
+
+backend/ — the whole PDF backend. Hmm. The user might want a complete package.
+
+Actually, let me think about the sizes:
+
+backend/ = 3 MB (main + pdf + templates + fonts + static)
+
+requirements.txt = small
+
+docker-compose.yml = small
+
+Since the goal is "colocar tudo rodando em um Windows 10", including backend/ in the package makes sense — so it's self-contained.
+
+But wait, main_beta.py (like main.py) imports from backend/ — so for the beta to run on Windows, you need backend/ and main_beta.py (both). Let me include those.
+
+Actually, let me reconsider. The cenps/ directory IS the runtime. So the "package" data_cenps_beta/ should contain the source-of-truth artifacts (dumps + scripts + configs + README), and on the target machine you assemble a working copy:
+
+Copy cenps/ (or install fresh)
+
+Put main_beta.py in cenps/
+
+Restore DBs from dumps
+
+Run uvicorn main_beta:app
+
+So the package should have:
+
+Source-of-truth artifacts: .fbk, .fdb, .dump files, scripts
+
+Config files: .env.beta, requirements.txt, docker-compose.yml
+
+README.md: instructions
+
+And the target machine needs the app code (cenps/) separately.
+
+Or the package contains everything:
+
+backend/, frontend/ (whole app)
+
+.fbk, .fdb, dumps
+
+scripts
+
+README
+
+The second approach is simpler but bigger (~50-80 MB more).
+
+Hmm. Let me think about what's realistic. The user said:
+
+Quero importar tudo para uma pasta, /home/maltos/projetos/data_cenps_beta
+E ver rodar tudo bonitinho
+depois a missão continua: Colocar tudo rodando em um Windows 10
+
+"Importar tudo" — sounds like they want everything. But "colocar tudo rodando em um Windows 10" suggests they'll transfer the whole data_cenps_beta/ folder to Windows.
+
+If the package is "everything", they need:
+
+cenps/ directory (or its contents): main_beta.py, backend/, frontend/, requirements.txt, etc.
+
+.fbk, .fdb restored, dumps
+
+docker-compose.yml
+
+scripts (migração)
+
+README
+
+But cenps/ is large (has venv, node_modules, bkp/, .git/, .bkp_*, etc.).
+
+So maybe the package is:
+
+.fbk (Firebird source)
+
+.fdb (Firebird restored) — optional
+
+Dumps (Postgres)
+
+main_beta.py
+
+.env.beta
+
+scripts (migração)
+
+requirements.txt
+
+docker-compose.yml
+
+README
+
+And on Windows, the user:
+
+Installs Python, Node, Docker, Firebird
+
+Gets the app source (cenps/) — from Git repo OR from the backup .7z
+
+Puts main_beta.py into cenps/
+
+Restores DBs from dumps (or from .fbk)
+
+Runs
+
+That's more realistic.
+
+Or, actually — since we have cenps_20261218_142114.7z (the perfect backup from earlier today), maybe the package should reference that? The backup .7z contains the whole cenps/ (frontend, backend, main.py, etc.) at today's state.
+
+So the workflow on Windows could be:
+
+Extract cenps_20261218_142114.7z → get cenps/
+
+Restore novo_db_cenps_20261218 + legado_clips_20261218 from dumps
+
+Put main_beta.py in cenps/
+
+Put .env.beta in cenps/frontend/
+
+Run backend + frontend
+
+Hmm, this is getting complex. Let me focus on what user actually asked and be pragmatic.
+
+User wants:
+
+Organize what we have into data_cenps_beta/
+
+Get beta running
+
+For "organizar", the key is the artifacts we've generated:
+
+.fbk (already in backup_windows/)
+
+.fdb (in ~/projetos/cenps/bdpsicologia_20261218.fdb)
+
+scripts (migrar_legado_20261218.py, criar_novo_db_20261218.py)
+
+Dumps (to be generated)
+
+main_beta.py (to be created)
+
+.env.beta (to be created)
+
+README.md
+
+Plus the reference to the backup .7z (for the app code).
+
+Let me draft the full plan and commands.
+
+Actually, wait. Let me also think: should I do Fase 6 (beta running) BEFORE or AFTER organizing?
+
+User said "organizar agora" — meaning create the folder and fill it. Then Fase 6.
+
+But main_beta.py is needed for both. So:
+
+Create main_beta.py
+
+Create .env.beta
+
+Organize folder (copy everything)
+
+Create dumps
+
+Create README
+
+Then Fase 6 — start beta servers
+
+That makes sense. The user gets the organized folder, and beta is ready to be started.
+
+Actually, wait — the beta can be running WHILE we organize. Or after. Let me do everything in one pass:
+
+Create main_beta.py
+
+Create .env.beta
+
+Create folder structure
+
+Copy files
+
+Create dumps
+
+Create README
+
+Start beta (8001 + 5174)
+
+Test
+
+Actually, let me split: first organize (1-6), then start beta (7-8). This way user can review the package before running.
+
+But actually, since they said "organizar agora" (imperative, immediate), let me do it all in one go — organize + start beta. That's the most helpful.
+
+Hmm, but actually starting beta is Fase 6 — separate step. Let me do organize first, then start beta as Fase 6 (separate command). Actually let me combine — one big patch for organize + start beta.
+
+Actually, let me think about what "organizar agora" means practically:
+
+User wants to see the data_cenps_beta/ folder with the organized artifacts
+
+They want to be able to transfer it to Windows later
+
+Then (probably still today) start beta running to validate
+
+Let me organize in this order:
+
+Create main_beta.py in cenps/ (runtime file — needed to start beta)
+
+Create .env.beta in cenps/frontend/ (runtime config)
+
+Create data_cenps_beta/ structure
+
+Copy/sync all artifacts to data_cenps_beta/:
+
+backup_windows/BDPSICOLOGIA_20261218.fbk (already there)
+
+firebird/bdpsicologia_20261218.fdb (from cenps/)
+
+scripts/main_beta.py (from cenps/)
+
+scripts/migrar_legado_20261218.py (from cenps/)
+
+scripts/criar_novo_db_20261218.py (from cenps/)
+
+configs/.env.beta (from cenps/frontend/)
+
+configs/requirements.txt (from cenps/)
+
+configs/docker-compose.yml (from cenps/)
+
+dumps/legado_clips_20261218.dump
+

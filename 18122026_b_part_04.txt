@@ -1,0 +1,802 @@
+Oh! .bkp_* files! backend/pdf/templates/*.bkp_* — there were 11 grade_ocupacao backups + 7 agenda_dia + ~10 others = ~30 small files. Small.
+
+But frontend/src/pages/Relatorios/*.bkp_* — the frontend is excluded from backend, so those don't count.
+
+Hmm, and frontend/src/pages/Etiquetas/*.bkp_* — excluded too.
+
+Wait — frontend/bkp/ — does it exist? Yes we saw it. But --exclude='./frontend' excludes the entire frontend. OK.
+
+What about scripts/ in root? Small.
+
+What about .bkp_* files in root? Like bkp_projeto_cenps.sh.bkp_*. Small.
+
+Hmm. Let me think about what could be big in 318M...
+
+Oh wait — maybe there's a node_modules somewhere else? Like frontend/node_modules is excluded but maybe there's another? No, only one frontend.
+
+Wait — maybe venv inside backend/? Let me check... I don't know. Or .venv/ at root? We saw /home/maltos/projetos/cenps/venv from the ps aux output earlier:
+
+text
+/home/maltos/projetos/cenps/venv/bin/python3 /home/maltos/projetos/cenps/venv/bin/uvicorn main:app --reload --port 8000
+So venv/ is at root — excluded by --exclude='./venv'. Good.
+
+Hmm... 318M is confusing. Maybe there's .bkp_* files elsewhere? Or something I don't know about.
+
+Actually wait — I need to look at what the total file count was. 1413 files, 318M. If there are node_modules-like structures... no wait, they're excluded.
+
+OK let me focus on the actual reported issues:
+
+Issue 1: requirements.txt missing → backup_backend aborted (returned 1)
+
+But the script doesn't exit on this — it just logs and continues
+
+So the backup completes but with a warning in the log
+
+Issue 2: Log is corrupted
+
+Hmm. Let me think... The log file is being appended to. During backup_backend, tar copies the whole project INCLUDING bkp/... wait no, --exclude='./bkp'.
+
+Wait wait. The log is in bkp/backup_projeto.log. bkp/ is EXCLUDED from backend. So the log is NOT copied during tar. Good.
+
+But wait, when does the archive get backup_projeto.log? At the end:
+
+text
+cp "$LOG_FILE" "$STAGE_DIR/cenps/backup_projeto.log"
+But there's a subtle issue: the log was written with log() function which does echo "..." | tee -a "$LOG_FILE". But wait, tee -a writes to $LOG_FILE AND stdout. So stdout during a tar operation could interleave output...
+
+Hmm, no. Let me trace more carefully.
+
+Actually wait — how does the log get corrupted? Let me look at the log line for compactar_tudo:
+
+text
+[2026-12-18 13:45:32] ✅ Verificação pós-backup OK (6 arquivos críticos presentes)
+Then:
+
+text
+==========================================
+  RESUMO DO BACKUP
+==========================================
+These echo lines are NOT logged via the log() function — they go only to stdout, not the log file. But that's fine, they're just console output.
+
+Then at the end:
+
+text
+log "✅ BACKUP CONCLUÍDO"
+echo "============================================================" >> "$LOG_FILE"
+These append to log AFTER the archive was already compacted. So they're not IN the archive, but they ARE in the log file.
+
+But wait — where is the "log being corrupted"? The user says backup_projeto.log doesn't open anymore.
+
+Hmm, let me think about what could corrupt it:
+
+Multiple concurrent writes? No, single script.
+
+Encoding issue? Possibly if log has binary
+
+File too large?
+
+Actually, we saw that the archive cenps_20261218_134532.7z was created. But maybe the log file was also modified AFTER the archive was created. So the archive has one snapshot of the log, and the disk has a different (later) version. That's not "corrupted" though, that's just different.
+
+Wait — the log says the file is at 17M. But the total content is:
+
+6.6M dumps
+
+51M firebird (compresses well)
+
+25M frontend (compresses well)
+
+318M backend (compresses well)
+
+17M final compressed. If backend is 318M and frontend is 25M and firebird is 51M, that's ~400M total. Compressed to 17M — that's 96% compression. Very high, but possible with source code + binary blobs that compress... hmm, actually firebird .fdb is binary, doesn't compress that well usually.
+
+Hmm, 17M for 400M of mixed content — that seems suspicious. Let me look at what's in the archive listing:
+
+text
+cenps/backend/pdf/fontes
+cenps/backend/pdf/static
+cenps/backend/pdf/templates
+cenps/bd
+cenps/firebird
+cenps/frontend
+But we don't see actual file names in the listing.
+
+OK so let me think about the 318M. What's inside?
+
+Actually — WAIT. I bet datacenps/ is actually huge. Let me check — we saw:
+
+text
+./datacenps
+And earlier there was 17122026_02.txt at 527K, plus other files. Maybe there are many files there.
+
+But datacenps is excluded. So that's not it.
+
+Hmm, what else? Let me think...
+
+Actually — WAIT. --exclude='./bkp' excludes the bkp directory. But --exclude='./frontend' also excludes frontend. What if there's something else big in root?
+
+Oh! What about venv/ — we saw it in the process output. It's at ~/projetos/cenps/venv/. So --exclude='./venv' covers it.
+
+Wait, but venv is usually 100+ MB by itself. If it was accidentally included... no, the exclude should work.
+
+Hmm, so what's 318M in the root minus the excluded stuff?
+
+Let me try to enumerate what's left after exclusions:
+
+main.py, requirements.txt, docker-compose.yml, etc. — small
+
+backend/ — source + templates + assets + backups
+
+scripts/ — small
+
+*.sh — small
+
+Some other stuff?
+
+Wait — I don't see a total breakdown. 1413 files at 318M = ~225K avg. That's high for source code.
+
+OH WAIT. I think I see it now. Look at the exclude list again:
+
+text
+--exclude='__pycache__'
+This should match any __pycache__ folder. But in tar, patterns without leading / or ./ match at any depth. So __pycache__ should work for backend/__pycache__ too.
+
+But what about .pyc files? --exclude='*.pyc' — same, matches at any depth.
+
+Hmm.
+
+Wait, what about node_modules inside backend/pdf/static/? No, that's just 3 PNGs.
+
+What about the .venv inside... wait, there are TWO venv references in the exclude: ./venv AND ./.venv. But what if there's a venv INSIDE backend/?
+
+Hmm, I don't know. The user hasn't shown the internal structure of backend/.
+
+Actually let me focus on the concrete problems and what to fix:
+
+Problem 1: requirements.txt missing
+
+The user needs to add it, or find where it went, or the check needs to be conditional
+
+Problem 2: backup_backend returns 1 (failure) but script continues
+
+The backup_backend returns 1, but the main flow doesn't exit on that. Only the very last check at compaction would fail if critical files are missing.
+
+Actually wait — the critical check inside backup_backend returned 1, but then the code continued to regenerar_schema, gerar_manifest, etc.
+
+The post-7z check didn't check for requirements.txt — that's why it passed.
+
+Problem 3: Log corruption
+
+User says log doesn't open. Possibly:
+a) It's being written to but the .7z also contains an earlier copy
+b) Maybe it's a really big log and something with tee -a interleaves
+c) Or maybe the log has an issue with the escape sequences from 7z output
+
+Actually! The log() function does echo "$msg" | tee -a "$LOG_FILE". This writes to stdout AND log. The stdout of a log call goes to terminal. That's fine.
+
+But wait — the compactar_tudo function does:
+
+text
+7z a -t7z -mx=9 -mmt=on "$arquivo_7z" cenps/ > /dev/null 2>&1
+So 7z output is silenced. That shouldn't affect the log.
+
+Hmm. Let me look at the last lines:
+
+text
+log "✅ BACKUP CONCLUÍDO"
+echo "============================================================" >> "$LOG_FILE"
+These happen AFTER compaction. So the archive's backup_projeto.log doesn't have "BACKUP CONCLUÍDO" line. That's minor though.
+
+Wait — 17M for 400M uncompressed... let me look more carefully. What if firebird (51M) compressed to almost nothing? Firebird .fdb is a database file, should be binary and not super compressible. But LZMA2 at max level can do OK on databases.
+
+Actually — the 17M might be fine. If:
+
+Firebird 51M → 15M (databases compress ~30%)
+
+Dumps 6.6M → 2M
+
+Frontend 25M (source code) → 3M
+
+Backend 318M (source) → 5M
+
+Total = ~25M. Getting 17M isn't unreasonable.
+
+But 318M for backend source... that's still weird. Let me think what could be there. Maybe:
+
+Multiple .bkp_* files at various depths
+
+The .venv might be inside backend (some projects have backend/venv/)
+
+node_modules inside backend? Unlikely
+
+OR — the 318M is actually the whole root minus frontend. Let me estimate:
+
+venv (excluded) — maybe 200M
+
+.git (excluded) — maybe 20M
+
+pgdata (excluded) — unknown
+
+bkp (excluded) — includes old 7z backups
+
+datacenps (excluded) — has 17122026_02.txt 527K + more
+
+DNA_BANCO_FIREBIRD (excluded)
+
+So what's left after excluding all these?
+
+backend/ (source)
+
+scripts/
+
+*.sh, *.py, *.md, *.sql, etc.
+
+requirements.txt (missing!)
+
+...
+
+Wait, without venv/ and node_modules/ and bkp/ and pgdata/ and datacenps/ and .git/, what's 318M?
+
+Hmm... OH. What about backend/bkp/? If the backend has its own bkp folder with .bkp_* files... but those are small.
+
+I'm going in circles. The user's problem is concrete:
+
+The backup script detected requirements.txt missing and ABORTED, but it continued anyway
+
+The compacted file was created (17M) and verified (but verification doesn't check requirements.txt)
+
+The log is corrupted (can't open)
+
+For the log corruption — maybe it's just a huge file, or maybe it has some issue.
+
+Let me think what to suggest:
+
+Immediate fix:
+
+Find requirements.txt — where did it go? Maybe it was deleted or moved. Or maybe it's named differently.
+
+Fix the backup_backend to not abort on missing files (or better — the current behavior is correct, but the top-level script should STOP not continue)
+
+Fix the post-7z check to include requirements.txt
+
+Investigate the log corruption
+
+For the log:
+
+Maybe it's too big and/or has binary content from 7z l output?
+
+The user says "O log ainda corrompido. Como poderei tê-lo novamente?"
+
+Maybe the log has non-UTF8 chars or something. Let me suggest:
+
+Check the size: ls -la bkp/backup_projeto.log
+
+Try opening with less or cat
+
+Check for non-text: file bkp/backup_projeto.log
+
+Maybe there's a .bak from the previous runs
+
+Actually, the user said "O arquivo compactado não abre" — the archive doesn't open. So maybe the archive is actually corrupted?
+
+But the script says ✅ Verificação pós-backup OK (6 arquivos críticos presentes). That means 7z l listed those files, so the archive should be readable.
+
+Hmm, but maybe the 7z l check is checking entry names but not content. If the archive has corruption in some blocks, listing works but extraction fails.
+
+Or — the archive is 17M but has errors when opening.
+
+Let me look at possible issues:
+
+7z a -t7z -mx=9 -mmt=on — max compression, multi-threaded. Maybe -mmt with large files has issues?
+
+Wait — no, that shouldn't corrupt.
+
+Actually — look at compactar_tudo:
+
+text
+if ( cd "$STAGE_ROOT/cenps_${TIMESTAMP}" && 7z a -t7z -mx=9 -mmt=on "$arquivo_7z" cenps/ > /dev/null 2>&1 ); then
+That runs from $STAGE_ROOT/cenps_${TIMESTAMP}. That should be fine.
+
+But then:
+
+text
+rm -rf "$STAGE_DIR"
+at the end of the script deletes the staging. So after the backup, the staging is gone. If there was an error, we can't inspect.
+
+Wait — 17M for what's essentially 400M uncompressed... let me reconsider. The user says "O arquivo compactado não abre e até o log é corrompido."
+
+Maybe 17M is NOT the full archive. Maybe it got truncated because of some error during compaction (disk full? killed by OOM? etc).
+
+Actually looking again at the log:
+
+text
+[2026-12-18 13:45:32] ✅ Arquivo único criado: /home/maltos/projetos/cenps/bkp/cenps_20261218_134532.7z (17M)
+[2026-12-18 13:45:32] ✅ Verificação pós-backup OK (6 arquivos críticos presentes)
+The timestamp is the SAME 13:45:32 for all these lines. That's because the log function uses a static $DATE variable set at the top. So the log doesn't reflect actual elapsed time — that's why the user says it "demora muito mais que o comum" but the log shows the same timestamp.
+
+Oh! DATE=$(date +"%Y-%m-%d %H:%M:%S") — set once at top. Never updated. So all logs show the same second. That's not the issue with corruption, but it's an annoyance.
+
+For "não está demorando mais que o comum" — probably because it's actually processing 318M+ of backend + firebird 51M + frontend 25M = ~400M of content. Compression at max level with multi-threading on 400M+ is slow. And there might be many files.
+
+Hmm, but the user said "Ele está demorando muito mais que o comum." So previous backups were faster. The difference is 318M of backend content newly being processed.
+
+OK so 318M is the culprit for slowness. But what IS in those 318M?
+
+Ahh, I wonder if there's backend/venv/ — a separate venv inside backend! Or backend/.venv/. My exclude only has ./venv and ./.venv (at root level). If there's backend/venv/, it's NOT excluded!
+
+Wait, but user started uvicorn main:app --reload from ~/projetos/cenps/venv/bin/python3, so the venv is at root. But maybe there's ALSO one in backend? Or maybe the venv is huge.
+
+Let me think... --exclude='./venv' only matches ./venv (at root). If there's backend/venv, it's NOT excluded because ./venv doesn't match backend/venv.
+
+Same for ./.venv — only at root.
+
+Same for ./frontend — only at root.
+Same for ./bkp — only at root.
+Same for ./pgdata — only at root.
+
+Hmm. So if there's backend/venv/, it would be included and could be 200M+.
+
+Or backend/node_modules/ — no, backend is Python.
+
+Or backend/bkp/ — could have old backups.
+
+Or backend/__pycache__/ — excluded by --exclude='__pycache__' since that matches at any depth.
+
+Let me guess the most likely: backend/venv/ or backend/.venv/ exists and is not excluded.
+
+Or maybe... backend/pdf/static/ has more than 3 PNGs? Let me look: the find only showed 3 PNGs but maybe there are more file types.
+
+Or backend/pdf/fontes/ — 4 TTFs, maybe each 1-2M? Total 4-8M, not 300M.
+
+Hmm, 318M is a LOT. Let me estimate what it could be:
+
+A venv is typically 50-200M
+
+node_modules is 100-300M
+
+If there's a Python venv somewhere...
+
+So my hypothesis: backend/venv/ or backend/.venv/ exists and is being included because --exclude='./venv' doesn't match it.
+
+Wait, actually, I need to double-check: in tar, does --exclude='./venv' match backend/venv? The pattern is ./venv (with leading dot-slash). tar patterns:
+
+If pattern starts with /, matches from root of archive
+
+Otherwise, matches relative to ./ or at any depth
+
+Actually, GNU tar's --exclude documentation is complex. The default behavior (without --anchored) is:
+
+Exclude files matching PATTERN, a glob(3)-style wildcard pattern
+
+And there's --wildcards-match-slash behavior by default (I think). So ./venv would match ./venv but not backend/venv unless there's a recursive match.
+
+Hmm, actually the way it works, --exclude='./venv' typically means "exclude paths matching ./venv" — literally starting with ./venv. So backend/venv wouldn't match.
+
+So yes, if backend/venv/ exists, it's included.
+
+Solution: change to --exclude='venv' (no leading ./) which matches at any depth. But this could match more than intended. Or use --exclude='*/venv' for any depth.
+
+Alternatively, use --exclude='./backend/venv' for explicit backend venv exclusion.
+
+Actually, best approach: change all root-only excludes to depth-agnostic ones where appropriate:
+
+--exclude='venv' (matches any venv)
+
+--exclude='.venv' (matches any .venv)
+
+--exclude='node_modules' (matches any node_modules)
+
+--exclude='__pycache__' (already at any depth)
+
+--exclude='*.pyc' (already at any depth)
+
+--exclude='.git' (matches any .git)
+
+--exclude='dist' (matches any dist)
+
+But wait — some should stay root-only:
+
+--exclude='./frontend' — this is intentional to avoid duplicating frontend. But if there's a backend/frontend, that would be wrongly included. Unlikely in this project.
+
+--exclude='./bkp' — root bkp is the backup dir. Would not want to exclude backend/bkp if it existed.
+
+--exclude='./datacenps' — root only
+
+--exclude='./pgdata' — root only
+
+Hmm, so it depends. Let me be careful:
+
+venv, .venv, node_modules, __pycache__, *.pyc, .git, dist → should be depth-agnostic (safe, since they're typically junk)
+
+frontend, bkp, datacenps, pgdata, DNA_BANCO_FIREBIRD → root-only is fine (intentional exclusion of specific root folders)
+
+Actually wait — bkp at root is the backup destination. If we use --exclude='bkp' (depth-agnostic), we'd exclude backend/bkp/ too. Might be OK, but could miss real content. Better to keep it root-only.
+
+So the fix is:
+
+Make junk-directory excludes depth-agnostic: venv, .venv, node_modules, __pycache__, dist, .git
+
+Keep project-specific excludes root-only: ./frontend, ./bkp, ./datacenps, ./pgdata, ./DNA_BANCO_FIREBIRD
+
+Handle missing requirements.txt (find where it went)
+
+Now for the log corruption:
+
+Actually I bet the log is fine but HUGE. When the user says "não está funcionando" or "corrompido" — maybe it's:
+
+Too large for their editor (some editors struggle with >10MB files)
+
+Has binary content from 7z l output
+
+Actually the 7z l at the end:
+
+text
+7z l "$arquivo_7z" 2>/dev/null | tail -n +15 | head -20
+This is console output only, not in the log. So that's fine.
+
+The log() function does:
+
+bash
+echo "[$DATE] $msg" | tee -a "$LOG_FILE"
+This should write clean text. Unless... $msg has binary?
+
+Wait, log "✅ Dump de $banco gerado (tamanho: $(du -h "$arquivo_dest" | cut -f1))" — this includes du output which is clean.
+
+Hmm.
+
+Actually let me re-read the user's message: "o log ainda corrompido. Como poderei tê-lo novamente?"
+
+Maybe the log file itself got corrupted during a previous failed run. Let me suggest:
+
+Check the log size: ls -la bkp/backup_projeto.log
+
+Try to see tail: tail -50 bkp/backup_projeto.log
+
+Maybe it's just big
+
+Or:
+
+Delete the log, or rename it (backup to .old)
+
+Run again — new log will be created (but tee -a appends; if we want fresh, need to clear)
+
+Actually tee -a "$LOG_FILE" appends. So if the old log has issues, it will keep getting appended. For clean log, delete it first.
+
+Or log() doesn't have a "start new log" option — every run appends.
+
+Also — the DATE variable is fixed at top so all log lines have same timestamp. That's a bug that makes debugging harder. The user might think the log is "corrupted" because timestamps don't advance.
+
+Actually — I bet this is what the user means by "corrupted"! The timestamps all say the same second (13:45:32), even though the script ran for minutes. That looks suspicious/broken.
+
+Let me fix log() to update DATE each time, or use date directly.
+
+Also:
+
+bash
+echo "============================================================" >> "$LOG_FILE"
+This line is written directly to log without the [$DATE] prefix. So the log has mixed format — some lines with [DATE], some without. Minor inconsistency.
+
+Now — the requirements.txt issue.
+
+The user's project might have requirements.txt somewhere else. Or it was renamed. Or backend/requirements.txt. Or pyproject.toml instead.
+
+Actually the older backup_backend HAD requirements.txt in the list. If it worked before (the user has backups), then requirements.txt USED TO exist. Maybe it got deleted or moved.
+
+Or maybe the user just never ran a full backend backup before, so this is the FIRST time the critical check caught the missing file.
+
+Hmm — but the log from earlier (before my patch) didn't have this check. Let me look at the OLD log:
+Actually I don't have old log. But the OLD backup_backend:
+
+bash
+local arquivos=(
+    "main.py"
+    "criar_novo_db_cenps.py"
+    "migrar_legado_final.py"
+    "bkp_projeto_cenps.sh"
+    "docker-compose.yml"
+    "01_ddl_dbeaver.sql"
+    "requirements.txt"
+    "IA_CONTEXT_COMPLETO.txt"
+)
+...
+if [[ -f "$PROJETO_DIR/$arq" ]]; then
+    cp "$PROJETO_DIR/$arq" "$STAGE_DIR/cenps/"
+    copiados=$((copiados+1))
+fi
+The old one only copied files that exist. If requirements.txt didn't exist, it just skipped. So old backup didn't fail — it silently didn't include requirements.txt.
+
+The user says "O arquivo compactado não abre" — but earlier they said it opened and showed cenps/backend/pdf/... etc. Actually re-reading:
+
+"O arquivo compactado não abre e até o log é corrompido. Ele está demorando muito mais que o comum."
+
+So the archive doesn't open! Hmm. That's weird because 7z l (list) worked — it showed entries.
+
+Wait — the log says "✅ Verificação pós-backup OK (6 arquivos críticos presentes)". That means 7z l succeeded and listed the 6 critical files. So the archive was valid at that point.
+
+But the user says it doesn't open. Maybe:
+
+Corrupted after creation?
+
+Or file too large and 7-Zip GUI has issues?
+
+Or the user opened it wrong?
+
+Or maybe the file is corrupted BECAUSE of the --mmt=on (multi-threaded) issue with 7z?
+
+Actually — I recall 7z with -mmt=on and very high compression can sometimes have issues. But should be fine.
+
+Hmm let me look again — the 17M. If the archive has 400M uncompressed content, 17M is very high compression. For source code, that's possible. But for a Firebird database (51M) that's 15M of binary — compression shouldn't be more than 50%.
+
+Wait, actually — is the archive really 17M? Let me look:
+
+text
+[2026-12-18 13:45:32] ✅ Arquivo único criado: /home/maltos/projetos/cenps/bkp/cenps_20261218_134532.7z (17M)
+17M for content with 51M Firebird DB alone — that means Firebird compressed to ~5M? That's very high. But 7z LZMA2 CAN compress databases quite well sometimes.
+
+Actually, wait — Firebird .fdb databases are often sparse/padded. They might compress extremely well if there's lots of zeros or unused space.
+
+OK. So the archive created is valid. But user says it doesn't open. Maybe:
+
+The file was created but then something happened (crash?)
+
+Or their 7-Zip tool has an issue
+
+Let me look at the "RESUMO DO BACKUP" section — that runs AFTER log "✅ BACKUP CONCLUÍDO":
+
+bash
+echo ""
+echo "=========================================="
+echo "  RESUMO DO BACKUP"
+echo "=========================================="
+echo "Arquivo único          : $BACKUP_DIR/cenps_${TIMESTAMP}.7z"
+echo "Log persistente        : $LOG_FILE"
+echo ""
+
+if [[ -f "$BACKUP_DIR/cenps_${TIMESTAMP}.7z" ]]; then
+    echo "Conteúdo do archive:"
+    7z l "$BACKUP_DIR/cenps_${TIMESTAMP}.7z" 2>/dev/null | tail -n +15 | head -20
+fi
+
+log "✅ BACKUP CONCLUÍDO"
+echo "============================================================" >> "$LOG_FILE"
+So the script exits cleanly.
+
+Hmm. Let me think about what the user needs:
+
+Get the log back — recreate or recover
+
+Verify the backup is OK — some way to confirm
+
+Let me propose:
+
+For the log:
+
+Check ls -la bkp/backup_projeto.log — is it huge?
+
+Try tail -100 bkp/backup_projeto.log — if that works, file is readable (just big)
+
+Or head -50 bkp/backup_projeto.log
+
+If truly corrupted (non-text), file bkp/backup_projeto.log will tell
+
+Or search for backup_projeto.log inside the 7z archive: 7z e -so archive.7z cenps/backup_projeto.log > /tmp/log_from_archive.txt — but the archive's log is a snapshot BEFORE the final writes
+
+For the archive:
+
+7z t <archive> — TEST archive integrity. This does full CRC check.
+
+7z l <archive> | head -50 — list first entries
+
+7z l <archive> | wc -l — count entries
+
+For the "requirements.txt missing":
+
+Check ls -la ~/projetos/cenps/requirements* — maybe it's requirements-dev.txt or pyproject.toml
+
+Check if it's in backend/requirements.txt
+
+Or maybe in a git subdir
+
+The fix:
+
+Either find/restore requirements.txt, or
+
+Make the critical check smarter (don't fail if requirements.txt is missing but pyproject.toml exists)
+
+Also, the backup_backend returns 1 (failure) but the flow continues — this is bad because we don't know the backup was successful or not. Should either:
+
+exit 1 immediately (fail fast)
+
+Or remove the hard fail (just warn)
+
+The 318M issue:
+
+Most likely there's backend/venv/ or backend/.venv/ or something not excluded
+
+Need to check what's inside
+
+Let me propose a diagnostic:
+
+bash
+cd ~/projetos/cenps && \
+echo "=== Tamanho do que seria incluído no backup_backend ===" && \
+du -sh backend/ scripts/ 2>/dev/null && \
+echo "=== O que tem em backend/ ===" && \
+du -sh backend/*/ 2>/dev/null | sort -hr | head -20 && \
+echo "=== requirements.txt? ===" && \
+ls -la requirements* pyproject.toml setup.py 2>/dev/null ; \
+echo "=== backend tem venv? ===" && \
+find backend -maxdepth 2 -name 'venv' -o -name '.venv' 2>/dev/null
+And also check the archive integrity:
+
+bash
+7z t ~/projetos/cenps/bkp/cenps_20261218_134532.7z
+Let me structure the response:
+
+First — explain what happened (diagnosis from the log)
+
+Second — recovery steps for the log
+
+Third — verification commands for the archive
+
+Fourth — the fix patch
+
+Fifth — hypothesis about the 318M
+
+Let me draft:
+
+Diagnosis:
+
+requirements.txt is missing from the project root (or was never there)
+
+backup_backend detected this and returned 1 (failure)
+
+But main flow continued anyway — so the backup "completed" despite the failure
+
+The post-7z verification doesn't check requirements.txt (it checks 6 files, missing that one)
+
+The archive exists but has a "soft failure" internally
+
+Why the archive doesn't open:
+
+Hmm. This is the puzzle. Let me re-read...
+
+Actually — could the archive itself have a problem? 17M for 400M... maybe the compression ran out of memory? Or the -mmt=on (multi-threading) with high compression is buggy?
+
+Or maybe the archive is fine and the user is trying to open a DIFFERENT file? Like maybe there are multiple cenps_20261218_*.7z from previous attempts.
+
+Actually — 3rd attempt! So there might be 3 archives: one from each attempt. Maybe the user tried to open one of the previous (corrupted) ones.
+
+Or maybe the 17M archive on disk IS valid but something is wrong with the file (permissions, encoding, etc)?
+
+Let me suggest testing:
+
+bash
+7z t ~/projetos/cenps/bkp/cenps_*.7z | tail -20
+This will do CRC test. Should show Everything is Ok at end.
+
+For the log:
+The user says "O log ainda corrompido. Como poderei tê-lo novamente?"
+
+If the log is corrupted, but there's a backup in bkp/backup_projeto.log.bkp_*... wait no, we only patched the script, not the log.
+
+Actually — I realize now: the log is bkp/backup_projeto.log and it's APPENDED each run via tee -a. So over 3 runs, it grew 3x. Maybe it's grown huge.
+
+Also — log uses echo "[$DATE] $msg" | tee -a "$LOG_FILE". The $DATE variable is set ONCE at top:
+
+bash
+DATE=$(date +"%Y-%m-%d %H:%M:%S")
+So all 3 runs have the same "start time" for their $DATE. Actually no — $DATE is set fresh each time the script runs (at line X of the script). So each run has its own 
+D
+A
+T
+E
+.
+B
+u
+t
+W
+I
+T
+H
+I
+N
+a
+r
+u
+n
+,
+a
+l
+l
+l
+i
+n
+e
+s
+h
+a
+v
+e
+t
+h
+e
+s
+a
+m
+e
+DATE.ButWITHINarun,alllineshavethesameDATE. That's the bug.
+
+So the log file has 3 different $DATE values (one per run), but each run's lines all show the same timestamp. That could look "corrupted" to the user (same timestamp for all lines).
+
+Hmm, but that's not corruption exactly.
+
+Actually — I bet there's something else. Let me look at the archive listing:
+
+text
+cenps/bd
+cenps/firebird
+cenps/frontend
+...
+Wait — after the archive was created, the rm -rf "$STAGE_DIR" runs. So the staging area is deleted. But the log file on disk (bkp/backup_projeto.log) is separate from the staging area. It should still exist.
+
+Actually — I wonder: is the log at bkp/backup_projeto.log being written by tee -a while at the same time the tar is copying it? No — bkp/ is excluded from tar. So no concurrent access.
+
+But the cp "$LOG_FILE" "$STAGE_DIR/cenps/backup_projeto.log" at line ~620 copies the log into staging. This happens AFTER compaction. Wait no — let me re-check:
+
+text
+# Copia o log para dentro do archive
+cp "$LOG_FILE" "$STAGE_DIR/cenps/backup_projeto.log"
+
+# Gera o LEIA-ME dentro do archive
+gerar_leia_me
+
+log "--- Compactação final ---"
+compactar_tudo
+So the log is copied into staging BEFORE compaction. Good.
+
+Then compaction runs. Then:
+
+text
+rm -rf "$STAGE_DIR"
+After that, log "✅ BACKUP CONCLUÍDO" writes to $LOG_FILE.
+
+Hmm, so between staging removal and final log, there's a small window where the log is modified. But that shouldn't corrupt anything.
+
+Actually — let me look at this differently. Maybe the log FILE on disk is fine, but the user is trying to open a DIFFERENT file — like the one INSIDE the archive? No, they said "backup_projeto.log"...
+
+Or — maybe the log file itself grew to many MB from 3 runs and their editor choked? Unlikely for text.
+
+OK, I think the honest answer is: I don't know exactly what "corrupted" means here — could be:
+
+Too large from 3 appended runs (fix: clear before each run)
+
+Same timestamp on all lines (fix: update DATE each call)
+
+Actually corrupted bytes (fix: find source of corruption)
+
+Let me propose:
+
+Check wc -c bkp/backup_projeto.log (size) and file bkp/backup_projeto.log (encoding/type)
+
+Try tail -50 bkp/backup_projeto.log and head -50
+
+Try strings bkp/backup_projeto.log | head -20 (if it has binary)
+
+If the file is really corrupted, delete it and re-run (new file, but append mode means we won't see the old content)
+
+Better: fix the script to write log to a NEW file per run (with timestamp in name), or at least clear on new run
+
+Fixes to propose:
+
+log() should update $DATE — current behavior shows same timestamp for all lines in a run. Fix: use date directly in log().
+
+Log rotation — tee -a appends. Fix: clear log at start, OR save as backup_projeto_YYYYMMDD_HHMMSS.log per run.
+
+backup_backend failure should stop the script — it doesn't. Fix: if ! backup_backend; then log "ABORTANDO"; exit 1; fi — or similar.
+
+Post-7z check should include requirements.txt — or make it consistent with backup_backend.
+
+requirements.txt missing — need to find it. Either restore it, or make the check tolerant (accept pyproject.toml, requirements/*.txt, etc).
+
+318M in backend — likely backend/venv/ or similar. Fix: make --exclude='venv' (depth-agnostic). Same for .venv, node_modules, dist, .git, __pycache__, *.pyc, *.pyo.
+

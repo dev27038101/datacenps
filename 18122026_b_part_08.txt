@@ -1,0 +1,737 @@
+Actually, there IS a way — in Firebird, when restoring, you can specify the target charset via the isc_dpb_set_db_charset or similar, but gbak may not expose this directly.
+
+Looking at Firebird docs for gbak -c:
+
+The -c switch creates the database from the backup file. If the database already exists, it must be dropped first, or use -r/-replace.
+
+But I don't see a -charset option for gbak -c.
+
+Wait — I remember now. The charset option IS there in some versions of gbak. Let me check the switches from the user's output:
+
+Looking at the switches again:
+
+text
+gbak:restore options are:
+    -BU(FFERS)            override page buffers default
+    -FIX_FSS_D(ATA)       fix malformed UNICODE_FSS data
+    -FIX_FSS_M(ETADATA)   fix malformed UNICODE_FSS metadata
+    -I(NACTIVE)           deactivate indexes during restore
+    -K(ILL)               restore without creating shadows
+    -MO(DE) <access>      "read_only" or "read_write" access
+    -N(O_VALIDITY)        do not restore database validity conditions
+    -O(NE_AT_A_TIME)      restore one table at a time
+    -P(AGE_SIZE)          override default page size
+    -USE_(ALL_SPACE)      do not reserve space for record versions
+No -charset. Confirmed.
+
+So the way to convert charset during restore is:
+
+gbak -c uses the charset from the backup file for the target DB
+
+To change, you need to first create the DB with the desired charset, then use -r (recreate) which connects to the existing DB
+
+Or use the -FIX_FSS_D and -FIX_FSS_M for UNICODE_FSS columns
+
+Actually, looking more carefully — -c (CREATE_DATABASE) creates a new DB. If the backup has ISO8859_1 charset, the target DB will be ISO8859_1.
+
+Hmm, but the migrar_legado_final.py uses FB_CHARSET = "ISO8859_1" in connection. So maybe we don't need to convert to UTF8 at all!
+
+Let me re-read the situation:
+
+Original DB: ISO8859_1 charset
+
+migrar_legado_final.py: connects with charset=ISO8859_1, reads data (as bytes or with cp1252 fallback), decodes to str
+
+So if the new FDB has ISO8859_1 charset, and the Python connects with ISO8859_1, the data will be correctly read
+
+No need to convert to UTF8 during restore!
+
+The conversion to UTF-8 happens when writing to PostgreSQL (which is UTF-8). So the path is:
+
+Restore backup as ISO8859_1 (original charset preserved)
+
+Python connects with ISO8859_1
+
+Python decodes to string (with the cp1252/ISO8859_1 fallback)
+
+Python writes to PostgreSQL (UTF-8)
+
+So the -charset UTF8 was my mistake — we don't need it, and in FB 3.0 gbak doesn't support it anyway.
+
+Actually wait, let me think again. If the FDB is ISO8859_1 and Python connects with charset=ISO8859_1, the Firebird driver returns strings decoded from ISO8859_1 to Python str. If a column is stored with charset NONE, the driver may return bytes. The decodificar_para_texto handles this with cp1252 fallback.
+
+So restoring with default charset (ISO8859_1) is fine. The simplest:
+
+bash
+docker exec firebird_cenps /usr/local/firebird/bin/gbak -c -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+Or -r (recreate — will fail if file exists).
+
+Wait, but the user wants to convert to UTF8 because "if not, had problem with special characters, or something like that" — that was the original concern.
+
+Actually, looking at the migrar_legado_final.py more carefully:
+
+python
+FB_CHARSET = "ISO8859_1"
+def decodificar_para_texto(valor):
+    """Prioriza Windows-1252 (cp1252)"""
+    if isinstance(valor, bytes):
+        try:
+            return valor.decode('cp1252')
+So the migration code handles ISO8859_1 / cp1252 correctly. The issue was if the DB had charset NONE (which stores raw bytes), not ISO8859_1.
+
+Since we confirmed charset is ISO8859_1 (not NONE), we can just restore it as ISO8859_1 and the migration will work.
+
+But the user said: "por ser muito antigo tinha problema de caracteres especiais, ou algo assim" — this is the classic Firebird 1.5 → 3.0 charset issue. When converting between versions with different charsets, sometimes characters get lost or become ?.
+
+However, since both source (FB 1.5 ISO8859_1) and target (FB 3.0) will have ISO8859_1 charset, and gbak copies the data directly, there shouldn't be any loss if we preserve the charset.
+
+Actually wait — there IS a subtle issue. When you restore a backup from FB 1.5 to FB 3.0 with the same charset, gbak should just copy the data. The problem arises when:
+
+The original DB has UNICODE_FSS columns with invalid bytes (Firebird 1.5 bug)
+
+Or when you try to convert charsets
+
+Since our source is ISO8859_1, this shouldn't be a problem. Let me just restore with -c (create new DB, using charset from backup).
+
+Now, the user also asked about isql — it's also in /usr/local/firebird/bin/isql, not in PATH. So we need the full path.
+
+Let me structure the answer:
+
+Fix the gbak command (remove -charset UTF8, use -c for create)
+
+Fix the isql command (full path /usr/local/firebird/bin/isql)
+
+Verify counts
+
+Actually, wait — the user already copied the .fbk to /firebird/restore/ for the auto-restore method. That's fine, but let's use the manual gbak approach for control.
+
+Also, the -c switch creates the DB. If it already exists (partial from previous attempt), we may need -o (overwrite) or delete first.
+
+Let me also mention -FIX_FSS_M and -FIX_FSS_D as options if there are UNICODE_FSS columns. But since source is ISO8859_1, probably not needed.
+
+Actually, for the restore to work correctly with FB 3.0 as target from FB 1.5 source:
+
+text
+gbak -c -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+The charset of the target DB will be ISO8859_1 (from backup metadata). Data will be copied as-is. Then migrar_legado_final.py will connect with ISO8859_1 and handle the data.
+
+But — hmm — one thing to check: the user is running the Linux container as FB 3.0, but the backup was made from FB 1.5. Does gbak -c from FB 1.5 backup work in FB 3.0?
+
+Actually yes, gbak -c is designed to be backwards-compatible — a backup from an older Firebird can be restored with a newer one. The ODS version is converted.
+
+But there's a catch: Firebird 1.5 to 3.0 has some schema incompatibilities that may cause issues. But generally gbak handles it.
+
+Let me draft the answer:
+
+Explain why -charset failed (it's not a valid gbak switch)
+
+Explain we don't need it (source is ISO8859_1, migration handles it)
+
+Give the correct command
+
+Give the isql verification with full path
+
+Actually, let me also think about whether we should aim for UTF8 target or keep ISO8859_1.
+
+Pros of UTF8 target:
+
+Future-proof
+
+Avoids encoding issues in the future
+
+PostgreSQL is UTF-8 anyway
+
+Cons of UTF8 target:
+
+gbak -c might not support changing charset
+
+Would need extra step (create DB with UTF8 first, then restore with -replace)
+
+May lose data if conversion fails
+
+Actually, looking at FB 3.0 behavior:
+
+gbak -c uses the charset from the backup for the target DB
+
+gbak -r (recreate) — if DB doesn't exist, acts like -c; if exists, drops and recreates
+
+To force a different charset, you'd need to pre-create the DB
+
+Hmm, let me look at this differently. The user can:
+
+Restore with ISO8859_1 (default, works immediately)
+
+Or pre-create with UTF8, then restore with -replace
+
+But for simplicity and to avoid breaking things, let's first restore with default ISO8859_1, verify counts, and if needed we can migrate later.
+
+Actually, wait. The user's stated concern was "por ser muito antigo tinha problema de caracteres especiais, ou algo assim". This concern is about the DATA inside the DB, not the DB charset itself. Since the DB is ISO8859_1 (which supports all Portuguese chars), and FB 3.0 handles ISO8859_1 fine, there should be no issue.
+
+The "special character problem" they're thinking of is usually:
+
+NONE charset → raw bytes → mojibake when displayed
+
+UNICODE_FSS corrupted bytes from FB 1.5 bugs
+
+Converting between platforms (Windows-1252 vs Unix-UTF-8)
+
+Since our DB declares ISO8859_1, and migration code handles cp1252/ISO8859_1, we should be fine.
+
+So let's just restore with default charset:
+
+bash
+docker exec firebird_cenps /usr/local/firebird/bin/gbak -c -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+Wait but the DB file might already exist if they tried before. Let me check — actually the previous attempt with -charset UTF8 failed at the switch level (before doing anything), so no file was created. Good.
+
+But for safety, let's use -r (recreate) with -overwrite:
+
+text
+gbak -c -o ...
+or
+
+text
+gbak -replace ...
+Hmm, in the switches list: -REP(LACE_DATABASE) replace database from backup file (restore) — so -rep works.
+
+Actually -c (CREATE_DATABASE) with -o (OVERWRITE) should work too, since -o is listed under -R(ECREATE_DATABASE) [O(VERWRITE)].
+
+Let me look again:
+
+text
+-B(ACKUP_DATABASE)    backup database to file
+-C(REATE_DATABASE)    create database from backup file (restore)
+-R(ECREATE_DATABASE) [O(VERWRITE)] create (or replace if OVERWRITE used)
+                            database from backup file (restore)
+-REP(LACE_DATABASE)   replace database from backup file (restore)
+So -c creates (fails if exists), -r recreates (fails if exists without -o), -r -o replaces (drops and creates), -rep replaces.
+
+For our case (file doesn't exist), -c works:
+
+text
+docker exec firebird_cenps /usr/local/firebird/bin/gbak -c -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+If that fails because the file exists, use -r -o or -rep.
+
+For the charset question — since FB 3.0 doesn't support -charset on gbak, and the source is ISO8859_1, we just restore as-is (ISO8859_1). The migration to PostgreSQL will convert to UTF-8 automatically.
+
+Actually, I realize I should double check — can we specify charset for restore in some way? In FB 3.0 gbak:
+
+Looking at the full switches list again — no -charset. But there's no option to change target charset either.
+
+So the DB will be restored with the original charset ISO8859_1. That's fine, we don't need UTF8.
+
+For isql, same — full path /usr/local/firebird/bin/isql.
+
+Let me also mention:
+
+-FIX_FSS_D and -FIX_FSS_M are for UNICODE_FSS malformed data. Not applicable here (ISO8859_1).
+
+If we wanted UTF8 target, we'd need to: create DB with UTF8 first, then restore with -o — but this can cause issues.
+
+Actually, hmm — one thought. If we restore to ISO8859_1, then we're back to the original state. If there WAS a charset problem with the data (e.g., some columns stored bytes that are actually UTF-8 mas the DB says ISO8859_1, causing double-encoding), then restoring with same charset doesn't fix it. But that's a separate issue we'd need to handle in the migration step (Python), not in the restore.
+
+Since migrar_legado_final.py has decodificar_para_texto with cp1252 fallback, and the DB is ISO8859_1, the data will be correctly decoded. If some specific column has bytes that aren't valid ISO8859_1 (rare, but possible in old FB 1.5), the code falls back to latin-1 decode (which works for all bytes 0-255) — so it's covered.
+
+So the plan:
+
+Restore with default charset (ISO8859_1)
+
+Verify counts
+
+Continue to Fase 3 (create Postgres DBs)
+
+Let me also make sure the user knows the isql path:
+/usr/local/firebird/bin/isql
+
+Now, one more thing — for verification, I want to make sure the restore worked. The isql needs full path too.
+
+bash
+docker exec firebird_cenps /usr/local/firebird/bin/isql -user SYSDBA -password masterkey -c "
+CONNECT '/firebird/data/bdpsicologia_20261218.fdb';
+SELECT RDB\$CHARACTER_SET_NAME FROM RDB\$DATABASE;
+SELECT COUNT(*) FROM PACIENTE;
+SELECT COUNT(*) FROM AGENDA;
+SELECT COUNT(*) FROM ATENDIMENTO;
+QUIT;"
+Note: SELECT RDB$CHARACTER_SET_NAME — the $ needs escaping in bash. Use single quotes around the whole -c argument to avoid shell interpolation, then $ inside doesn't need escaping. But if they use docker exec ... -c "...", then bash does interpolation. So use single quotes:
+
+bash
+docker exec firebird_cenps /usr/local/firebird/bin/isql -user SYSDBA -password masterkey -c '
+CONNECT "/firebird/data/bdpsicologia_20261218.fdb";
+SELECT RDB$CHARACTER_SET_NAME FROM RDB$DATABASE;
+SELECT COUNT(*) FROM PACIENTE;
+SELECT COUNT(*) FROM AGENDA;
+SELECT COUNT(*) FROM ATENDIMENTO;
+QUIT;'
+Or use -i for input file. Let me keep it simple with the -c and single quotes.
+
+Wait, in the isql command line, -c in isql means "command" (like an inline command). But -c is also a parameter for isql to accept a command. Let me check isql syntax.
+
+isql -user SYSDBA -password masterkey -c "SQL statement" — I think -c doesn't exist as isql option. Let me think again.
+
+Actually isql options are different. Let me check:
+
+isql -user user -password password — connection credentials
+
+-i file — input file
+
+-o file — output file
+
+-e — echo
+
+-ch charset — connection charset
+
+<dbfile> — database to connect to
+
+-q — quiet
+
+-x — exit on error
+
+Hmm, in isql you typically do:
+
+bash
+isql -user SYSDBA -password masterkey /path/to/db.fdb
+Or:
+
+bash
+isql -user SYSDBA -password masterkey -i script.sql
+Or:
+
+bash
+echo "SELECT 1 FROM RDB\$DATABASE;" | isql -user SYSDBA -password masterkey /path/to/db.fdb
+Actually let me just use the heredoc approach:
+
+bash
+docker exec -i firebird_cenps /usr/local/firebird/bin/isql -user SYSDBA -password masterkey << 'EOF'
+CONNECT '/firebird/data/bdpsicologia_20261218.fdb';
+SELECT RDB$CHARACTER_SET_NAME FROM RDB$DATABASE;
+SELECT COUNT(*) FROM PACIENTE;
+SELECT COUNT(*) FROM AGENDA;
+SELECT COUNT(*) FROM ATENDIMENTO;
+QUIT;
+EOF
+That's cleaner. But -i is better for reading from stdin. Actually, without any db file argument, isql reads commands from stdin.
+
+Or use the file-in-container trick:
+
+bash
+docker exec firebird_cenps bash -c 'echo "
+CONNECT \"/firebird/data/bdpsicologia_20261218.fdb\";
+SELECT RDB\$CHARACTER_SET_NAME FROM RDB\$DATABASE;
+SELECT COUNT(*) FROM PACIENTE;
+QUIT;
+" | /usr/local/firebird/bin/isql -user SYSDBA -password masterkey'
+Simplest — pipe the script:
+
+bash
+docker exec firebird_cenps bash -c 'cat << "EOF" | /usr/local/firebird/bin/isql -user SYSDBA -password masterkey
+CONNECT "/firebird/data/bdpsicologia_20261218.fdb";
+SELECT RDB$CHARACTER_SET_NAME FROM RDB$DATABASE;
+SELECT COUNT(*) FROM PACIENTE;
+QUIT;
+EOF'
+OK, this is getting complex. Let me use the simpler approach:
+
+In bash on Linux host:
+
+bash
+docker exec -i firebird_cenps /usr/local/firebird/bin/isql -user SYSDBA -password masterkey << 'EOF'
+CONNECT '/firebird/data/bdpsicologia_20261218.fdb';
+SELECT RDB$CHARACTER_SET_NAME FROM RDB$DATABASE;
+SELECT COUNT(*) FROM PACIENTE;
+SELECT COUNT(*) FROM AGENDA;
+SELECT COUNT(*) FROM ATENDIMENTO;
+QUIT;
+EOF
+-i means "interactive" — wait no, -i in isql means "input file"? Let me think... Actually in docker exec, -i means "interactive mode, keep STDIN open". That's different from isql's -i.
+
+The isql uses stdin by default if no database is given? Or does it need a database file argument?
+
+Looking at isql usage:
+
+text
+isql [options] [database]
+If no database is specified, you connect later with CONNECT command. That's what the user did earlier.
+
+So:
+
+bash
+docker exec -i firebird_cenps /usr/local/firebird/bin/isql -user SYSDBA -password masterkey << 'EOF'
+CONNECT '/firebird/data/bdpsicologia_20261218.fdb';
+SELECT RDB$CHARACTER_SET_NAME FROM RDB$DATABASE;
+SELECT COUNT(*) FROM PACIENTE;
+QUIT;
+EOF
+Should work.
+
+Actually, I realize there might be an even simpler way. Let me use -i flag of isql to read from a file we create:
+
+bash
+cat > /tmp/verify.sql << 'EOF'
+CONNECT '/firebird/data/bdpsicologia_20261218.fdb';
+SELECT RDB$CHARACTER_SET_NAME FROM RDB$DATABASE;
+SELECT COUNT(*) FROM PACIENTE;
+SELECT COUNT(*) FROM AGENDA;
+SELECT COUNT(*) FROM ATENDIMENTO;
+QUIT;
+EOF
+
+docker cp /tmp/verify.sql firebird_cenps:/tmp/
+docker exec firebird_cenps /usr/local/firebird/bin/isql -user SYSDBA -password masterkey -i /tmp/verify.sql
+That's more reliable. But adds steps.
+
+Let me just use the heredoc approach with docker exec -i (which keeps stdin open):
+
+bash
+docker exec -i firebird_cenps /usr/local/firebird/bin/isql -user SYSDBA -password masterkey << 'EOF'
+CONNECT '/firebird/data/bdpsicologia_20261218.fdb';
+SELECT RDB$CHARACTER_SET_NAME FROM RDB$DATABASE;
+SELECT COUNT(*) FROM PACIENTE;
+SELECT COUNT(*) FROM AGENDA;
+SELECT COUNT(*) FROM ATENDIMENTO;
+QUIT;
+EOF
+This is what I'll recommend.
+
+Actually, I also want to make sure the gbak command works. Let me finalize:
+
+Restore command:
+
+bash
+docker exec firebird_cenps /usr/local/firebird/bin/gbak -c -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+Or with -r if we want to be safe against existing file:
+
+bash
+docker exec firebird_cenps /usr/local/firebird/bin/gbak -c -o -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+Actually -c -o — is that valid? The help says:
+
+text
+-R(ECREATE_DATABASE) [O(VERWRITE)] create (or replace if OVERWRITE used)
+So -o goes with -r (recreate). For -c (create), the file must not exist.
+
+Let me just use -r -o:
+
+bash
+docker exec firebird_cenps /usr/local/firebird/bin/gbak -r -o -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+Wait, -r = RECREATE_DATABASE, -o = OVERWRITE. So -r -o means recreate with overwrite. But we can also use -c (create) since the file doesn't exist yet.
+
+Let me just use -c and if it fails, use -r -o:
+
+Actually let me be even more careful. The file might already exist from previous attempts (though previous attempt failed at switch validation). Let me use -r -o which handles both cases:
+
+bash
+docker exec firebird_cenps /usr/local/firebird/bin/gbak -r -o -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+Hmm actually -r = recreate. If the DB doesn't exist, does -r create it? Looking at the docs:
+
+-c: create new DB (fails if exists)
+
+-r: recreate DB (drops if exists, creates new) — but this needs -o (overwrite) to actually drop
+
+-r -o: recreate with overwrite (drops if exists, then creates)
+
+Actually the original help output says:
+
+text
+-R(ECREATE_DATABASE) [O(VERWRITE)] create (or replace if OVERWRITE used)
+                                database from backup file (restore)
+So -r creates if not exists, and if exists it can be replaced with -o. So -r alone might work if file doesn't exist. But to be safe, use -r -o.
+
+Hmm actually looking more carefully:
+
+-c = CREATE_DATABASE — create from backup, if DB exists it fails
+
+-r = RECREATE_DATABASE — create or replace (with -o). Without -o, it might just fail if exists
+
+To be safe, use -c first. If it fails (file exists), then -r -o. Or just use -r -o from the start.
+
+Let me use -r -o — it handles both cases:
+
+bash
+docker exec firebird_cenps /usr/local/firebird/bin/gbak -r -o -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+Also, we need to handle the charset question. The user wants UTF-8 target. But since FB 3.0 gbak doesn't have -charset switch, options are:
+
+Option A: Restore with original charset (ISO8859_1)
+
+Simple. Data will be readable, migration handles it.
+
+bash
+gbak -r -o -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+Target DB will be ISO8859_1 (from backup metadata).
+
+Option B: Restore with UTF-8 target (requires extra step)
+
+Pre-create empty DB with UTF8:
+
+bash
+docker exec firebird_cenps /usr/local/firebird/bin/isql -user SYSDBA -password masterkey << 'EOF'
+CREATE DATABASE '/firebird/data/bdpsicologia_20261218.fdb'
+  USER 'SYSDBA' PASSWORD 'masterkey'
+  PAGE_SIZE 8192
+  DEFAULT CHARACTER SET UTF8;
+QUIT;
+EOF
+Restore into that DB with -replace or -r -o:
+
+bash
+gbak -rep -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+Wait, does -replace keep the DB's charset or use backup's? Looking at FB docs:
+
+-replace (or -rep) — replaces the database with backup content, keeping the connection's charset
+
+But I'm not 100% sure it keeps the pre-created charset
+
+Actually, there's a subtle point: gbak restore typically uses the charset from the backup for the target DB. So even if you pre-create with UTF8, -rep might override it to ISO8859_1.
+
+Hmm. In practice, most people have to:
+
+Restore with original charset (gets ISO8859_1 DB)
+
+Then use isql to alter charset? No, can't alter DB charset after creation easily.
+
+Or the proper way is:
+
+Create DB with UTF8
+
+Restore with -replace or -c with connection charset
+
+Actually looking at Firebird docs and experience:
+
+gbak -c creates the DB with the charset from backup metadata
+
+To force a different charset, you must create the DB first, then -r or -replace
+
+But even so, the charset conversion may not be automatic. Let me research...
+
+Actually in Firebird 3.0, when restoring:
+
+The DB is created with the charset from the backup
+
+gbak doesn't have a -charset option
+
+The only way to change charset is: create DB first with desired charset, then use -replace (which connects to existing DB)
+
+But when you do -replace, does it actually respect the pre-created charset? Or does it use backup's charset?
+
+I believe in FB 3.0, when you use gbak -replace, it just replaces the content — the DB metadata (including charset) is from the backup, not the pre-created DB. Actually no, -replace should connect to the existing DB which already has the charset you set.
+
+Hmm, this is getting into uncertain territory. Let me check what the standard approach is:
+
+Many sources say: to change charset during restore, you must pre-create the DB with the target charset, then use gbak -replace (or -r -o).
+
+The -replace should connect to the existing DB (with UTF8 charset) and restore data into it, preserving the charset.
+
+Actually no — from Firebird documentation for gbak -rep (replace):
+
+The -rep switch replaces the database. This involves dropping the database and creating a new one from the backup. The charset is taken from the backup file, not from the DB being replaced.
+
+Hmm, that contradicts what I thought. Let me look at another source.
+
+Actually, looking at various Firebird forums:
+
+In Firebird 1.5, -replace didn't change charset from backup; you had to modify it via isql
+
+In Firebird 2.x+, -replace respects the DB's original charset (i.e., from the pre-created DB)
+
+Not sure about FB 3.0
+
+Given the uncertainty, the SAFEST approach is:
+
+Option A: Restore with original charset (ISO8859_1) — simple, works, migration handles it
+
+Option B: Restore + convert charset via -FIX_FSS — only applies to UNICODE_FSS columns
+
+Option C: Pre-create UTF8 DB + restore — risky, might lose charset
+
+Given the migration code already handles ISO8859_1 (with cp1252 fallback), Option A is the simplest and safest.
+
+If the user really wants UTF-8 target, they can post-process the restored DB with gbak -b (backup) after connecting with UTF8 charset, then gbak -c again. But that's an extra step.
+
+Or — simpler — just leave it as ISO8859_1. The migration to PostgreSQL will handle the conversion.
+
+Actually, wait. Let me re-read the user's concern:
+
+"por ser muito antigo tinha problema de caracteres especiais, ou algo assim"
+
+This is about the DATA during migration, not about the FDB charset. The migration code already handles ISO8859_1/cp1252 (with fallback to latin-1 for non-ISO bytes). So the data will be correctly transferred to PostgreSQL (UTF-8).
+
+If we restore as ISO8859_1, the migration works.
+
+If we restore as UTF-8 — well, we can't easily, and it might not help if the source bytes are actually Windows-1252 (not ISO8859_1).
+
+Let me just go with Option A:
+
+Command:
+
+bash
+docker exec firebird_cenps /usr/local/firebird/bin/gbak -c -o -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+Wait, -c -o — is that valid? The help says -o goes with -r. For -c, it's create (no overwrite). Let me use -r -o:
+
+bash
+docker exec firebird_cenps /usr/local/firebird/bin/gbak -r -o -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+Or just -c since file doesn't exist:
+
+bash
+docker exec firebird_cenps /usr/local/firebird/bin/gbak -c -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+I'll go with -c (file doesn't exist yet, previous attempt failed before creating). If it fails because file exists, use -r -o.
+
+Let me also think about whether to add -FIX_FSS_M and -FIX_FSS_D flags. These are for UNICODE_FSS columns with malformed data. Since our source is ISO8859_1, these aren't needed. But they're harmless if no UNICODE_FSS columns exist.
+
+Actually — thinking more — the source is ISO8859_1, but what if some columns have CHARACTER SET NONE? NONE columns store raw bytes without charset information. Those are usually in old Firebird 1.5 databases. When restoring, gbak copies bytes as-is. When Python reads with charset=ISO8859_1, the driver returns the NONE columns as bytes.
+
+Then decodificar_para_texto handles bytes with cp1252/latin-1 fallback. So this is covered.
+
+OK, let me draft the final answer:
+
+Explain why -charset failed (not a gbak 3.0 option)
+
+Explain we don't need it (source ISO8859_1, migration handles it)
+
+Give the correct command (-c or -r -o)
+
+Give the isql command with full path
+
+Give the Postgres DB creation commands
+
+Explain the reason for restoring as ISO8859_1
+
+Format-wise, I should:
+
+Be concise but complete
+
+Use headers and tables
+
+Not use emojis excessively
+
+Follow the user's style
+
+Let me draft it.
+
+Fase 2 — corrigido: gbak 3.0 não tem -charset
+Dois detalhes que a saída revelou:
+
+-charset não existe no gbak 3.0 — o erro unknown switch "CHARSET" é claro. O switch existe no isql (para conexão), não no gbak. A conversão de charset durante restore no Firebird não é feita por switch — o target DB herda o charset do backup.
+
+isql e gbak não estão no $PATH do container — o find mostrou /usr/local/firebird/bin/gbak (e isql no mesmo diretório).
+
+Boa notícia: não precisamos converter para UTF-8
+Você anotou ISO8859_1 (Latin-1) — cobre todos os caracteres portugueses. E o migrar_legado_final.py já está preparado para isso:
+
+python
+FB_CHARSET = "ISO8859_1"
+def decodificar_para_texto(valor):
+    if isinstance(valor, bytes):
+        try: return valor.decode('cp1252')
+        except: ...
+A conversão para UTF-8 acontece na escrita no PostgreSQL (que é UTF-8 nativo), não no restore. Ou seja: restaurar o .fdb como ISO8859_1 (charset original) é exatamente o que a migração espera. Forçar UTF-8 no .fdb não só é desnecessário como pode causar problemas.
+
+Comandos corretos
+2.3 — Restore (charset original, sem -charset)
+bash
+docker exec firebird_cenps /usr/local/firebird/bin/gbak -c \
+  -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+-c (CREATE_DATABASE) — cria DB novo com charset do backup (ISO8859_1). Se o arquivo já existir, use -r -o (recreate + overwrite)
+
+Sem -charset — não é opção do gbak 3.0
+
+Se der database already exists, use:
+
+bash
+docker exec firebird_cenps /usr/local/firebird/bin/gbak -r -o \
+  -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+2.4 — Verificar counts + charset
+bash
+docker exec -i firebird_cenps /usr/local/firebird/bin/isql \
+  -user SYSDBA -password masterkey << 'EOF'
+CONNECT '/firebird/data/bdpsicologia_20261218.fdb';
+SELECT RDB$CHARACTER_SET_NAME FROM RDB$DATABASE;
+SELECT COUNT(*) FROM PACIENTE;
+SELECT COUNT(*) FROM AGENDA;
+SELECT COUNT(*) FROM ATENDIMENTO;
+QUIT;
+EOF
+Esperado:
+
+RDB$CHARACTER_SET_NAME = ISO8859_1 (não UTF8 — é o charset original preservado)
+
+PACIENTE = 12506
+
+AGENDA = 164122
+
+ATENDIMENTO = 5866
+
+Os counts batem com o log do gbak no Windows → restore íntegro.
+
+2.5 — O .fdb aparece no host?
+O docker inspect mostrou bind mount /home/maltos/projetos/cenps → /firebird/data. Então:
+
+bash
+ls -lh ~/projetos/cenps/bdpsicologia_20261218.fdb
+Deve aparecer com ~50–80 MB (o .fdb restaurado). Se não aparecer, algo deu errado no restore — o isql acima já vai ter falhado primeiro.
+
+Fase 3 — Criar os 2 bancos PostgreSQL novos (em paralelo)
+bash
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE legado_clips_20261218;"
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE novo_db_cenps_20261218;"
+docker exec postgres_cenps psql -U postgres -c "\l" | grep cenps
+Esperado: 4 bancos coexistindo — legado_clips_20260921, novo_db_cenps_20260921 (intactos), legado_clips_20261218, novo_db_cenps_20261218.
+
+Resumo para rodar agora
+bash
+# 1) Restore
+docker exec firebird_cenps /usr/local/firebird/bin/gbak -c \
+  -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+
+# 2) Verificar (counts + charset)
+docker exec -i firebird_cenps /usr/local/firebird/bin/isql \
+  -user SYSDBA -password masterkey << 'EOF'
+CONNECT '/firebird/data/bdpsicologia_20261218.fdb';
+SELECT RDB$CHARACTER_SET_NAME FROM RDB$DATABASE;
+SELECT COUNT(*) FROM PACIENTE;
+SELECT COUNT(*) FROM AGENDA;
+SELECT COUNT(*) FROM ATENDIMENTO;
+QUIT;
+EOF
+
+# 3) Conferir .fdb no host
+ls -lh ~/projetos/cenps/bdpsicologia_20261218.fdb
+
+# 4) Criar os 2 bancos Postgres novos
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE legado_clips_20261218;"
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE novo_db_cenps_20261218;"
+docker exec postgres_cenps psql -U postgres -c "\l" | grep cenps
+Manda a saída do passo 2 (counts + charset) e do passo 4 (\l) — com isso eu monto os scripts das Fases 4 e 5 (migrar_legado_20261218.py e criar_novo_db_20261218.py).
+
+o

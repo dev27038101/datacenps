@@ -1,0 +1,556 @@
+maltos@lubdev:~/projetos/cenps$ docker exec firebird_cenps /usr/local/firebird/bin/gbak -c \
+  -user SYSDBA -password masterkey \
+  /tmp/BDPSICOLOGIA_20261218.fbk \
+  /firebird/data/bdpsicologia_20261218.fdb
+maltos@lubdev:~/projetos/cenps$ docker exec -i firebird_cenps /usr/local/firebird/bin/isql \
+  -user SYSDBA -password masterkey << 'EOF'
+CONNECT '/firebird/data/bdpsicologia_20261218.fdb';
+SELECT RDB$CHARACTER_SET_NAME FROM RDB$DATABASE;
+SELECT COUNT(*) FROM PACIENTE;
+SELECT COUNT(*) FROM AGENDA;
+SELECT COUNT(*) FROM ATENDIMENTO;
+QUIT;
+EOF
+Use CONNECT or CREATE DATABASE to specify a database
+
+RDB$CHARACTER_SET_NAME          
+=============================== 
+ISO8859_1                       
+
+
+                COUNT 
+===================== 
+                12506 
+
+
+                COUNT 
+===================== 
+               164122 
+
+
+                COUNT 
+===================== 
+                 5866 
+
+maltos@lubdev:~/projetos/cenps$ ls -lh ~/projetos/cenps/bdpsicologia_20261218.fdb
+-rw-rw---- 1 root root 51M Dec 18 15:26 /home/maltos/projetos/cenps/bdpsicologia_20261218.fdb
+maltos@lubdev:~/projetos/cenps$ 
+
+
+vou agora para a fase 3?
+The user confirmed the restore worked perfectly:
+
+RDB$CHARACTER_SET_NAME = ISO8859_1 (original charset, as expected)
+
+PACIENTE = 12506 ✓
+
+AGENDA = 164122 ✓
+
+ATENDIMENTO = 5866 ✓
+
+These counts match the gbak log from Windows exactly. The .fdb file appeared in the host at ~/projetos/cenps/bdpsicologia_20261218.fdb (51M).
+
+They're asking if they should now proceed to Phase 3 (creating the 2 new PostgreSQL databases).
+
+Yes, Phase 3 is the next step. Let me give the commands cleanly and be concise.
+
+Fase 2 ✅ — restore íntegro
+Check	Esperado	Resultado
+Charset	ISO8859_1	✅ ISO8859_1
+PACIENTE	12506	✅ 12506
+AGENDA	164122	✅ 164122
+ATENDIMENTO	5866	✅ 5866
+.fdb no host	50–80 MB	✅ 51M em ~/projetos/cenps/bdpsicologia_20261218.fdb
+Os counts batem exatamente com o log do gbak no Windows — restore íntegro. O .fdb está montado no host (/firebird/data → ~/projetos/cenps), então tudo que o container vê está em ~/projetos/cenps/.
+
+Sim — pode ir para a Fase 3
+bash
+# 1) Criar os 2 bancos vazios
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE legado_clips_20261218;"
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE novo_db_cenps_20261218;"
+
+# 2) Verificar que os 4 coexistem (os 2 antigos intactos)
+docker exec postgres_cenps psql -U postgres -c "\l" | grep cenps
+Esperado: 4 linhas — legado_clips_20260921, novo_db_cenps_20260921 (intactos) + legado_clips_20261218, novo_db_cenps_20261218 (novos, vazios).
+
+Depois disso, Fase 4 (migrar_legado_20261218.py — copiar do migrar_legado_final.py e apontar para _20261218). Ainda vou precisar ver a parte de escrita do migrar_legado_final.py (o migrar_banco_direto — como ele cria as tabelas LEG_* e faz os INSERTs) para adaptar com segurança. Depois de rodar a Fase 3, me manda o \l e o trecho abaixo:
+
+bash
+cd ~/projetos/cenps && \
+sed -n '120,320p' migrar_legado_final.py
+Isso me dá:
+
+Como cria as tabelas LEG_<NOME> (TEXT para tudo? tipos inferidos? DROP TABLE IF EXISTS?)
+
+Como faz o INSERT (batch? linha a linha? execute_values?)
+
+Se tem flag de "source/destino" ou se tudo é hardcoded no topo
+
+Se tem COMMIT por tabela, tratamento de erro, etc.
+
+Com isso eu monto o migrar_legado_20261218.py (só troca FB_DATABASE/PG_DATABASE e mantém o resto) e você roda.
+
+maltos@lubdev:~/projetos/cenps$ # 1) Criar os 2 bancos vazios   
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE legado_clips_20261218;"
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE novo_db_cenps_20261218;"
+
+# 2) Verificar que os 4 coexistem (os 2 antigos intactos)
+docker exec postgres_cenps psql -U postgres -c "\l" | grep cenps
+CREATE DATABASE
+CREATE DATABASE
+ novo_db_cenps          | postgres | UTF8     | libc            | en_US.utf8 | en_US.utf8 |            |           | 
+ novo_db_cenps_20260814 | postgres | UTF8     | libc            | en_US.utf8 | en_US.utf8 |            |           | 
+ novo_db_cenps_20260817 | postgres | UTF8     | libc            | en_US.utf8 | en_US.utf8 |            |           | 
+ novo_db_cenps_20260921 | postgres | UTF8     | libc            | en_US.utf8 | en_US.utf8 |            |           | 
+ novo_db_cenps_20261218 | postgres | UTF8     | libc            | en_US.utf8 | en_US.utf8 |            |           | 
+maltos@lubdev:~/projetos/cenps$
+O usuário está na Fase 3. Os 2 bancos novos foram criados (legado_clips_20261218 e novo_db_cenps_20261218). Mas o \l | grep cenps só mostrou os novo_db_cenps* — não mostrou os legado_clips_*. Provavelmente porque o grep foi "cenps" e o banco é "legado_clips_20261218" (não tem "cenps" no nome).
+
+Vou confirmar: os bancos legado_clips_* existem mas não apareceram no grep porque o nome não contém "cenps". A saída mostrou:
+
+novo_db_cenps
+
+novo_db_cenps_20260814
+
+novo_db_cenps_20260817
+
+novo_db_cenps_20260921
+
+novo_db_cenps_20261218
+
+Faltam os legado_clips_*. Preciso pedir pra verificar com grep correto.
+
+Além disso, preciso do trecho do migrar_legado_final.py (linhas 120-320) para montar a Fase 4.
+
+Vou ser conciso.
+
+Fase 3 ✅ (mas o grep enganou — falta confirmar os legado_clips_*)
+Os 2 CREATE DATABASE rodaram. Mas o grep cenps só pegou os novo_db_cenps_* — legado_clips_* não tem "cenps" no nome, então o filtro os escondeu. Confirma com o grep certo:
+
+bash
+docker exec postgres_cenps psql -U postgres -c "\l" | grep -E "legado_clips|novo_db_cenps"
+Esperado: 6 linhas (fora os antigos _20260814/_20260817 que já estavam lá):
+
+legado_clips_20260921 + novo_db_cenps_20260921 (intactos)
+
+legado_clips_20261218 + novo_db_cenps_20261218 (novos, vazios)
+
+Fase 4 — preciso ver a parte de escrita do migrar_legado_final.py
+bash
+cd ~/projetos/cenps && sed -n '120,320p' migrar_legado_final.py
+Se cortar na colagem, divide:
+
+bash
+cd ~/projetos/cenps && sed -n '120,220p' migrar_legado_final.py
+bash
+cd ~/projetos/cenps && sed -n '221,320p' migrar_legado_final.py
+O que vou extrair
+Item	Por quê
+Como cria as tabelas LEG_<NOME> (TEXT para tudo? tipos inferidos? DROP TABLE IF EXISTS?)	Para saber se posso rodar 2 vezes sem quebrar
+Como faz o INSERT (batch? linha a linha? execute_values?)	Define a performance
+decodificar_para_texto é aplicado em TODAS as colunas?	Já vi a função — preciso ver onde é chamada
+FB_DATABASE / PG_DATABASE — já vi que estão hardcoded no topo (linhas 10 e 17)	Só trocar para _20261218
+FB_CHARSET — está ISO8859_1 (linha 13)	Mantém — é exatamente o charset do .fdb restaurado (confirmado: ISO8859_1)
+FB_PORT=3051	Mantém — o container está em 3051 → 3050
+FB_DATABASE="/firebird/data/legado_novo_20260921.fdb"	Troca para /firebird/data/bdpsicologia_20261218.fdb (o que você restaurou)
+Plano do script migrar_legado_20261218.py
+Cópia do migrar_legado_final.py com só 2 trocas:
+
+python
+FB_DATABASE = "/firebird/data/bdpsicologia_20261218.fdb"   # era legado_novo_20260921.fdb
+PG_DATABASE = "legado_clips_20261218"                       # era legado_clips_20260921
+Todo o resto (charset ISO8859_1, decodificar_para_texto, criação das LEG_*) fica igual — já está comprovado que funciona para o banco antigo.
+
+Antes de rodar, vou confirmar 2 coisas:
+
+O .fbk restaurado tem as mesmas 22 tabelas que o legado_novo_20260921.fdb (nomes de tabela/coluna idênticos) — senão a migração falha em DROP TABLE IF EXISTS / CREATE TABLE.
+
+O migrar_legado_final.py não tem efeitos colaterais no banco antigo (tipo DROP DATABASE — não deve ter, mas confiro).
+
+Confirma o \l com o grep certo e manda o sed do migrar_legado_final.py — aí eu monto o migrar_legado_20261218.py.
+
+ai está
+Let me understand the state of things:
+
+The user has restored the Firebird database from the .fbk into a new .fdb (bdpsicologia_20261218.fdb) in the Firebird 3.0 container.
+
+They created 2 new PostgreSQL databases: legado_clips_20261218 and novo_db_cenps_20261218.
+
+They showed me the write part of migrar_legado_final.py.
+
+Now I need to create migrar_legado_20261218.py — a copy of migrar_legado_final.py with:
+
+FB_DATABASE → /firebird/data/bdpsicologia_20261218.fdb
+
+PG_DATABASE → legado_clips_20261218
+
+But wait — I need to check the Firebird connection. The migrar_legado_final.py connects to FB_HOST = "localhost", FB_PORT = 3051. The container is at localhost:3051 → 3050. Good.
+
+But the original script was probably run on the host (Linux host) or inside a container? Let me check — FB_DATABASE = "/firebird/data/legado_novo_20260921.fdb" — that's a container path, not a host path. If the script runs on the host via python3, it won't find /firebird/data/... because that's a container path.
+
+So the original migrar_legado_final.py was probably run inside the Firebird container? Or the script runs inside a container that has access? Let me think.
+
+Actually, looking at FB_HOST = "localhost" and FB_PORT = 3051, if it's run inside the container, localhost:3051 wouldn't work (the container listens on 3050, not 3051). So it must be run on the host.
+
+But then FB_DATABASE = "/firebird/data/legado_novo_20260921.fdb" — that's the container path. From the host, the file is at /home/maltos/projetos/cenps/legado_novo_20260921.fdb (bind mount). So if the script runs on the host with FB_DATABASE = "/firebird/data/...", the Firebird client would try to access that path via the Firebird server (which is in the container). And in the container, /firebird/data/ IS the path. So the Firebird server (container) resolves the path internally.
+
+Wait — let me think again. When you connect to Firebird via TCP with a database path like /firebird/data/foo.fdb, the Firebird server interprets that path on its own filesystem. So if the server is in the container, /firebird/data/foo.fdb resolves to the container's /firebird/data/foo.fdb which is bind-mounted from /home/maltos/projetos/cenps/foo.fdb. So the file is at /firebird/data/bdpsicologia_20261218.fdb from the Firebird server's perspective. ✅
+
+And the original legado_novo_20260921.fdb was already at /firebird/data/legado_novo_20260921.fdb inside the container (probably bind-mounted earlier or copied there).
+
+So the setup:
+
+Script runs on host with Python (fdb library installed)
+
+Connects to Firebird at localhost:3051 (host port forwarded to container's 3050)
+
+Firebird server (container) resolves /firebird/data/bdpsicologia_20261218.fdb — valid since /firebird/data is bind-mounted from ~/projetos/cenps/
+
+Connects to PostgreSQL at localhost:5432 (host port forwarded to postgres_cenps container)
+
+Creates tables LEG_<NOME> in legado_clips_20261218
+
+So the script just needs the path /firebird/data/bdpsicologia_20261218.fdb (from the container's perspective) — and that matches what I said before.
+
+Let me check if the user's existing migrar_legado_final.py was run on the host or inside a container. Let me check the venv has fdb installed. Looking at requirements.txt we got earlier, it lists fdb==2.0.4 — so yes, the host venv has it.
+
+OK so the script is run from the host with venv/bin/python3.
+
+Now let me create migrar_legado_20261218.py.
+
+The changes needed:
+
+FB_DATABASE = "/firebird/data/bdpsicologia_20261218.fdb" (was /firebird/data/legado_novo_20260921.fdb)
+
+PG_DATABASE = "legado_clips_20261218" (was legado_clips_20260921)
+
+Everything else stays.
+
+But wait — the user's .fdb was restored as ISO8859_1 (charset confirmed). The migrar_legado_final.py has FB_CHARSET = "ISO8859_1" — perfect match.
+
+But here's a subtle issue: when you restore a Firebird database from a .fbk with gbak -c, the database inherits the charset from the backup. The original .fdb was ISO8859_1, so the restored one is ISO8859_1. Good.
+
+But we should also check the field-level charsets. The original database had columns that may be NONE (no charset) or ISO8859_1 or other. When the server returns values via the client with charset=ISO8859_1, the client gets them as strings already decoded (since ISO8859_1 is a "transparent" charset for the client). So decodificar_para_texto will just return the string as-is (the isinstance(valor, str) branch). Good.
+
+Wait — is that right? Let me think. In Firebird, when you connect with charset=ISO8859_1, the server converts from the column's charset to ISO8859_1 (if possible) before sending. If a column is NONE, the server sends the raw bytes. The fdb client... hmm, what does it return?
+
+Looking at decodificar_para_texto:
+
+python
+if isinstance(valor, str):
+    return valor
+if isinstance(valor, bytes):
+    try: return valor.decode('cp1252')
+    ...
+So the author anticipated that values might come as bytes (for NONE columns) or str (for ISO8859_1 columns). The logic handles both. And the original migration presumably worked with the original .fdb (which was also ISO8859_1), so the same code should work with the restored one.
+
+Let me also verify: are there any columns the original legado_novo_20260921.fdb had that the new one might not? No — we restored from the exact .fbk (backup of the official BDPSICOLOGIA.FDB), so it has the exact same schema. The two .fdb files (legado_novo_20260921.fdb and bdpsicologia_20261218.fdb) might differ in data (since the backup was taken later, Dec 18 vs Sep 21), but schema is the same. Actually, is it? Let me check — the Sep 21 was an earlier snapshot, and Dec 18 is the "current" official. They could have different schemas if there were migrations in between.
+
+Hmm. Let me check. The user said "partindo do fdb oficial em uso hoje" — so BDPSICOLOGIA.FDB is the one currently in use. legado_novo_20260921.fdb was probably a snapshot from Sep 21, 2026. Between Sep 21 and Dec 18, there might have been changes to the schema.
+
+If schemas differ, the migration could fail on table/column mismatch. But the migration uses SELECT * FROM "tabela" and creates the table based on cur_fb.description — so it dynamically adapts. Any new tables would be migrated, any removed tables would... hmm, actually if a table exists in the old legado_clips_20261218 and not in the new source, it wouldn't be dropped. But since legado_clips_20261218 is empty (we just created it), there's nothing to be stale. Good.
+
+Also, the script uses DROP TABLE IF EXISTS "LEG_<NOME>" CASCADE before creating — so re-running is safe.
+
+There might be a concern: if there are new tables in BDPSICOLOGIA.FDB (Dec 18) that weren't in legado_novo_20260921.fdb, they'll now appear as LEG_* tables in legado_clips_20261218. If the downstream criar_novo_db_cenps.py only knows about the original 22 tables, those new tables might be ignored... but that's the downstream's concern, not the migration's.
+
+Wait, actually, let me be careful. criar_novo_db_cenps.py reads specific tables from legado_clips_20260921. If there are extra tables (LEG_<NEW>), the DDL will just create them if referenced, or ignore them. The important thing is that all the original 22 tables are there. Since the source is the "official in use" database, it should have all the original tables plus possibly more.
+
+OK, let me not overthink this. Let me just create the script and let the user run it. If something goes wrong, we deal with it.
+
+Let me also verify the counts match: the gbak output shows:
+
+ACOLHIMENTO: 1692
+
+AGENDAPRIMEIROATENDIMENTO: 16712
+
+ATENDIMENTOAGENDA: 117488
+
+RESPONSAVEL: 122991
+
+AGENDA: 164122
+
+PACIENTE: 12506
+
+ATENDIMENTO: 5866
+
+etc.
+
+And the isql confirmed PACIENTE = 12506, AGENDA = 164122, ATENDIMENTO = 5866. Perfect match. The restore is 100% faithful.
+
+Now let me write the script. Actually, I should give the user a Python script to generate migrar_legado_20261218.py by copying migrar_legado_final.py and patching the 2 constants.
+
+Let me also verify — the user ran migrar_legado_final.py in the past for _20260921. The script connected to FB_DATABASE = "/firebird/data/legado_novo_20260921.fdb". Was this the container path or host path?
+
+If the user ran ./venv/bin/python3 migrar_legado_final.py from the host:
+
+FB_HOST = "localhost", FB_PORT = 3051 — connects to container via forwarded port ✅
+
+FB_DATABASE = "/firebird/data/legado_novo_20260921.fdb" — Firebird server (container) resolves this on its own FS ✅
+
+If the user ran it inside a container that had Firebird access:
+
+FB_HOST = "localhost", FB_PORT = 3051 — wouldn't work (container port is 3050, not 3051)
+
+So it must have been from the host. OK.
+
+One more thing: I should confirm the postgres_cenps container is on port 5432 which the host can access. From docker-compose.yml: ports: - "5432:5432". Yes.
+
+Let me write the script. I'll do a Python one-liner that reads migrar_legado_final.py, replaces the 2 lines, writes migrar_legado_20261218.py.
+
+Actually, let me also think about edge cases:
+
+decodificar_para_texto receives bytes — valor.decode('cp1252') — but the column charset is ISO8859_1, not WIN1252. In practice, they're nearly identical for Portuguese (both have á, é, ç, ã, etc. — the differences are in ranges like 0x80-0x9F). So if a field has bytes that decode fine as ISO8859_1 but not as cp1252 (rare), we'd have a mismatch. But for typical Portuguese data, cp1252 is more permissive. And the original migration worked with the same data, so this should be fine.
+
+What if a column is UTF8 (in the original database)? Then when we connect with charset=ISO8859_1, the server would fail to convert UTF8 → ISO8859_1 if there are non-ISO8859_1 characters. But the original database is entirely ISO8859_1 (charset confirmed), so no problem.
+
+Actually wait — the database default is ISO8859_1, but individual columns could have a different charset. Let me check... in the original database, are there any UTF8 columns? We didn't check that. Hmm.
+
+Actually, from the gbak output, we saw "writing Character Sets" and "writing Collations" — so the database has some. But specific column charsets weren't shown (the gbak output just showed column names, not charsets). Let me not worry about this — if the original database worked with the original script, the new one (same data, same restore process, same charset) should work too.
+
+Transaction size / performance — 575k rows, batched inserts. The original script uses execute_values which batches. It worked for _20260921. Should work for _20261218.
+
+The SELECT * and fdb output format — the fdb library (fdb==2.0.4) returns strings for ISO8859_1 columns and bytes for NONE columns. The decodificar_para_texto handles both. Same as before.
+
+Database name in Postgres — legado_clips_20261218. The original was legado_clips_20260921. Just a name change.
+
+OK, I'm confident. Let me write the script.
+
+One more thing — the isql output showed ISO8859_1 as the charset. But we also need to consider: what if legado_novo_20260921.fdb had a different charset (say WIN1252)? We don't know — but the current migrar_legado_final.py has FB_CHARSET = "ISO8859_1", so whatever it was, the script handled it.
+
+Actually, hmm — was the original migration done with FB_DATABASE = "/firebird/data/legado_novo_20260921.fdb" and FB_CHARSET = "ISO8859_1"? That means legado_novo_20260921.fdb must also be ISO8859_1 (or the script would have failed to convert). And now bdpsicologia_20261218.fdb is ISO8859_1 (confirmed). So the same charset. Perfect.
+
+Let me also think about the output filename vs old script. If the user wants to run both in sequence (old → new), the scripts must be different filenames. I'll name it migrar_legado_20261218.py.
+
+One more thought: the FB_HOST is "localhost". If the user runs the script via docker exec inside a Firebird container... no, we said it's from the host. OK.
+
+Let me also think: should the script be put in ~/projetos/cenps/ (root) or in ~/projetos/data_cenps_beta/? The user wants the beta stuff in data_cenps_beta. But the script needs fdb and psycopg2 from the venv, so it should be runnable from the venv context. I'll put it in the root alongside the original migrar_legado_final.py (so imports and context are the same), and note that later we can move it to data_cenps_beta.
+
+Actually, let me reconsider — the user said "Quero importar tudo para uma pasta, /home/maltos/projetos/data_cenps_beta". So all the beta stuff should go there. But for running with the venv, the script can be in the root and callable from anywhere:
+
+bash
+cd ~/projetos/cenps && ./venv/bin/python3 migrar_legado_20261218.py
+That's how the original was likely run. Let me put it there and note that the "beta package" will be assembled in a later step.
+
+Let me write the command now.
+
+Actually one more consideration: execute_values might have issues with very large batches. The migrar_legado_final.py has no explicit batch size for execute_values — it passes all rows at once. For 164k rows (AGENDA), that might be slow but should work. The original ran on legado_novo_20260921.fdb which had... hmm, how many rows? We don't know, but likely similar numbers (it's from Sep 21, three months ago).
+
+If the original worked, the new one should work. If it's too slow or times out, we can add batching.
+
+Let me also consider: is there a timeout on the psycopg2 connection? Not by default. And statement_timeout in Postgres? Default is disabled (0). So it should be fine.
+
+Let me finalize the plan:
+
+Create migrar_legado_20261218.py by copying migrar_legado_final.py and changing 2 lines.
+
+Run it: cd ~/projetos/cenps && ./venv/bin/python3 migrar_legado_20261218.py
+
+Verify the row counts in legado_clips_20261218 match the Firebird counts.
+
+Let me write the command.
+
+Wait, one more thing. The user showed sed -n '120,320p' of migrar_legado_final.py. The script ends at line ~320 with if __name__ == "__main__": migrar_banco_direto(). So the full file is ~330 lines. I don't have the middle (lines 1-120 were shown earlier). Let me trace:
+
+Lines 1-50: imports + config (FB_HOST, FB_PORT, FB_DATABASE, FB_USER, FB_PASSWORD, FB_CHARSET, PG_HOST, PG_PORT, PG_DATABASE, PG_USER, PG_PASSWORD)
+
+Lines 50-80: decodificar_para_texto function
+
+Lines 80-120: migrar_banco_direto start + connections + SELECT tables + first loop
+
+Lines 120-320: continues as shown
+
+So the two lines to change are:
+
+FB_DATABASE = "/firebird/data/legado_novo_20260921.fdb" (line ~10)
+
+PG_DATABASE = "legado_clips_20260921" (line ~17)
+
+I don't have the exact line numbers, but I can do a string replace.
+
+Let me write the Python one-liner. Actually I'll write a heredoc:
+
+bash
+cd ~/projetos/cenps && \
+python3 << 'PYEOF'
+from pathlib import Path
+
+src = Path('migrar_legado_final.py').read_text(encoding='utf-8')
+
+# Replace FB_DATABASE
+old_fb = 'FB_DATABASE = "/firebird/data/legado_novo_20260921.fdb"'
+new_fb = 'FB_DATABASE = "/firebird/data/bdpsicologia_20261218.fdb"'
+assert src.count(old_fb) == 1, f'FB_DATABASE: {src.count(old_fb)}x'
+src = src.replace(old_fb, new_fb, 1)
+
+# Replace PG_DATABASE
+old_pg = 'PG_DATABASE = "legado_clips_20260921"'
+new_pg = 'PG_DATABASE = "legado_clips_20261218"'
+assert src.count(old_pg) == 1, f'PG_DATABASE: {src.count(old_pg)}x'
+src = src.replace(old_pg, new_pg, 1)
+
+Path('migrar_legado_20261218.py').write_text(src, encoding='utf-8')
+print('✓ migrar_legado_20261218.py criado')
+print(f'  FB_DATABASE → {new_fb}')
+print(f'  PG_DATABASE → {new_pg}')
+PYEOF
+Then verify:
+
+bash
+cd ~/projetos/cenps && \
+diff <(cat migrar_legado_final.py) <(cat migrar_legado_20261218.py) | head -20
+Then run:
+
+bash
+cd ~/projetos/cenps && \
+./venv/bin/python3 migrar_legado_20261218.py
+Then verify counts in Postgres:
+
+bash
+docker exec postgres_cenps psql -U postgres -d legado_clips_20261218 -c "
+SELECT 'PACIENTE' AS tabela, COUNT(*) FROM leg_paciente
+UNION ALL SELECT 'AGENDA', COUNT(*) FROM leg_agenda
+UNION ALL SELECT 'ATENDIMENTO', COUNT(*) FROM leg_atendimento;
+"
+Wait — how are the table names formatted? The script does novo_nome = f"LEG_{tabela}" where tabela is the uppercase name. But PostgreSQL is case-sensitive with quoted identifiers. So "LEG_PACIENTE" is stored as LEG_PACIENTE (uppercase). When querying, need quotes:
+
+sql
+SELECT COUNT(*) FROM "LEG_PACIENTE";
+Let me verify... the script:
+
+python
+novo_nome = f"LEG_{tabela}"
+cur_pg.execute(f'DROP TABLE IF EXISTS "{novo_nome}" CASCADE;')
+Yes, quoted, so it's stored uppercase. So the query needs quotes too.
+
+Let me finalize.
+
+Also — the script's print messages show [i/n] Processando tabela: 'PACIENTE' ---> 'LEG_PACIENTE' — so the user will see the progress.
+
+One more thing I should verify — the fdb library is installed in the venv. From requirements.txt, yes: fdb==2.0.4. Good.
+
+Let me also check — the fdb.connect call uses charset=FB_CHARSET = ISO8859_1. But what does fdb do with charset=ISO8859_1? It tells Firebird to convert text columns to ISO8859_1 and send as ISO8859_1 bytes. The fdb library then decodes... hmm, actually the behavior depends on the fdb version. Let me think.
+
+In older fdb versions (and kinterbasdb), the driver returns strings (if the column has a non-NONE charset) or bytes (if the column is NONE). The decodificar_para_texto handles both. So it should work.
+
+Actually let me verify by running a quick test on one table... no, let's not — the original migration worked with this same setup. Just run it.
+
+One more thing — the script prints "MIGRAÇÃO CONCLUÍDA COM SUCESSO!" at the end. If there are errors per table, it prints ERRO ao processar a tabela 'X' but continues. So the user should check the output for any error lines.
+
+OK let me finalize the response. Steps:
+
+Create migrar_legado_20261218.py
+
+Run it
+
+Verify counts
+
+Report
+
+Let me write it.
+
+Fase 4 — criar e rodar o migrar_legado_20261218.py
+Confirmado: legado_clips_20261218 existe (vazio) e o .fdb restaurado está em /firebird/data/bdpsicologia_20261218.fdb (charset ISO8859_1, counts batem). O migrar_legado_final.py faz DROP TABLE IF EXISTS + CREATE TABLE + execute_values em batch — idempotente, dinâmico (usa cur_fb.description), e usa decodificar_para_texto para bytes (cp1252 → fallback latin-1).
+
+Só 2 constantes mudam — o resto do script é idêntico.
+
+4.1 — Criar o migrar_legado_20261218.py
+bash
+cd ~/projetos/cenps && \
+python3 << 'PYEOF'
+from pathlib import Path
+
+src = Path('migrar_legado_final.py').read_text(encoding='utf-8')
+
+old_fb = 'FB_DATABASE = "/firebird/data/legado_novo_20260921.fdb"'
+new_fb = 'FB_DATABASE = "/firebird/data/bdpsicologia_20261218.fdb"'
+assert src.count(old_fb) == 1, f'FB_DATABASE: {src.count(old_fb)}x'
+src = src.replace(old_fb, new_fb, 1)
+
+old_pg = 'PG_DATABASE = "legado_clips_20260921"'
+new_pg = 'PG_DATABASE = "legado_clips_20261218"'
+assert src.count(old_pg) == 1, f'PG_DATABASE: {src.count(old_pg)}x'
+src = src.replace(old_pg, new_pg, 1)
+
+Path('migrar_legado_20261218.py').write_text(src, encoding='utf-8')
+print('✓ migrar_legado_20261218.py criado')
+print(f'  FB_DATABASE → {new_fb}')
+print(f'  PG_DATABASE → {new_pg}')
+print(f'  (FB_CHARSET mantido: ISO8859_1 — bate com o .fdb restaurado)')
+PYEOF
+4.2 — Conferir que só 2 linhas mudaram
+bash
+cd ~/projetos/cenps && \
+diff migrar_legado_final.py migrar_legado_20261218.py
+Esperado: só 2 linhas de diff (< FB_DATABASE = ... / > FB_DATABASE = ... e < PG_DATABASE = ... / > PG_DATABASE = ...).
+
+4.3 — Rodar a migração
+bash
+cd ~/projetos/cenps && ./venv/bin/python3 migrar_legado_20261218.py 2>&1 | tee /tmp/migracao_20261218.log
+O que esperar na saída:
+
+text
+============================================================
+INICIANDO MIGRAÇÃO DIRETA (FDB -> PSYCOPG2) - CORREÇÃO CP1252
+============================================================
+Conectando ao banco Firebird...
+Conectando ao banco PostgreSQL...
+
+Total de tabelas encontradas no legado: 22
+
+[1/22] Processando tabela: 'ACOLHIMENTO' ---> 'LEG_ACOLHIMENTO'
+   -> Sucesso: 1692 registros migrados.
+[2/22] Processando tabela: 'ACOLHIMENTOCATEGORIAS' ---> 'LEG_ACOLHIMENTOCATEGORIAS'
+   -> Sucesso: 111 registros migrados.
+...
+[22/22] Processando tabela: 'V_ULTIMA_SESSAO' ...
+...
+MIGRAÇÃO CONCLUÍDA COM SUCESSO!
+Sinais de alerta (procurar no log):
+
+ERRO ao processar a tabela 'X' — alguma tabela falhou (o script continua nas outras)
+
+MIGRAÇÃO CONCLUÍDA mesmo com erros acima — sempre confira o log inteiro
+
+Se houver erro, me manda as linhas com ERRO — corrijo e re-rodamos (o DROP TABLE IF EXISTS faz ser idempotente).
+
+4.4 — Verificar as contagens em legado_clips_20261218
+bash
+docker exec postgres_cenps psql -U postgres -d legado_clips_20261218 -c "
+SELECT 'LEG_PACIENTE' AS tabela, COUNT(*) AS linhas FROM \"LEG_PACIENTE\"
+UNION ALL SELECT 'LEG_AGENDA', COUNT(*) FROM \"LEG_AGENDA\"
+UNION ALL SELECT 'LEG_ATENDIMENTO', COUNT(*) FROM \"LEG_ATENDIMENTO\"
+UNION ALL SELECT 'LEG_ATENDIMENTOAGENDA', COUNT(*) FROM \"LEG_ATENDIMENTOAGENDA\"
+UNION ALL SELECT 'LEG_RESPONSAVEL', COUNT(*) FROM \"LEG_RESPONSAVEL\"
+UNION ALL SELECT 'LEG_AGENDAPRIMEIROATENDIMENTO', COUNT(*) FROM \"LEG_AGENDAPRIMEIROATENDIMENTO\"
+UNION ALL SELECT 'LEG_ACOLHIMENTO', COUNT(*) FROM \"LEG_ACOLHIMENTO\"
+UNION ALL SELECT 'LEG_COLABORADOR', COUNT(*) FROM \"LEG_COLABORADOR\"
+ORDER BY 1;
+"
+Esperado (bate com o log do gbak):
+
+Tabela	Linhas
+LEG_PACIENTE	12506
+LEG_AGENDA	164122
+LEG_ATENDIMENTO	5866
+LEG_ATENDIMENTOAGENDA	117488
+LEG_RESPONSAVEL	122991
+LEG_AGENDAPRIMEIROATENDIMENTO	16712
+LEG_ACOLHIMENTO	1692
+LEG_COLABORADOR	1607
+Se todos baterem → migração íntegra.
+
+4.5 — Ver quantas tabelas LEG_* foram criadas
+bash
+docker exec postgres_cenps psql -U postgres -d legado_clips_20261218 -c "
+SELECT COUNT(*) AS total_leg FROM information_schema.tables
+WHERE table_schema = 'public' AND table_name LIKE 'LEG_%';
+"
+Esperado: 22 (as 22 tabelas físicas do .fdb, sem a view V_ULTIMA_SESSAO).
+
+O que vem na Fase 5 (depois do OK de 4.4/4.5)
+criar_novo_db_20261218.py — cópia do criar_novo_db_cenps.py com 2 constantes trocadas:
+
+python
+SOURCE_CONFIG["dbname"] = "legado_clips_20261218"   # era legado_clips_20260921
+TARGET_CONFIG["dbname"] = "novo_db_cenps_20261218"  # era novo_db_cenps_20260921

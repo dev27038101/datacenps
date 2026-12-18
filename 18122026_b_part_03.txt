@@ -1,0 +1,526 @@
+7z (p7zip) — para descompactar.
+
+Fonte de dados de outros serviços — se o projeto usa algum outro serviço (Redis, Minio, SMTP config, API externa) — não sei.
+
+Arquivos .env / .env.local — NÃO vi no backup! Se o projeto usa frontend/.env com VITE_API_URL ou backend/.env com credenciais de banco, JWT secret, etc., isso é crítico para o sistema funcionar. O docker-compose.yml está no backup, mas .env (se existir) não está — porque eu excluí? Deixa eu relembrar...
+
+No meu backup_backend, o --exclude NÃO exclui .env. Então .env da raiz entra.
+
+Mas o backup_frontend faz tar do frontend/ com --exclude='node_modules','dist','.vite','*.bak.*','*.bkp','frontend.zip' — não exclui .env. Então frontend/.env (se existir) entra.
+
+Mas se houver .env.local, .env.production, também entram (não estão nos excludes).
+
+Porém: se existir ~/projetos/cenps/.env (raiz, para main.py), ele entra. ✓
+
+Se existir ~/projetos/cenps/backend/.env (mas o backend/ é novo — pode ter), entra. ✓
+
+Então .env está contemplado pelo --exclude que não exclui. Mas não sei se existe.
+
+Credenciais hardcoded ou em local — JWT secret, chave de criptografia, etc. Se estiverem em .env ou em main.py, vão no backup. Se estiverem em variáveis de ambiente da máquina, NÃO vão.
+
+frontend/package.json e package-lock.json — vão no backup (estão em frontend/). npm install gera node_modules.
+
+backend/pdf/fontes/Inter-*.ttf — os templates usam @font-face { src: url('fontes/Inter-Regular.ttf') }. Onde estão essas fontes? No backup (se sob backend/) ou fora? Se o gerador espera backend/pdf/fontes/, entra. Se estiverem em outro lugar (ex.: /usr/share/fonts), não.
+
+static/ — os logos — base_relatorio.html usa src="static/logo_sei_1.png". Onde estão? Provavelmente backend/pdf/static/ ou backend/static/. Se sob backend/, entra. Se na raiz, entra (não é excluído). ✓ Mas se estiverem em /app/static/ no container... não sei.
+
+Banco PostgreSQL — os dumps estão no backup. Na nova máquina, criar container, criar bancos vazios, pg_restore. Mas o dump pode referenciar extensões (unaccent! vi unaccent(pa2.nome_paciente) em várias queries). Se o dump inclui a criação da extensão, ok; se não, precisa criar manualmente: CREATE EXTENSION unaccent.
+
+Extensões PostgreSQL — unaccent (mencionado), provavelmente. Pode ter outras. O dump com -Fc (formato custom) preserva extensões se estavam no DB original.
+
+O que mais está fora do projeto? Arquivos de configuração do sistema operacional, cron, systemd, etc.
+
+Resumo da resposta:
+
+Estruturalmente sim (código + bancos + schema + scripts + README) — o backup é quase self-contained.
+
+Pré-requisitos na nova máquina: Docker + container postgres_cenps rodando (via docker-compose.yml), Python 3.11+, Node 18+, 7z.
+
+Pontos que podem falhar:
+
+Container PostgreSQL — o docker-compose.yml está no backup; ele precisa conseguir subir o container com o mesmo nome postgres_cenps (para o pg_restore funcionar). O LEIA-ME assume isso.
+Extensões PostgreSQL (unaccent) — o dump deve incluir, mas verificar.
+Fontes Inter + logos — se estiverem fora do projeto (fora do --exclude), entram; se estiverem em /usr/share ou no container, não entram.
+.env — se existirem (raiz ou frontend/), entram (não são excluídos). Se houver credenciais em variáveis do shell (fora de arquivo), não entram.
+Firebird — o .fdb está no backup, mas para rodar o Firebird legado precisa do Firebird instalado/serviço. Se o sistema "novo" não usa Firebird em runtime, ok; se usa, precisa Firebird.
+pgdata/ não entra (excluído). Isso é bom — os dados vão via dump, não via volume bruto.
+node_modules, venv — não entram (excluídos). npm install + pip install -r geram.
+O que não está no backup e pode faltar:
+
+Firebird instalado (se runtime precisar)
+
+Configurações da máquina (Docker configurado, portas)
+
+Possivelmente fontes Inter / logos se estiverem fora do projeto (preciso verificar onde estão)
+
+Senhas/segredos fora de arquivo (variáveis de ambiente da máquina)
+
+Como saber com certeza:
+
+Rápido:
+
+bash
+cd ~/projetos/cenps && \
+ls -la backend/pdf/ && \
+ls -la backend/pdf/fontes/ 2>/dev/null && \
+ls -la backend/pdf/static/ 2>/dev/null && \
+find . -name "*.ttf" -not -path './frontend/*' -not -path './node_modules/*' 2>/dev/null && \
+find . -name "logo*" -not -path './frontend/*' -not -path './node_modules/*' 2>/dev/null && \
+ls -la .env* frontend/.env* 2>/dev/null
+Isso me diz onde estão fontes/logos (que o PDF usa) e se há .env — para confirmar que estão sendo incluídos.
+
+Resposta direta: sim, com ressalvas. Estrutura de código + bancos + schema + scripts + README vão. Mas o "do zero numa máquina vazia" tem pré-requisitos que o backup não instala (Docker, Python, Node, container Postgres) e algumas dependências que precisam ser verificadas (extensões PG, fontes, logos, .env).
+
+Deixa eu montar uma resposta clara, honesta, sem enrolação. O usuário perguntou "pergunta rápida" — então a resposta deve ser direta mas completa o suficiente para ele decidir se o backup basta.
+
+Vou responder:
+
+Resposta curta — "sim, quase — com ressalvas".
+
+O que está garantido (lista).
+
+O que NÃO está e precisa estar na nova máquina (Docker + postgres_cenps, Python, Node, 7z).
+
+O que precisa ser verificado (3-4 itens que podem quebrar).
+
+Comando para eu verificar os pontos críticos antes de ele confiar no backup.
+
+Não vou fazer patch agora — só diagnóstico. O usuário perguntou uma dúvida, não pediu patch.
+
+Resposta curta: sim, com 5 ressalvas
+O backup é estruturalmente completo (código + bancos + schema + scripts + LEIA-ME), mas "do zero numa máquina vazia" tem pré-requisitos que o backup não instala e 3–4 pontos que precisam ser confirmados antes de confiar nele como único artefato.
+
+O que o backup garante (vai tudo)
+✅ Código do frontend (React/Vite/TS) — sem node_modules
+
+✅ Código do backend (FastAPI + backend/pdf/ + templates)
+
+✅ main.py, requirements.txt, docker-compose.yml, 01_ddl_dbeaver.sql, todos os .sh
+
+✅ Dumps dos 2 bancos (legado_clips_20260921, novo_db_cenps_20260921)
+
+✅ schema.sql regenerado no momento
+
+✅ Firebird .fdb (se você responder s)
+
+✅ bkp/scripts/*.py históricos
+
+✅ LEIA-ME.txt com passo a passo de restauração
+
+✅ MANIFEST_CODIGO.txt (auditoria)
+
+O que não está no backup (precisa na nova máquina)
+Item	Onde	Por quê
+Docker + Docker Compose	Instalar no sistema	O script usa docker exec postgres_cenps ... — sem isso, os bancos não restauram
+Container postgres_cenps rodando	docker-compose up -d (o docker-compose.yml está no backup)	O pg_restore do LEIA-ME assume esse container com o nome exato
+Python 3.11+	Instalar no sistema	python3 -m venv venv + pip install -r requirements.txt (o LEIA-ME já documenta)
+Node 18+	Instalar no sistema	npm install (o LEIA-ME já documenta)
+7z (p7zip-full)	Instalar no sistema	Para descompactar o .7z
+Firebird (serviço)	Se o sistema em runtime usa Firebird	O .fdb está no backup, mas rodar o Firebird precisa do serviço instalado. Se o sistema novo só usa PostgreSQL em runtime, não precisa
+4 pontos que precisam ser confirmados (podem quebrar a restauração)
+1. Extensões PostgreSQL — unaccent
+As queries dos relatórios usam unaccent(pa2.nome_paciente) (vi em sem-responsavel, pa-mantido, etc.). Se o dump -Fc do novo_db_cenps_20260921 não incluiu CREATE EXTENSION unaccent (porque a extensão foi criada depois do dump ou fora do schema), o pg_restore restaura os dados mas as queries quebram com function unaccent(text) does not exist. Como confirmar: depois do restore, docker exec postgres_cenps psql -U postgres -d novo_db_cenps_20260921 -c "\dx" — deve listar unaccent.
+
+2. Fontes Inter + logos
+Os templates (base_relatorio.html) usam:
+
+text
+@font-face { src: url('fontes/Inter-Regular.ttf') }
+<img src="static/logo_sei_1.png">
+Se essas fontes/logos estiverem em backend/pdf/fontes/ e backend/pdf/static/, entram no backup (não estão nos --exclude). Se estiverem em /usr/share/fonts/ (sistema) ou dentro do container Docker, não entram — e os PDFs saem com fontes fallback / logos quebrados. Não sei onde estão — precisa verificar.
+
+3. .env e segredos
+Se o projeto usa .env (raiz ou frontend/.env), eles entram (não estão nos --exclude). Mas se houver variáveis de ambiente do shell (ex.: export JWT_SECRET=... no .bashrc), não entram — a nova máquina fica sem. Precisa conferir se o main.py ou o frontend dependem de variáveis fora de arquivo.
+
+4. pgdata/ não vai — e isso é intencional
+Você tem um pgdata/ no projeto (vi no find — Permissão negada). Ele foi excluído do backup (correto — é o volume bruto do Postgres, restaurar via dump é mais limpo). Se a nova máquina já vai subir um container novo, ok. Se não for usar dump e sim copiar pgdata/, aí perde — mas é o caminho errado de qualquer forma.
+
+Comando rápido para verificar os 3 pontos críticos
+bash
+cd ~/projetos/cenps && \
+echo "=== fontes e logos do backend/pdf ===" && \
+find backend/pdf -name "*.ttf" -o -name "logo*" -o -name "*.png" 2>/dev/null && \
+echo "=== .env (raiz + frontend + backend) ===" && \
+ls -la .env* frontend/.env* backend/.env* 2>/dev/null || echo "(nenhum .env)" && \
+echo "=== extensão unaccent no banco novo ===" && \
+docker exec -i postgres_cenps psql -U postgres -d novo_db_cenps_20260921 -tAc "SELECT extname FROM pg_extension" 2>/dev/null | sort
+Resultado esperado:
+
+fontes/logos → listados sob backend/pdf/... (aí estão no backup) OU ausentes (aí ficam fora e a restauração perde)
+
+.env → se houver, confirmar que não são segredos reais (ou que é ok levá-los)
+
+unaccent → se não aparecer na lista, o dump não leva a extensão e a restauração quebra nas queries
+
+Me manda a saída desse comando — aí eu digo com certeza "o backup basta" ou "precisa incluir mais X".
+
+maltos@lubdev:~/projetos/cenps$ cd ~/projetos/cenps && \   
+echo "=== fontes e logos do backend/pdf ===" && \
+find backend/pdf -name "*.ttf" -o -name "logo*" -o -name "*.png" 2>/dev/null && \
+echo "=== .env (raiz + frontend + backend) ===" && \
+ls -la .env* frontend/.env* backend/.env* 2>/dev/null || echo "(nenhum .env)" && \
+echo "=== extensão unaccent no banco novo ===" && \
+docker exec -i postgres_cenps psql -U postgres -d novo_db_cenps_20260921 -tAc "SELECT extname FROM pg_extension" 2>/dev/null | sort
+=== fontes e logos do backend/pdf ===
+backend/pdf/static/logo_sei_2.png
+backend/pdf/static/logo_sei_1.png
+backend/pdf/static/logo.png
+backend/pdf/fontes/Inter-Regular.ttf
+backend/pdf/fontes/Inter-SemiBold.ttf
+backend/pdf/fontes/Inter-Bold.ttf
+backend/pdf/fontes/Inter-Medium.ttf
+=== .env (raiz + frontend + backend) ===
+-rw-rw-r-- 1 maltos maltos 35 Sep 15 16:27 .env
+-rw-rw-r-- 1 maltos maltos 35 Sep 15 16:31 frontend/.env
+-rw-rw-r-- 1 maltos maltos 35 Sep 15 16:31 frontend/.env.example
+(nenhum .env)
+=== extensão unaccent no banco novo ===
+pg_trgm
+plpgsql
+unaccent
+maltos@lubdev:~/projetos/cenps$
+The user is asking about whether the backup is complete enough to restore on a fresh machine. Let me analyze the results:
+
+Fontes e logos → All found under backend/pdf/static/ and backend/pdf/fontes/ — these WILL be included in the backup (not in the exclude list)
+
+.env files → Found at .env (raiz) and frontend/.env — these WILL be included (not in exclude list). But there's a subtle issue: .env files might contain secrets. Actually, the fact they exist and are small (35 bytes) — probably just config vars. Also frontend/.env.example exists — that's the template.
+
+unaccent → Present! Along with pg_trgm and plpgsql. Good news.
+
+So all 3 critical points are OK. Let me confirm and give the final verdict:
+
+✅ Fonts/logos: in backend/pdf/ → will be in backup
+
+✅ .env files: will be in backup (but should verify they don't contain sensitive secrets, or that it's ok to carry them)
+
+✅ unaccent extension: present in the new DB → pg_dump -Fc will include CREATE EXTENSION unaccent in the dump (since it's a database-level object)
+
+Wait — actually, pg_dump -Fc typically does NOT include CREATE EXTENSION by default? Let me think. Actually, pg_dump does include extensions — it emits CREATE EXTENSION IF NOT EXISTS in the dump. But there's a nuance: pg_dump includes the extension itself, but only if it's not a "system" extension. unaccent, pg_trgm are contrib extensions — they ARE included in pg_dump output.
+
+Actually, let me double-check. In PostgreSQL, pg_dump behavior with extensions:
+
+By default, pg_dump includes CREATE EXTENSION statements for extensions
+
+If the extension's objects were added by the extension itself, they're not dumped individually — only the CREATE EXTENSION call is
+
+If the extension has objects added by the user, those are dumped separately
+
+So yes — unaccent will be in the dump. Good.
+
+So the answer is: YES, the backup is complete. All the critical items are present.
+
+But there are still prerequisites the backup doesn't install:
+
+Docker + Docker Compose
+
+Container postgres_cenps running (with the docker-compose.yml in the backup)
+
+Python 3.11+
+
+Node 18+
+
+7z
+
+And a few "gotchas" to be aware of:
+
+The container name must be postgres_cenps exactly
+
+Environment: the .env files are in the backup (need to verify no secrets that shouldn't travel)
+
+The main.py might expect certain env vars — check .env content (35 bytes, tiny, probably just one variable like DATABASE_URL=...)
+
+The pgdata/ is NOT in the backup — that's fine, the dump covers it
+
+Let me also mention the backup is .7z — user needs 7z on the new machine.
+
+So the verdict: YES, the backup is sufficient to restore from zero, provided the new machine has the prerequisites (which the LEIA-ME documents). All the "structural" items that could fail are now confirmed OK.
+
+But let me also verify — the backup script itself, bkp_projeto_cenps.sh will be in the backup (it copies everything except excluded). So the new machine gets it too, which is nice — it can even do backups from there.
+
+Let me write a concise, clear answer.
+
+Actually — one thing I want to flag: the .env at the root is 35 bytes. That's TINY. Could just be something like DATABASE_URL=... or VITE_API_URL=.... Let me mention that the user should verify the content isn't sensitive, or just be aware it travels. Also, .env might have credentials — if the new machine is on a different network/host, the DATABASE_URL might reference localhost which would work if postgres is local (which it will be via docker).
+
+Also — important — the .env might contain DB_PASSWORD or similar. If the new machine uses a different password, the dump restores the password (it's in the dump data). So the .env might need to be recreated/aligned with what's in the dump. But if the dump has the user/pass baked in, and the .env points to the same, it works.
+
+Actually, pg_dump -Fc dumps the roles/users if --no-owner is not set. But typically pg_dump doesn't dump roles (roles are cluster-level, not database-level). So if the app user was created at the cluster level, the new machine needs to create it. But wait — the script uses PG_USER="postgres" for dumps, and pg_dump -Fc with -U postgres... hmm, it might not dump roles.
+
+Actually, pg_dump does NOT dump roles/users. Those are cluster-level (pg_dumpall --roles-only would). So if the app connects with a specific user (not postgres), the new machine needs that user created. But if the app connects as postgres (which is common for small projects), it's fine.
+
+Let me not go too deep into this — the user asked "can I put the system from zero on a fresh machine", and the honest answer is:
+
+YES, structurally it's complete. But:
+
+Prerequisites must be installed (documented in LEIA-ME)
+
+The .env files (35 bytes) are included — verify they don't contain secrets
+
+Check if the app user is postgres or a custom one — if custom, the new machine needs the role created before restore
+
+Let me give a clear, layered answer.
+
+Actually, one more thing to check: does the .env at root have credentials? If the app uses postgres as user (not a custom one), then the only prerequisite is the role exists (which it will, since postgres is the superuser created by docker-compose up). If the app uses a custom user, then the new machine needs that role created manually.
+
+Let me suggest the user run cat .env and cat frontend/.env — if they show a password, remind them. Also suggest \du to see the roles.
+
+Let me structure the answer:
+
+Verdict: yes, structurally complete — all 3 critical points confirmed OK
+
+Confirmation table — fonts/logos in backup, .env in backup, unaccent in dump
+
+What's NOT in the backup (prerequisites to install manually on the new machine)
+
+Two things to double-check before trusting it (.env contents + roles)
+
+The restoration flow — reference LEIA-ME, but add the "install prerequisites" step before
+
+Test recommendation — test restoration on a temp directory or on another machine before you need it
+
+Let me write this concisely.
+
+Resposta: sim, estruturalmente está completo ✅
+Os 3 pontos críticos que eu tinha levantado estão todos OK:
+
+Ponto	Resultado	O que significa
+Fontes + logos	backend/pdf/static/*.png (3) + backend/pdf/fontes/Inter-*.ttf (4) — todos dentro de backend/pdf/	Entram no backup (não estão nos --exclude). PDFs saem com fonte/logo corretos na nova máquina
+.env	.env (raiz, 35 B) + frontend/.env (35 B) + .env.example	Entram no backup (não estão nos --exclude). App acha a config
+unaccent	Presente no novo_db_cenps_20260921 (junto com pg_trgm, plpgsql)	pg_dump -Fc inclui CREATE EXTENSION unaccent — o pg_restore recria a extensão. Queries com unaccent(...) funcionam
+O que o backup não traz (pré-requisitos da máquina nova)
+Isso é documentado no LEIA-ME dentro do archive, mas vale frisar:
+
+Item	Como resolver na nova máquina
+Docker + Compose	Instalar (apt install docker.io docker-compose ou similar)
+Container postgres_cenps rodando	docker-compose up -d (usa o docker-compose.yml que está no backup). Nome exato: postgres_cenps
+Python 3.11+	Instalar; depois python3 -m venv venv && pip install -r requirements.txt
+Node 18+	Instalar; depois npm install
+7z (p7zip-full)	Para descompactar o .7z
+Firebird (serviço)	Só se o sistema em runtime usa Firebird. Se o novo sistema só usa PostgreSQL, o .fdb (que vai no backup) é só arquivo morto
+Dois pontos que não consigo confirmar sem rodar mais um comando
+1. Conteúdo do .env — 35 bytes é bem pequeno. Provavelmente é 1 variável só (ex.: DATABASE_URL=...). Mas como ele viaja dentro do backup, vale saber o que é:
+
+bash
+cd ~/projetos/cenps && cat .env && echo "---" && cat frontend/.env
+Se for só URL local (ex.: postgresql://postgres:postgres@localhost:5432/novo_db_cenps_20260921), ok — na nova máquina funciona. Se tiver senha custom, o dump não traz roles (só o banco) — a nova máquina precisa do mesmo role criado antes do pg_restore.
+
+2. Qual usuário o app usa no banco — se for postgres (superuser criado pelo Docker), o restore funciona direto. Se for um user custom (ex.: cenps_app), o pg_dump -Fc não inclui CREATE ROLE — o restore vai falhar em "role does not exist". Confira com:
+
+bash
+docker exec -i postgres_cenps psql -U postgres -tAc "SELECT rolname FROM pg_roles WHERE rolcanlogin" | sort
+Se aparecer só postgres (e talvez replication), o app usa postgres — restore direto. Se aparecer um user do projeto, ele precisa ser criado antes (comando CREATE ROLE no LEIA-ME).
+
+Fluxo de restauração (ordem correta)
+Instalar pré-requisitos (Docker, Python, Node, 7z)
+
+7z x cenps_AAAAMMDD_HHMMSS.7z em ~/projetos/ → cria ~/projetos/cenps/
+
+cd ~/projetos/cenps && docker-compose up -d → sobe postgres_cenps
+
+Se user custom: criar role no Postgres
+
+Restaurar os 2 dumps (legado_clips_20260921 + novo_db_cenps_20260921) — comandos no LEIA-ME
+
+Backend: python3 -m venv venv && pip install -r requirements.txt && uvicorn main:app --reload
+
+Frontend: npm install && npm run dev
+
+Verificar: /openapi.json responde; abrir uma tela que gera PDF (ex.: /relatorios/situacao-pacientes) — se sair PDF com logo e fonte corretos, a restauração está completa
+
+Veredito
+Sim — o backup gerado agora é autossuficiente para a nova máquina, desde que os pré-requisitos do LEIA-ME sejam instalados e os 2 pontos acima (.env + roles) sejam conferidos antes.
+
+Se você quiser testar de verdade antes de precisar: rode a restauração numa VM/Docker novo (ou apague o postgres_cenps atual em outro host), seguindo o LEIA-ME do zero. É o único jeito de ter 100% de certeza — e não custa nada comparar com o que está rodando hoje.
+
+Se os dois comandos acima (.env + \du) confirmarem "só postgres" + "URL local simples", o backup está pronto pra uso. Me manda a saída se quiser que eu dê o veredito final.
+
+maltos@lubdev:~/projetos/cenps$ cd ~/projetos/cenps && cat .env && echo "---" && cat frontend/.env
+VITE_API_URL=http://localhost:8000
+---
+VITE_API_URL=http://localhost:8000
+maltos@lubdev:~/projetos/cenps$ 
+
+
+
+maltos@lubdev:~/projetos/cenps$ docker exec -i postgres_cenps psql -U postgres -tAc "SELECT rolname FROM pg_roles WHERE rolcanlogin" | sort
+postgres
+maltos@lubdev:~/projetos/cenps$
+The user is confirming the two remaining points. Both .env files just contain VITE_API_URL=http://localhost:8000 (no secrets), and the only login role is postgres (superuser). So the backup is fully self-sufficient.
+
+Let me give a clear, concise final verdict.
+
+Veredito final: ✅ backup autossuficiente
+Os dois pontos que faltavam confirmar:
+
+Ponto	Resultado	Significado
+.env	VITE_API_URL=http://localhost:8000 (idêntico nos dois)	Sem segredos. É só a URL da API para o frontend. Na nova máquina funciona direto — o backend já sobe em localhost:8000
+Roles de login	só postgres	O pg_dump -Fc não precisa de CREATE ROLE — o app usa o superuser padrão do container. pg_restore funciona sem passo extra
+Resposta final à pergunta original
+Sim, com esse backup você restaura o sistema do zero em uma máquina que não tem nada dele, desde que siga o LEIA-ME (que vai dentro do archive):
+
+Instalar pré-requisitos do sistema (Docker, Python 3.11+, Node 18+, p7zip)
+
+7z x cenps_AAAAMMDD_HHMMSS.7z em ~/projetos/ → cria ~/projetos/cenps/
+
+cd ~/projetos/cenps && docker-compose up -d → sobe postgres_cenps
+
+Restaurar os 2 dumps (comandos no LEIA-ME — sem passo de role, porque só existe postgres)
+
+Backend: python3 -m venv venv && pip install -r requirements.txt && uvicorn main:app --reload --port 8000
+
+Frontend: npm install && npm run dev
+
+Verificar: gerar um PDF (ex.: /relatorios/situacao-pacientes) — se sair com logo UFU e fonte Inter, está tudo certo
+
+O que o backup contém: código do backend (incluindo backend/pdf/ — router, gerador, 12 templates, fontes Inter, logos), frontend, main.py, requirements.txt, docker-compose.yml, dumps dos 2 bancos com extensão unaccent, schema.sql, .env + .env.example, scripts .sh, bkp/scripts/*.py, MANIFEST_CODIGO.txt, LEIA-ME e log.
+
+O que o backup não contém (mas o LEIA-ME lista): Docker, Python, Node, 7z, e o container postgres_cenps rodando — são pré-requisitos da máquina, não do projeto.
+
+Uma ressalva que vale registrar
+O .env não é segredo hoje, mas o dia em que alguém puser um JWT_SECRET=... ou DATABASE_URL=postgresql://user:senha@... nele, o backup vai passar a carregar segredo dentro do archive (sem proteção). Quando isso acontecer, o certo é:
+
+Excluir .env do backup (adicionar --exclude='./.env' + --exclude='./frontend/.env' no backup_backend), e
+
+Incluir só .env.example — o operador preenche na nova máquina
+
+Hoje não é problema (35 bytes, URL local). Só deixo anotado para o futuro.
+
+Resumo: o backup está pronto para restauração total. Rodou ./bkp_projeto_cenps.sh (nível 2, Firebird/Frontend/Backend = s), o .7z gerado é o artefato único que você leva para qualquer máquina limpa.
+
+estou tentando pela terceira vez, mas não está dando certo. O arquivo compactado não abre e até o log é corrompido. Ele está demorando muito mais que o comum.
+
+Estou fazendo novamente para te mandar o retorno no terminal, já que o log não está funcionando. ele nem abre mais. (backup_projeto.log)
+
+Uma ressalva que vale registrar - certo, estou ciente dessa e outra questões de segurança, como mudar a senha do banco e não deixar masterkey, entre outra coisas. Isso será feito depois dos testes, antes de colocar em produção.
+
+Agora na terceira tentativa, com o retorno que te enviei, pelo menos gerou o arquivo.
+Mas o log ainda corrompido. Como poderei tê-lo novamente?
+
+Como vou saber se meu back-up está ok?
+Let me analyze this carefully.
+
+The user is having problems with backup:
+
+Third attempt - the file was generated (17M)
+
+But the log is corrupted (backup_projeto.log)
+
+Backup is taking much longer than usual
+
+They want to know:
+
+How to recover the log
+
+How to know if the backup is OK
+
+Looking at the log:
+
+Everything ran (dumps, firebird, frontend, backend)
+
+BUT: ❌ CRÍTICO FALTANDO: requirements.txt — the backup aborted!
+
+❌ 1 arquivo(s) crítico(s) faltando — ABORTANDO.
+
+YET it continued to: schema regen, manifest, IA context, LEIA-ME, compact
+
+And at the end: ✅ Verificação pós-backup OK (6 arquivos críticos presentes) — but the 6 critical files in post-backup check don't include requirements.txt!
+
+So there's a bug:
+
+requirements.txt is missing from the project (user deleted it? moved?) — but the script checks for it in backup_backend
+
+The backup_backend returns 1 (failure), but the script continues anyway (no exit on error)
+
+The post-backup verification doesn't check requirements.txt — inconsistent
+
+Wait, why is requirements.txt missing? Let me check... maybe it moved to backend/requirements.txt?
+
+Actually wait — the original backup_backend had requirements.txt in the list. New backup_backend also has it in criticos. If the file doesn't exist in the project root, that's why it's "missing".
+
+But the user said "O arquivo compactado não abre e até o log é corrompido" — the compressed file doesn't open AND the log is corrupted.
+
+About the log being corrupted: the log is appended with tee -a "$LOG_FILE". But the log file is in bkp/ and gets copied to the archive at the end via cp "$LOG_FILE" "$STAGE_DIR/cenps/backup_projeto.log".
+
+Hmm, the log shouldn't be corrupted by that. Unless...
+
+Wait, look again: log "✅ BACKUP CONCLUÍDO" and then echo "============================================================" >> "$LOG_FILE". These happen AFTER compactar_tudo. So the log lines after compaction aren't in the archive.
+
+But that wouldn't corrupt the log.
+
+Let me think about the file not opening. 17M with 7z a -t7z -mx=9 — maybe the file is incomplete? The line:
+
+text
+✅ Arquivo único criado: /home/maltos/projetos/cenps/bkp/cenps_20261218_134532.7z (17M)
+✅ Verificação pós-backup OK (6 arquivos críticos presentes)
+says 17M was created and verified.
+
+But wait — the previous backups were probably much bigger (dumps are 3.3M each = 6.6M, firebird 51M, frontend 25M, backend 318M). Yet 7z compressed all this to 17M?? That seems suspicious. 318M of backend source → 17M compressed? Well, LZMA2 at max level CAN compress text very well. But 318M is a lot for source code — wait, 318M is the backend code INCLUDING the 1413 files and all the .bkp_* preserved. That's a lot of backup files.
+
+Actually wait — 318M for backend? That seems very high for source code. Let me think: the .bkp_* files can be huge if there are many, and backend/pdf/templates/.bkp_ especially — there were like 11 backups of grade_ocupacao alone. Each is small (~5-15K). But total 1413 files at 318M — that averages ~225K per file. Hmm.
+
+Oh! --exclude='./legado_novo_*.fdb' in backend — that's excluded. Good.
+
+Wait — maybe datacenps is not excluded? No wait, --exclude='./datacenps' is there.
+
+Hmm, but wait — --exclude='./bkp' is there, which excludes the bkp folder (containing old 7z backups). But cenps_*.7z files are in bkp/ — they would be inside bkp/ which is excluded. Good.
+
+But wait — 318M... frontend/bkp/ gets included in frontend (backup_frontend only excludes node_modules, dist, .vite, .bak., *.bkp, frontend.zip). But frontend/bkp/ would be included. However, bkp/ in project root is excluded from backup_backend, so backend/... shouldn't include bkp.
+
+Actually I think 318M might be from frontend/ being included? No — --exclude='./frontend' is there.
+
+Wait, the log says: Backend + scripts + configs copiados (1413 arquivo(s), tamanho: 318M). So 1413 files = 318M in backend copy. That's the project root MINUS frontend, bkp, datacenps, etc.
+
+What could be 318M? Let me think:
+
+backend/ — source code, small
+
+scripts/ — small
+
+main.py — small
+
+.venv or venv — excluded
+
+venv — excluded
+
+.git — excluded
+
+pgdata — excluded
+
+Firebird .fdb — excluded
+
+What's left?
+
+Maybe there's something ELSE in the root that's big. Or in backend/ specifically.
+
+Hmm, wait — I don't see venv in the exclude list for backend. Let me re-read the patch:
+
+text
+--exclude='./node_modules'
+--exclude='./frontend'
+--exclude='./venv'
+--exclude='./.venv'
+--exclude='__pycache__'
+--exclude='*.pyc'
+--exclude='*.pyo'
+--exclude='./.git'
+--exclude='./pgdata'
+--exclude='./bkp'
+--exclude='./datacenps'
+--exclude='./DNA_BANCO_FIREBIRD'
+--exclude='./legado_novo_*.fdb'
+--exclude='./*.log'
+--exclude='./.DS_Store'
+--exclude='./Thumbs.db'
+So venv/.venv ARE excluded. Hmm.
+
+But __pycache__ is only excluded if it's directly in root — --exclude='__pycache__' matches ANY depth actually (tar excludes by pattern, matches basename if no leading /). So that's OK.
+
+Hmm, 318M/1413 = ~225K per file. What could be so heavy?
+
+datacenps/ — has 17122026_02.txt (527K) and others — excluded
+
+Something in backend/ — 12 templates x ~5-15K + backups
+
+backend/pdf/static/ — 3 PNGs, small
+
+backend/pdf/fontes/ — 4 TTF fonts, maybe 1-2M total
+

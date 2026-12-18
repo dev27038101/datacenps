@@ -1,0 +1,696 @@
+So 7z t bkp/cenps_*.7z expanded to ALL files matching bkp/cenps_*.7z (there are dozens of them from months ago). 7z processes only the first file when given multiple? Or processes each in turn? Looking at output — it shows "Path = bkp/cenps_20260928_163245.7z" and "Files: 0" — that's suspicious. The archive from Sep 28 might be empty or corrupt!
+
+Wait, actually — the user's glob expanded to multiple files, and 7z test shows results for the FIRST file only. But the summary says "Files: 0, Size: 0, Compressed: 12426915". That means the archive has 0 files but 12M compressed? That's weird.
+
+Actually looking again — the compressed 12426915 = 12.4M, which matches the file size of cenps_20260928_163245.7z. But "Files: 0" — that suggests either:
+
+The archive is empty (just headers)
+
+Or 7z test with multiple files treats it differently
+
+Actually the "No files to process" message suggests 7z opened the archive, but couldn't find anything to test. This could be a 7z quirk with .7z files that are actually empty or malformed.
+
+Hmm but the file is 12M... so there's data. Let me look at the listing from Dec 18:
+
+text
+-rw-rw-r-- 1 maltos maltos 17M Dec 18 13:49 bkp/cenps_20261218_134532.7z
+The archive the user just generated IS 17M. So it has content. The 7z test with glob picked the Sep 28 one (first alphabetically) and it might be... wait no, alphabetically cenps_20260928 comes before cenps_20261218, so the Sep 28 one is first. And it may be corrupt or unreadable.
+
+But the user said "o arquivo compactado não abre e até o log é corrompido". Hmm.
+
+Wait, maybe the user is trying to open the wrong file. The one from 20260928 (Sep 28) — maybe it's damaged. Let me check:
+
+bash
+7z t bkp/cenps_20260928_163245.7z
+To test only that file.
+
+Actually — the user said 3 times they ran the backup, and the last one generated cenps_20261218_134532.7z (17M). They said "pelo menos gerou o arquivo". So the file exists, 17M. But they can't open it?
+
+Hmm, but the CRC test they ran didn't test the Dec 18 file — it tested the Sep 28 file (first in glob). Need to test Dec 18 specifically.
+
+Also, the reason "the file doesn't open" — maybe they're trying to open backup_projeto.log (which is 279K, maybe corrupted from accumulated runs)? Or they're trying to open the .7z and the specific 7z is corrupt?
+
+Let me focus on what needs to be done:
+
+A. Confirm requirements.txt doesn't exist → decide what to do:
+
+Option 1: Remove it from critical list (it never existed)
+
+Option 2: Create requirements.txt (list Python deps explicitly)
+
+The LEIA-ME has pip install fastapi uvicorn psycopg2-binary python-jose passlib bcrypt python-multipart — a good start. But there might be more (WeasyPrint, etc). Need to check.
+
+Actually — WeasyPrint is in the requirements (used by backend/pdf/gerador.py). So pip install weasyprint is needed. This is NOT in the LEIA-ME! So the LEIA-ME is incomplete.
+
+B. Investigate 318M — need du on root subdirs to find what's large
+
+C. Fix the log — timestamp is fixed, log accumulates. Need:
+
+log() should use fresh date each call
+
+Use a per-run log file (rotated) or truncate at start
+
+Add set -o pipefail and proper error handling
+
+D. Fix the "ABORTANDO" that doesn't abort — add exit 1 when backup_backend returns 1
+
+E. Fix post-7z check to match backend check (add requirements.txt or remove it from critical)
+
+F. Fix 7z test confusion — the glob picks multiple files. Need to test the specific file:
+
+bash
+7z t bkp/cenps_20261218_134532.7z
+Let me also look at the actual zip result — the user showed the output of 7z l with details of directory structure. It showed cenps/backend/pdf/templates etc. So the Dec 18 archive DOES have content. The "No files to process" was from the Sep 28 archive test, not the Dec 18 one.
+
+Wait but the user says "o arquivo compactado não abre". Maybe they're trying to open bkp/cenps_*.7z which picks the Sep 28 (old, possibly corrupt). Or they're opening the 17M Dec 18 file but 7z is complaining?
+
+Let me have them test specifically the Dec 18 file.
+
+Also — 279K for log is not huge. But if the log file is "corrompido" — maybe it's accumulating from 3 runs of the same day (Dec 18) plus months of runs. The old runs used tee -a too, so it accumulates. 279K might be fine.
+
+Actually — re-reading: "até o log é corrompido". Maybe when they try to open it in an editor, it's slow or shows weird characters. Or maybe the log is so large that it takes forever.
+
+Actually 279K is not that large. Should open fine.
+
+Let me think about what could be "corrupted" in the log. Maybe there are binary bytes in it? Or null bytes?
+
+Or maybe the timestamp being fixed makes it look like one giant line? Let me check — no, each line has [YYYY-MM-DD HH:MM:SS], but all the same. So they might see the log and think "why are all lines from the same second?" But it's readable.
+
+OK let me draft the response:
+
+Diagnosis summary:
+
+requirements.txt never existed → it's in the critical list by mistake. The script says "ABORTANDO" but continues → false positive in post-check (which doesn't check it).
+318M — need to find what's large. du on root.
+Log — accumulating 3 runs × months. Timestamp fixed. Not really corrupted.
+7z test — glob expanded to multiple files; the Sep 28 one might be bad. Need to test specific file.
+What to run to diagnose:
+
+du -sh * on root (excludes by pattern) to find 318M
+
+7z t bkp/cenps_20261218_134532.7z to test the specific file
+
+head -20 bkp/backup_projeto.log to see if it's actually readable
+
+Check if WeasyPrint is in the LEIA-ME pip line (it's not)
+
+What to fix:
+
+Decide about requirements.txt — options:
+a) create it now (generate from pip freeze in venv, or write minimal)
+b) remove from critical list, add pip install instructions to LEIA-ME (with weasyprint, etc.)
+exit 1 on backend failure
+Log: date per call, rotate file, truncate at start
+Include requirements.txt in post-7z check OR remove from critical list — match the two lists
+--exclude='venv' (no ./) for depth-agnostic — need to be careful not to exclude legitimate files named venv (rare)
+Fix --exclude='./frontend' — should be working; verify what's actually 318M
+Wait — about --exclude='./frontend': the "Backend + scripts + configs copiados (1413 arquivo(s), tamanho: 318M)" — could frontend/ NOT be excluded? Let me look at what tar did...
+
+Actually, I realize I should just check. Let me draft a diagnostic command:
+
+bash
+du -sh * 2>/dev/null | sort -hr
+That shows what's big in root. Then compare with excluded patterns.
+
+Also need to check — is the archive from Dec 18 actually readable? Let me have them test it specifically.
+
+And what about the "corrupted log"? Let me have them check.
+
+Let me draft the response now. Focus should be:
+
+Explain what happened (requirements.txt missing → false positive; 318M mystery; log confusion)
+Diagnostic commands (2-3 quick ones)
+Then patch
+Actually the user wants to know: "Como poderei tê-lo novamente?" (the log) and "Como vou saber se meu back-up está ok?" (validate backup).
+
+So focus on:
+
+How to recover/read the log (it's there, just accumulated + fixed timestamp)
+How to validate the backup (7z t on the right file)
+Diagnosis of the 318M and requirements.txt
+Patch after we understand
+Let me draft.
+
+Diagnóstico das 3 tentativas
+O que os dados mostram
+Achado	Significado
+requirements.txt não existe (o ls -la requirements* voltou vazio)	Nunca existiu no projeto. Foi colocado por engano na lista de "críticos" do backup_backend desde o começo (na era do script antigo). É o motivo do "CRÍTICO FALTANDO: requirements.txt / ABORTANDO" — mas ele não abortou (falta o exit 1).
+backend/ tem 3 MB total (2,9M em pdf/, 8K em __pycache__)	Então o "318M / 1413 arquivos" não veio do backend/. Veio de outra pasta do projeto que não foi excluída. Precisamos descobrir qual.
+Log tem 279K	Não é "corrompido" — é acúmulo (tee -a soma todas as execuções desde sempre) + o $DATE é fixo no topo (todas as linhas têm 13:45:32, mesmo com execução de 3 min). Parece uma linha gigante.
+7z t bkp/cenps_*.7z pegou o primeiro da lista — cenps_20260928_163245.7z (Sep 28) — e mostrou No files to process / Files: 0 / Everything is Ok. Isso não é o arquivo de Dec 18. O de Dec 18 (cenps_20261218_134532.7z, 17M) não foi testado pelo glob.	
+Passo 1 — validar o backup de Dec 18 especificamente
+bash
+cd ~/projetos/cenps && \
+echo "═══ 7z t do arquivo de Dec 18 ═══" && \
+7z t bkp/cenps_20261218_134532.7z 2>&1 | tail -15 && \
+echo "═══ arquivos críticos presentes (Dec 18) ═══" && \
+7z l bkp/cenps_20261218_134532.7z 2>/dev/null | grep -E 'backend/pdf/(router|gerador)|main\.py|LEIA-ME\.txt|MANIFEST_CODIGO|frontend/src/main\.tsx|requirements' && \
+echo "═══ dumps + firebird (Dec 18) ═══" && \
+7z l bkp/cenps_20261218_134532.7z 2>/dev/null | grep -E 'cenps/(bd/|firebird/)'
+Se o 7z t disser Everything is Ok no Dec 18, o archive está íntegro. Se disser CRC Failed, aí sim há corrupção (e aí re-executamos depois dos fixes).
+
+Passo 2 — descobrir o que são os 318M
+bash
+cd ~/projetos/cenps && \
+echo "═══ Tamanho dos itens da raiz ═══" && \
+du -sh --max-depth=1 . 2>/dev/null | sort -hr | head -25
+Esperado: identificar o item grande (suspeitos: legado_novo_*.fdb, IA_CONTEXT_COMPLETO.txt, IA_CONTEXT_ATUAL.txt, scripts/, frontend/bkp/, datacenps/). Com o nome, eu ajusto o --exclude / a lógica.
+
+Passo 3 — checar o log (ele provavelmente é legível)
+bash
+cd ~/projetos/cenps && \
+echo "═══ primeiras 30 linhas ═══" && head -30 bkp/backup_projeto.log && \
+echo "═══ últimas 30 linhas ═══" && tail -30 bkp/backup_projeto.log && \
+echo "═══ tem bytes não-printable? ═══" && \
+grep -cP '[^\x00-\x7F]' bkp/backup_projeto.log
+Se head e tail mostrarem texto legível (mesmo com 13:45:32 repetido), não está corrompido — está acumulado (3 tentativas de hoje + meses de histórico). O grep de bytes não-printable diz se tem coisa estranha.
+
+O que precisa ser corrigido (patch depois do diagnóstico)
+requirements.txt — três opções; você decide:
+
+a) Criar requirements.txt agora (via pip freeze do venv, ou mínimo: fastapi, uvicorn, psycopg2-binary, python-jose, passlib, bcrypt, python-multipart, weasyprint, etc.)
+
+b) Remover da lista de críticos (o arquivo nunca existiu) e melhorar o LEIA-ME para listar tudo que precisa instalar
+
+c) Ambos (remover da lista + criar)
+
+⚠️ weasyprint não está no LEIA-ME — o backend/pdf/gerador.py usa (from weasyprint import HTML, CSS). Sem isso o PDF quebra em qualquer máquina nova. Precisa entrar no pip install do LEIA-ME.
+
+exit 1 no backup_backend quando falha — hoje imprime "ABORTANDO" mas continua; aí a compactação gera archive incompleto e o post-check dá falso positivo.
+
+Alinhar críticos do backup_backend e do compactar_tudo — hoje o primeiro checa 5, o segundo checa 6, e nenhum dos dois checa o mesmo requirements.txt.
+
+log() com date fresco + rotação do arquivo (novo backup_YYYYMMDD_HHMMSS.log por execução; backup_projeto.log vira symlink ou "último").
+
+--exclude='venv' (sem ./) etc. — para pegar backend/venv/ e similares em qualquer subnível.
+
+--exclude='./frontend/bkp' — a pasta frontend/bkp/ apareceu no du de 25M do frontend, então não é o problema dos 318M, mas vale excluir por consistência.
+
+Como recuperar o log
+O arquivo existe (bkp/backup_projeto.log, 279K, Dec 18 13:49). Não está corrompido — está acumulado. Leia com head -30 / tail -30 (como acima). O log do archive (Dec 18) também está lá:
+
+bash
+7z e -so bkp/cenps_20261218_134532.7z cenps/backup_projeto.log > /tmp/log_20261218.txt && \
+tail -50 /tmp/log_20261218.txt
+Como saber se o backup está ok (checklist final)
+bash
+cd ~/projetos/cenps && A=$(ls -t bkp/cenps_*.7z | head -1) && echo "Testando: $A" && \
+echo "═══ 1) CRC ═══" && 7z t "$A" 2>&1 | tail -5 && \
+echo "═══ 2) Estrutura ═══" && 7z l "$A" 2>/dev/null | grep -cE 'cenps/(backend|frontend|bd|firebird)' && \
+echo "═══ 3) Críticos ═══" && 7z l "$A" 2>/dev/null | grep -E 'cenps/(backend/pdf/router\.py|main\.py|LEIA-ME\.txt|MANIFEST_CODIGO\.txt|bd/.*\.dump)' | wc -l
+CRC → Everything is Ok
+
+Estrutura → count > 0 (tem cenps/backend/, cenps/frontend/, cenps/bd/, cenps/firebird/)
+
+Críticos → count = 4 (router, main, LEIA-ME, MANIFEST, dumps)
+
+Rode os 3 passos (validar Dec 18, du, head/tail do log) e me manda a saída. Com ela eu aplico o patch único corrigindo todos os 6 pontos e decidindo sobre requirements.txt (a/b/c — me diga sua preferência, ou eu sugiro c com pip freeze do venv).
+
+O que vê no log agora, já não é o original. Eu apaguei e copiei uma das últimas versões que tinha
+The user wants me to analyze the backup situation. Let me go through what I see:
+
+The backup archive from Dec 18 is OK - 7z t says "Everything is Ok"
+
+1415 files, 329MB uncompressed, 17MB compressed
+
+Critical files present: router.py, gerador.py, LEIA-ME.txt, MANIFEST_CODIGO.txt, main.py, frontend/src/main.tsx
+
+Dumps present: legado_clips (3.4M), novo_db_cenps (3.4M), firebird (53M)
+
+Why 329MB uncompressed? - Let me look:
+
+Firebird: 53M
+
+main.py + backups: ~3.4M
+
+router.py + backups: ~250KB
+
+frontend/src + frontend/bkp: ~25M (was mentioned as 24M)
+
+Backend itself: 3M
+
+That's ~84M... where are the other 245M?
+
+Wait - looking at the file list, we see lots of *.bkp_* files for router.py and main.py. Each one is a backup.
+
+main.py.bkp_* and main.py.bak_* - several of these, each ~425KB. 7 backups = ~3M
+
+router.py.bkp_* - 20+ backups, each growing up to 23KB. That's ~250KB total
+
+Still doesn't add up to 329M
+
+Hmm, but there are 1415 files. Where are the rest?
+
+Actually, looking again - "Size: 329958243" is the uncompressed total size. So there's ~329MB of stuff in there. Let me think about what could be big:
+
+Firebird: 53M
+
+Frontend with bkp: 25M
+
+main.py + backups: ~5M
+
+The *.bkp_* for templates (12 active templates + many backups): each template ~5-20KB, 50+ backups = ~500KB
+
+backend/pdf/fontes/: 4 font files, probably ~2M total
+
+backend/pdf/static/: 3 logos, probably ~200KB
+
+IA_CONTEXT_COMPLETO.txt - could be huge (this is the context file for AI)
+
+IA_CONTEXT_ATUAL.txt - generated each time
+
+scripts/ folder
+
+Wait - the critical list shows main.py is 426KB. But IA_CONTEXT_COMPLETO.txt is what I saw earlier - the "gerar_contexto_ia.sh" script is 209KB, and the context file could be many MB.
+
+Actually, looking at the sizes in the archive listing:
+
+cenps/firebird/legado_novo_20260921_20261218_134532.fdb = 53M
+
+Frontend = 24-25M
+
+main.py = 426KB
+
+router.py = 23KB (plus many backups)
+
+Hmm, that's ~85M. Where are the other 245M?
+
+Oh wait - I bet there's a lot of .bkp_* for the templates and everything. Let me count... actually I don't need to know exactly. The issue is it's 329MB uncompressed and 17MB compressed. That's actually a reasonable compression ratio for mostly text/HTML/SQL files.
+
+But - why is the script taking so long? Well, 1415 files at 329MB compressed to 17MB means -mx=9 compression. That's slow.
+
+Actually wait, the compression ratio is 329MB / 17MB = ~19x. That's very good compression. But it means the compression step takes time.
+
+Wait - let me re-read. "Tamanho: 318M" for backend. But the user said backend/ has only 3MB. So where's 318M coming from?
+
+Look at the archive listing again:
+
+42 folders
+
+1415 files
+
+329MB size
+
+17MB compressed
+
+Wait, if backend is 3MB and the archive is 329MB, where's the other 326MB?
+
+Let me look at the file listing again:
+
+cenps/main.py = 426KB
+
+cenps/main.py.bak_* = several at 420-425KB each
+
+cenps/firebird/... = 53M
+
+cenps/bd/*.dump = 3.4M + 3.4M = 6.8M
+
+cenps/frontend = 24-25M (from previous logs)
+
+cenps/LEIA-ME.txt = 3.4KB
+
+cenps/MANIFEST_CODIGO.txt = 95KB
+
+Sum so far: 0.4 + 3 + 53 + 7 + 25 + 0.1 = ~88M
+Missing: ~240M
+
+Wait, backend/pdf/fontes/ - 4 TTF files. Inter is typically ~200-500KB each. So maybe 1-2M.
+backend/pdf/static/ - 3 PNGs. Logos could be big. Maybe 1M.
+
+Still doesn't explain 240M.
+
+Hmm - maybe there's backend/venv or backend/__pycache__? The user showed:
+
+text
+═══ backend/ (subpastas por tamanho) ═══
+2,9M    backend/pdf/
+8,0K    backend/__pycache__/
+So backend total is 3MB. Where's 326MB?
+
+Let me re-read the user's du output more carefully... they showed:
+
+text
+═══ Tamanho dos itens da raiz ═══
+(maltos@lubdev:~/projetos/cenps$ )
+The du command returned nothing! That's weird. Maybe the du -sh --max-depth=1 . didn't work - --max-depth is a GNU extension, but it should work on Ubuntu. Unless the user hit Ctrl+C or the output went somewhere.
+
+OK so the user wasn't able to run the du command. That means we still don't know what's taking up 318M.
+
+But wait - the uncompressed size of 329MB is suspicious. Let me think... Actually the count:
+
+1415 files
+
+329MB
+
+If average file is 233KB, that's a lot. But most files are small (templates, .py files).
+
+Hmm, let me look for large files:
+
+main.py: 426KB
+
+Each .bkp of main.py: ~425KB. There are 7 of them. So 3M
+
+Each .bkp of router.py: ~5-23KB. There are ~20. So 250KB
+
+The firebird file: 53M
+
+Frontend: 25M (but frontend has lots of small files + node_modules excluded)
+
+Wait, does frontend still have node_modules? No, excluded.
+
+Frontend/bkp/ folder - user showed it has api/auth/components/etc subfolders. Maybe 24M from previous logs.
+
+That's only ~85M.
+
+Hmm. What if there are database dump files from previous runs? No, we only see two dumps in the archive (both from this run).
+
+What if bkp/ folder is being included somehow? No, --exclude='./bkp' is there.
+
+Wait, but there's bkp/scripts/*.py - that's excluded from ./bkp but then explicitly copied. That should be small.
+
+Oh - what about datacenps/? The user earlier showed it has 17122026_01.txt (527KB) and _02.txt (527KB) and other logs. Actually datacenps/ is excluded via --exclude='./datacenps'.
+
+Hmm let me look at the archive listing again more carefully...
+
+cenps/main.py - 426KB
+cenps/main.py.bak_* x 3 - ~1.3M
+cenps/main.py.bkp_* x 4 - ~1.7M
+
+That's ~3.4M just in main.py backups.
+
+But other files:
+
+.bkp_* for all templates? Let's say 12 templates, each with 5+ backups = 60 backups x 10KB = 600KB
+
+.bkp_* for router.py = ~20 x 10KB = 200KB
+
+.bkp_* for gerador.py? maybe a few
+
+Not much.
+
+What about frontend/src/? That's 25M from the log. But the archive shows frontend is 24M. That's the total frontend.
+
+Let me check: 53 (firebird) + 25 (frontend) + 3.4 (main.py backups) + 3 (backend) + 7 (dumps) = 91.4M.
+
+Missing: ~238M.
+
+Oh! Wait. The archive size is 329958243 bytes = 329MB. But firebird/legado_novo_20260921_20261218_134532.fdb is 53039104 bytes = ~53MB. Dumps are 3.4MB x 2 = 6.8MB. Frontend is 24M. That's ~84MB.
+
+Where's 245MB?
+
+Let me think again... Oh - could there be OTHER files in the archive I'm not seeing? Let me look at the listing again...
+
+Actually, I wonder if cenps/frontend (extracted from tar) has something weird. The user showed:
+
+text
+cenps/frontend/bkp
+cenps/frontend/bkp/api
+cenps/frontend/bkp/auth
+cenps/frontend/bkp/components
+cenps/frontend/bkp/config
+Frontend/bkp! That's a folder with old versions. If it's 25MB (from the log "Frontend copiado (tamanho: 25M)"), then that's included. OK.
+
+But 25M + 53M + 7M + 3M + 3.4M = 91M. Still missing ~238M.
+
+I'm probably missing something. Let me look at the archive listing output again:
+
+text
+Files: 1415
+Size:  329958243
+Hmm. 1415 files. If there are ~200-300 template backups (.bkp_* from our sessions), each 5-20KB, that's ~3M. Main.py backups are 425KB each with 7 of them = 3M. Router backups ~20 with 10-23KB = 300KB.
+
+Frontend: 24M with lots of small files but should be normal code.
+
+Wait, actually looking more carefully at the frontend copy:
+
+frontend/bkp/ folder with old versions
+
+frontend/src/ - the actual source
+
+frontend/public/ - static assets
+
+node_modules - excluded
+
+dist - excluded
+
+Hmm, 24M for frontend without node_modules... that's a lot. But frontend/bkp with many .bkp files could be big. Actually if frontend/bkp has backups of EVERY .tsx file (maybe 100 files x 5 backups x 50KB = 25M), that would explain it.
+
+But where are the other 240M?
+
+Let me try another angle: maybe the archive has backend/pdf/fontes/*.ttf which are big TTF files. Inter family can be 500KB-2MB per variant. 4 variants = 2-8MB. Small.
+
+backend/pdf/static/*.png - logos could be 50KB-1MB each. Small.
+
+What about IA_CONTEXT_COMPLETO.txt? The gerar_contexto_ia.sh is 209KB. The output IA_CONTEXT_ATUAL.txt could be many MB. Let me check - the user says IA_CONTEXT_ATUAL.txt is in the archive. If it's e.g. 5MB, that's fine.
+
+But we need ~240MB more.
+
+Actually - wait. Let me look at what I asked earlier:
+
+du -sh --max-depth=1 . 2>/dev/null | sort -hr | head -25
+
+The user's response was empty for du! That's weird. Did the command not work? Maybe --max-depth needs different syntax or the user didn't get it to run.
+
+I need to re-run a du to find what's taking 318M in the "backend copy" (which is really "copy of everything except frontend, bkp, datacenps, DNA_FIREBIRD, node_modules, venv, pycache, .git, pgdata, *.fdb, *.log").
+
+Wait, the "318M / 1413 arquivos" is just the size reported by du -sh "$destino". So the "backend" copy includes everything under the project directory EXCEPT those excludes. So it includes:
+
+main.py + backups (~3.4M)
+
+backend/ (3M)
+
+scripts/ (unknown size)
+
+bkp/scripts/ (unknown, probably 500KB)
+
+IA_CONTEXT_COMPLETO.txt (unknown!)
+
+IA_CONTEXT_ATUAL.txt (unknown, generated each run)
+
+*.sh scripts (~250KB from 209KB gerar_contexto_ia + others)
+
+schema.sql (regenerated, ~50KB probably)
+
+All the .bkp_ files scattered around
+
+Wait - IA_CONTEXT_COMPLETO.txt and IA_CONTEXT_ATUAL.txt could be HUGE. Let me think - the "IA context" would contain code from the entire project. Could easily be 20-100MB.
+
+And 18 Dec folder - the archive is 17MB compressed. If the whole archive is 329MB uncompressed, and the firebird alone is 53MB, dumps 6.8MB, frontend 25MB = ~85MB, then ~244MB is elsewhere.
+
+Hmm, could IA_CONTEXT_ATUAL.txt be 200MB? Possible if it includes everything.
+
+Or - there could be OTHER .bkp_ files scattered all over. During our session we created MANY backups:
+
+.bkp_20261218_* - dozens of these across all touched files
+
+.bkp_20261217_* - dozens
+
+.bkp_20261216_* - dozens
+
+Each one is typically 1-50KB. 1000 backups x 20KB = 20MB. That's still not 240MB.
+
+But wait - main.py.bkp_* are 425KB each, and there are 7. Plus main.py.bak_* x3. So 10 files x 425KB = 4.25MB. Hmm.
+
+router.py.bkp_* - 20+ at up to 23KB each, average 10KB. So 200KB.
+
+What else is huge?
+
+Hmm - could bkp/ folder be INCLUDED? Let me re-check the exclude:
+
+text
+--exclude='./bkp'
+Yes, bkp/ at root level. But wait, the script also has:
+
+text
+# Scripts históricos: if [[ -d "$PROJETO_DIR/bkp/scripts" ]]; then
+#   cp ... bkp/scripts/*.py
+So bkp/scripts/ is explicitly copied AFTER the tar. That's fine.
+
+But bkp/ root has 100+ .7z files, each 6-17MB = ~1GB total! If tar excludes ./bkp, that's fine. But wait - the exclude is on ./bkp - but the tar is running from $PROJETO_DIR with --exclude='./bkp'. So ./bkp (with leading dot-slash) should exclude the whole bkp/ folder.
+
+Hmm. Unless the tar doesn't match correctly. Let me check... --exclude='./bkp' with tar from . should match ./bkp/ and exclude everything in it. That should work.
+
+OK, another possibility: frontend/bkp/. The frontend has its own bkp folder! And that's NOT excluded. Looking at the archive listing:
+
+text
+cenps/frontend/bkp
+cenps/frontend/bkp/api
+cenps/frontend/bkp/auth
+cenps/frontend/bkp/components
+cenps/frontend/bkp/config
+Yes! frontend/bkp/ is inside the frontend copy, and it's NOT excluded by the backup_frontend tar:
+
+text
+--exclude='node_modules' \
+--exclude='dist' \
+--exclude='.vite' \
+--exclude='*.bak.*' \
+--exclude='*.bkp' \
+--exclude='frontend.zip' \
+Wait - --exclude='*.bkp' - that matches *.bkp files, but not bkp/ folders. The *.bak.* also only matches files ending in .bak.*.
+
+But looking at the archive listing:
+
+text
+cenps/frontend/bkp
+So frontend/bkp/ IS included. How big is it? The log said "Frontend copiado (tamanho: 25M)" - so the whole frontend tar including bkp is 25M. That's not 318M either.
+
+Hmm.
+
+Wait, let me look more carefully at the archive listing...
+
+Oh! I didn't see the full listing. There's 42 folders and 1415 files. The listing only shows top-level folders. The actual content could be huge inside those folders.
+
+Let me think... "backend" as reported by du = 318M. Backend itself is 3M. So there's 315M of OTHER stuff.
+
+cenps/backend/ = 3M (based on user's du)
+cenps/backend/pdf/ = 2.9M
+cenps/backend/pdf/fontes/ = ?
+cenps/backend/pdf/static/ = ?
+cenps/backend/pdf/templates/ = 12 active + ~50+ .bkp files
+
+Wait - user showed backend/pdf/ = 2.9M. And the templates folder has 12 active + 50+ backups. Each template ~5-20KB. 50 x 20KB = 1M. Fonts = 4 TTFs, ~1.5M. Static = 3 PNGs, ~500KB. So templates+fonts+static = 3M. Plus router.py (23K) + backups. OK that matches ~2.9M.
+
+So backend/ is genuinely 3M. Where's the other 315M?
+
+cenps/ includes:
+
+backend/ = 3M
+
+bd/ = 7M (dumps)
+
+firebird/ = 53M
+
+frontend/ = 25M
+
+main.py + backups = 5M
+
+*.sh = 250KB (gerar_contexto_ia.sh is 209KB!)
+
+scripts/ = ?
+
+bkp/scripts/*.py = ?
+
+IA_CONTEXT_COMPLETO.txt = ?
+
+IA_CONTEXT_ATUAL.txt = ?
+
+MANIFEST_CODIGO.txt = 95KB
+
+LEIA-ME.txt = 3.4KB
+
+schema.sql = 50KB
+
+backup_projeto.log = 279KB
+
+requirements.txt = NOT PRESENT
+
+Sum: 3 + 7 + 53 + 25 + 5 + 0.25 + unknown = 93M + unknown
+Missing: 236M
+
+So 236M is in the "unknown" buckets - most likely:
+
+IA_CONTEXT_COMPLETO.txt or IA_CONTEXT_ATUAL.txt (context files)
+
+scripts/ folder
+
+bkp/scripts/*.py (but those are usually small)
+
+Plus scattered .bkp_* files
+
+Actually - IA_CONTEXT_COMPLETO.txt I bet is huge. The gerar_contexto_ia.sh is 209KB. The output could easily be 50-100MB if it dumps the whole codebase + database schemas + all historical context.
+
+And there might be IA_CONTEXT_ATUAL.txt (generated each time) - which could also be big.
+
+Wait, I see in the archive listing:
+
+text
+cenps/IA_CONTEXT_ATUAL.txt was copied to the archive
+But I don't see the size in the listing shown. Let me look... the user's output doesn't show IA_CONTEXT file sizes.
+
+Hmm - but actually the fix doesn't depend on knowing exactly. The user's du command returned nothing (crashed or was cancelled). So we don't know the breakdown.
+
+OK let me focus on what the user needs NOW:
+
+The Dec 18 backup is OK - 7z t says "Everything is Ok", all critical files present, dumps present. ✓
+
+The log is NOT corrupted - it has 279KB, head/tail show readable text. It's accumulated (all executions since August). The 13:45:32 timestamps for every line in the Dec 18 execution are because $DATE is fixed at script start (not updated per log line).
+
+The user mentioned "3028 non-printable bytes" - that's probably from the emojis in the log (🚀, ✅, ⚠️ etc.) which are multi-byte UTF-8 sequences. Grep with [^\x00-\x7F] matches any byte above 127 - that's not "non-printable", that's just UTF-8 multibyte characters like emojis and accented Portuguese letters. So the log is fine, not corrupt.
+
+Now the user wants to know:
+
+What do I see in the log now
+
+How to fix this
+
+How to know backup is OK
+
+Let me re-read the user message:
+
+"O que vê no log agora, já não é o original. Eu apaguei e copiei uma das últimas versões que tinha"
+
+Ah, the user deleted the original log and copied one of the last versions they had. So the log we're seeing is a snapshot of an older version (which may have been the accumulated one).
+
+OK, let me structure my response:
+
+Backup Dec 18 is OK - confirmed by 7z t = "Everything is Ok"
+
+Log is NOT corrupt - it's old accumulated history (from Aug 2026 to Dec 17, 2026). The user mentions they re-copied an older version. The "non-printable bytes" count is emojis+accents.
+
+The 3 fundamental fixes needed:
+
+requirements.txt doesn't exist - was never in the project. Need to decide: create it, or remove from critical list
+
+exit 1 after backup_backend failure (currently "aborts" but continues)
+
+Post-7z check doesn't include same criticals as backup_backend
+
+IA_CONTEXT_* and other large files - need to investigate what's taking 318M
+
+Also - the user has been having trouble. Let me focus on:
+
+Confirming the Dec 18 backup is valid
+
+Fixing the script for future runs
+
+What to do about the 318M mystery
+
+Let me look at the DU output the user showed:
+
+text
+maltos@lubdev:~/projetos/cenps$ cd ~/projetos/cenps && \
+echo "═══ Tamanho dos itens da raiz ═══" && \
+du -sh --max-depth=1 . 2>/dev/null | sort -hr | head -25
+═══ Tamanho dos itens da raiz ═══
+maltos@lubdev:~/projetos/cenps$ 
+The du command returned NOTHING. That means --max-depth=1 wasn't accepted (maybe the system's du doesn't support it - but Ubuntu usually does). Or the command was interrupted. Or maybe there was an error.
+
+Actually - du -sh --max-depth=1 . - the -s (summary) is incompatible with --max-depth. That's the issue! -s means "summarize", which conflicts with --max-depth=1 (which says "go one level deep"). So du probably errored out.
+
+The fix: use du -h --max-depth=1 . (without -s) or du -sh */ (glob-based).
+
+OK, I need to help the user understand:
+
+Current state (Dec 18 backup):
+
+✅ 7z t = "Everything is OK" - the file is valid
+
+✅ All critical files are inside (router, gerador, main.py, LEIA-ME, MANIFEST, main.tsx)
+
+✅ Both DB dumps present
+
+✅ Firebird present
+
+⚠️ requirements.txt was NEVER in the project (probably)
+
+⚠️ Some archive entries are .bkp_* files (backups from our sessions) - makes archive larger but not a problem
+
+Why the archive is 329M uncompressed but 17M compressed:
+
+The 329M is likely dominated by IA_CONTEXT_ATUAL.txt (freshly generated, maybe huge), IA_CONTEXT_COMPLETO.txt (the big one), and possibly scripts/ folder
+
+We need to actually find out - re-run the du with proper syntax
+
+The log is fine:
+

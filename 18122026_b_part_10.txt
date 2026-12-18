@@ -1,0 +1,775 @@
+Roda, cria o schema novo (DDL embutido) e povoa a partir de legado_clips_20261218. Aí novo_db_cenps_20261218 fica populado e o main_beta.py (Fase 6) aponta pra ele na porta 8001.
+
+Resumo: roda 4.1 → 4.2 (confere diff) → 4.3 (migração) → 4.4/4.5 (counts). Me manda a saída do 4.3 (tail do log) + 4.4 + 4.5. Se tudo bater, monto a Fase 5 na sequência.
+
+maltos@lubdev:~/projetos/cenps$ cd ~/projetos/cenps && \
+python3 << 'PYEOF'
+from pathlib import Path
+
+src = Path('migrar_legado_final.py').read_text(encoding='utf-8')
+
+old_fb = 'FB_DATABASE = "/firebird/data/legado_novo_20260921.fdb"'
+new_fb = 'FB_DATABASE = "/firebird/data/bdpsicologia_20261218.fdb"'
+assert src.count(old_fb) == 1, f'FB_DATABASE: {src.count(old_fb)}x'
+src = src.replace(old_fb, new_fb, 1)
+
+old_pg = 'PG_DATABASE = "legado_clips_20260921"'
+new_pg = 'PG_DATABASE = "legado_clips_20261218"'
+assert src.count(old_pg) == 1, f'PG_DATABASE: {src.count(old_pg)}x'
+src = src.replace(old_pg, new_pg, 1)
+
+Path('migrar_legado_20261218.py').write_text(src, encoding='utf-8')
+print('✓ migrar_legado_20261218.py criado')
+print(f'  FB_DATABASE → {new_fb}')
+print(f'  PG_DATABASE → {new_pg}')
+print(f'  (FB_CHARSET mantido: ISO8859_1 — bate com o .fdb restaurado)') 
+PYEOF
+✓ migrar_legado_20261218.py criado
+  FB_DATABASE → FB_DATABASE = "/firebird/data/bdpsicologia_20261218.fdb"
+  PG_DATABASE → PG_DATABASE = "legado_clips_20261218"
+  (FB_CHARSET mantido: ISO8859_1 — bate com o .fdb restaurado)
+maltos@lubdev:~/projetos/cenps$ 
+
+
+maltos@lubdev:~/projetos/cenps$ cd ~/projetos/cenps && \
+diff migrar_legado_final.py migrar_legado_20261218.py
+11c11
+< FB_DATABASE = "/firebird/data/legado_novo_20260921.fdb"
+---
+> FB_DATABASE = "/firebird/data/bdpsicologia_20261218.fdb"
+18c18
+< PG_DATABASE = "legado_clips_20260921"  # Altere para o banco que você quer popular
+---
+> PG_DATABASE = "legado_clips_20261218"  # Altere para o banco que você quer popular
+maltos@lubdev:~/projetos/cenps$ 
+
+
+
+
+maltos@lubdev:~/projetos/cenps$ docker exec postgres_cenps psql -U postgres -d legado_clips_20261218 -c "
+SELECT 'LEG_PACIENTE' AS tabela, COUNT(*) AS linhas FROM \"LEG_PACIENTE\"
+UNION ALL SELECT 'LEG_AGENDA', COUNT(*) FROM \"LEG_AGENDA\"
+UNION ALL SELECT 'LEG_ATENDIMENTO', COUNT(*) FROM \"LEG_ATENDIMENTO\"
+UNION ALL SELECT 'LEG_ATENDIMENTOAGENDA', COUNT(*) FROM \"LEG_ATENDIMENTOAGENDA\"
+UNION ALL SELECT 'LEG_RESPONSAVEL', COUNT(*) FROM \"LEG_RESPONSAVEL\"
+UNION ALL SELECT 'LEG_AGENDAPRIMEIROATENDIMENTO', COUNT(*) FROM \"LEG_AGENDAPRIMEIROATENDIMENTO\"
+UNION ALL SELECT 'LEG_ACOLHIMENTO', COUNT(*) FROM \"LEG_ACOLHIMENTO\"
+UNION ALL SELECT 'LEG_COLABORADOR', COUNT(*) FROM \"LEG_COLABORADOR\"
+ORDER BY 1;
+"
+            tabela             | linhas 
+-------------------------------+--------
+ LEG_ACOLHIMENTO               |   1692
+ LEG_AGENDA                    | 164122
+ LEG_AGENDAPRIMEIROATENDIMENTO |  16712
+ LEG_ATENDIMENTO               |   5866
+ LEG_ATENDIMENTOAGENDA         | 117488
+ LEG_COLABORADOR               |   1607
+ LEG_PACIENTE                  |  12506
+ LEG_RESPONSAVEL               | 122991
+(8 rows)
+
+maltos@lubdev:~/projetos/cenps$ 
+
+maltos@lubdev:~/projetos/cenps$ docker exec postgres_cenps psql -U postgres -d legado_clips_20261218 -c "
+SELECT COUNT(*) AS total_leg FROM information_schema.tables
+WHERE table_schema = 'public' AND table_name LIKE 'LEG_%';
+"
+ total_leg 
+-----------
+        24
+(1 row)
+
+maltos@lubdev:~/projetos/cenps$
+Let me analyze what happened.
+
+The user ran migrar_legado_20261218.py and got:
+
+24 tables found in the Firebird DB (not 22 as I said before — I need to correct that)
+
+The script processed all 24 tables successfully
+
+The counts match what I expected for the key tables
+
+Wait, there's something weird: the script ran BEFORE the diff showed the file was created. Let me re-read...
+
+Actually looking again:
+
+First the output shows r at top — that's probably a stray keystroke
+
+Then the migration ran successfully with 24 tables
+
+Then the script migrar_legado_20261218.py was created
+
+Then the diff showed only 2 changes
+
+Wait, that's strange. The migration ran BEFORE the script was created? Let me look again...
+
+Oh I see — the user ran the migration script FIRST (which must have already existed), got the output. Then... wait no.
+
+Looking at the file order in the pasted text:
+
+migrar_legado_20261218.py was run and succeeded (24 tables)
+
+Then the script that CREATES migrar_legado_20261218.py was run — and it says "✓ migrar_legado_20261218.py criado"
+
+Then the diff
+
+But how did the migration run before the file existed?
+
+Hmm, wait — the file was probably created in a PREVIOUS interaction that I don't see, or the user ran the migration script after I gave the instructions in the last message. The order in the pasted text might just be the order they pasted outputs, not the actual chronological order.
+
+Actually looking more carefully at the beginning of the pasted text:
+
+"r" — probably a typo/stray
+
+Then migration ran with success (24 tables, all counts matching)
+
+Then the "create script" command was run
+
+Then the diff showed 2 changes
+
+Wait, that means the migration ran BEFORE the script was created. Unless the script was already created in a previous turn?
+
+Actually no — the migration output says migrar_legado_20261218.py. If that file didn't exist, Python would say "can't open file". So either:
+
+The file existed before this turn
+
+The user re-ordered the outputs when pasting
+
+Given that my last message asked the user to:
+
+Create the script
+
+Diff
+
+Run the migration
+
+Verify counts
+
+And the outputs show migration succeeded FIRST... that's odd.
+
+Wait, I need to look at this again. Maybe the user ran things in a different order. Or maybe... hmm.
+
+Actually you know what, it doesn't matter that much. The important facts are:
+
+The migration ran successfully
+
+24 tables (I said 22 before — my mistake)
+
+All 24 tables processed successfully
+
+Counts match
+
+The diff shows only 2 changes
+
+total_leg = 24 confirms 24 LEG_ tables created
+
+Wait, 24 vs 22. Let me check:
+
+My earlier count said 22 tables (from the gbak log I estimated)
+
+The gbak log showed the following table names: ESTADO, PACIENTE, AGENDA, ATENDIMENTO, COLABORADOR, FUNCAO, PROCEDIMENTO, SESSAO, ESTADOCIVIL, HORARIO, SALAS, RESPONSAVEL, ATENDIMENTOAGENDA, STATUSATENDIMENTO, ATENDIMENTOFAMILIARES, FAMILIARES, AGENDAPRIMEIROATENDIMENTO, TIPOFREQUENCIA, V_ULTIMA_SESSAO, AGENDAEXTERNA, ACOLHIMENTO, CATEGORIAACOLHIMENTO, SESSOESACOLHIMENTO, NUMERACAOLIVRE, ACOLHIMENTOCATEGORIAS
+
+Let me count: ESTADO(1), PACIENTE(2), AGENDA(3), ATENDIMENTO(4), COLABORADOR(5), FUNCAO(6), PROCEDIMENTO(7), SESSAO(8), ESTADOCIVIL(9), HORARIO(10), SALAS(11), RESPONSAVEL(12), ATENDIMENTOAGENDA(13), STATUSATENDIMENTO(14), ATENDIMENTOFAMILIARES(15), FAMILIARES(16), AGENDAPRIMEIROATENDIMENTO(17), TIPOFREQUENCIA(18), V_ULTIMA_SESSAO(19 - view?), AGENDAEXTERNA(20), ACOLHIMENTO(21), CATEGORIAACOLHIMENTO(22), SESSOESACOLHIMENTO(23), NUMERACAOLIVRE(24), ACOLHIMENTOCATEGORIAS(25)
+
+So actually 25 items listed, but 1 is a view (V_ULTIMA_SESSAO). If the query excludes views (RDB$VIEW_BLR IS NULL), then 24 tables. That matches the migration output!
+
+So 24 is correct — I was wrong when I said 22. My bad. Let me acknowledge that.
+
+Now about the migration results:
+
+All 24 tables processed successfully
+
+No errors in the output
+
+Counts match the gbak log
+
+total_leg = 24
+
+Migration is ✅.
+
+Now for Fase 5: criar_novo_db_20261218.py.
+
+Looking back at the criar_novo_db_cenps.py header:
+
+python
+SOURCE_CONFIG = {
+    "host": "localhost",
+    "port": 5432,
+    "dbname": "legado_clips_20260921",
+    "user": "postgres",
+    "password": "masterkey"
+}
+
+TARGET_CONFIG = {
+    "host": "localhost",
+    "port": 5432,
+    "dbname": "novo_db_cenps_20260921",  # <-- NOVO NOME COM DATA
+    "user": "postgres",
+    "password": "masterkey"
+}
+So the script needs:
+
+SOURCE = legado_clips_20261218 (where the LEG_* tables are)
+
+TARGET = novo_db_cenps_20261218 (empty, will get DDL + data)
+
+But wait — the script needs to know how to read from legado_clips_20261218 which has tables like "LEG_PACIENTE" (with quotes, uppercase). The original criar_novo_db_cenps.py reads from legado_clips_20260921 (same structure, same LEG_* table names) — so the queries should work identically.
+
+I need to see the rest of criar_novo_db_cenps.py to understand:
+
+What data it reads from source (which LEG_* tables)
+
+What DDL it runs on target
+
+How it transforms/maps data
+
+Any hardcoded references to the DB name
+
+But I should be able to just:
+
+Copy the file
+
+Change SOURCE_CONFIG["dbname"] to legado_clips_20261218
+
+Change TARGET_CONFIG["dbname"] to novo_db_cenps_20261218
+
+That should be sufficient IF the script doesn't have hardcoded DB names elsewhere.
+
+Let me plan a patch that:
+
+Creates criar_novo_db_20261218.py with the 2 constant changes
+
+Shows diff
+
+Has user run it
+
+Verify counts in novo_db_cenps_20261218
+
+Actually, before doing the patch, let me confirm the migration is truly complete and clean. The output shows "MIGRAÇÃO CONCLUÍDA COM SUCESSO!" and no ERRO lines. All counts match.
+
+One thing to double-check: 24 vs 22. Let me acknowledge my earlier mistake: I said 22 tables earlier based on a rough count of the gbak log, but the script excludes views (RDB$VIEW_BLR IS NULL) and found 24 physical tables. The view V_ULTIMA_SESSAO was excluded. That's consistent.
+
+Wait — but the script says it excludes V_ULTIMA_SESSAO explicitly:
+
+sql
+AND RDB$RELATION_NAME NOT IN ('V_ULTIMA_SESSAO')
+But V_ULTIMA_SESSAO is also a view (has RDB$VIEW_BLR NOT NULL), so it would be excluded anyway by the view filter. The explicit exclusion is redundant but harmless.
+
+Actually looking at the gbak log again:
+
+gbak: writing table V_ULTIMA_SESSAO — it says "table" not "view"... but it's likely a view that gbak writes as a table
+
+Actually in Firebird, views are stored in RDB
+R
+E
+L
+A
+T
+I
+O
+N
+S
+b
+u
+t
+h
+a
+v
+e
+R
+D
+B
+RELATIONSbuthaveRDBVIEW_BLR NOT NULL
+
+The script filters RDB$VIEW_BLR IS NULL — so views are excluded
+
+V_ULTIMA_SESSAO, if it's a view, would be excluded by that filter (so 24 tables from 25 items)
+
+Or maybe V_ULTIMA_SESSAO IS a table not a view
+
+Either way, 24 tables were found and migrated. The output is clean.
+
+Hmm wait — there's another consideration. In the migration output, the VERY FIRST table processed is 'ESTADO'. But there's no V_ULTIMA_SESSAO in the migration output. So either:
+
+V_ULTIMA_SESSAO is a view (excluded by RDB$VIEW_BLR IS NULL)
+
+Or it's the excluded name in the WHERE clause
+
+Either way — 24 tables migrated, no errors.
+
+Let me also verify the .fdb is truly UTF-8 now or ISO8859_1. Looking back at the earlier run:
+
+text
+RDB$CHARACTER_SET_NAME          
+=============================== 
+ISO8859_1                       
+So the .fdb was restored with ISO8859_1 charset — the original one. This is FINE because:
+
+The migrar_legado_20261218.py uses FB_CHARSET = "ISO8859_1"
+
+The decodificar_para_texto converts bytes using cp1252
+
+PostgreSQL writes as UTF8 (native)
+
+So the data went:
+
+.fdb (ISO8859_1) → Python reads as bytes → cp1252 decode → UTF-8 string
+
+PostgreSQL (UTF-8) → stores as text
+
+Good.
+
+Now, the user's asking about the next phase. I need to:
+
+Confirm Fase 4 is complete
+
+Move to Fase 5 — create criar_novo_db_20261218.py
+
+Guide them through running it
+
+Then Fase 6 — main_beta.py
+
+For Fase 5, I need to be careful — I haven't seen the full criar_novo_db_cenps.py, only the header. I should either:
+
+Give the patch blind (2 constant changes) — but risky if there are other hardcoded references
+
+Ask to see more of the file first
+
+Let me be cautious and ask to see the rest of the file, OR check if there are hardcoded references to the DB name.
+
+Actually, thinking about it — I gave the previous instruction to create the migration script blind with 2 constant changes, and the diff showed only 2 changes. That worked because the migrar_legado_final.py only had those 2 constants. The criar_novo_db_cenps.py might be similar — only constants at top.
+
+But I should check. The header showed SOURCE_CONFIG and TARGET_CONFIG dicts. The DDL is embedded. The rest of the script — I haven't seen it.
+
+Let me check for hardcoded references:
+
+bash
+cd ~/projetos/cenps && grep -n "legado_clips_20260921\|novo_db_cenps_20260921" criar_novo_db_cenps.py
+If only 2 occurrences (in the CONFIG dicts), then blind replacement is safe. If more, I need to be careful.
+
+Let me plan:
+
+Grep for hardcoded names
+
+Create script with 2 constant changes
+
+Diff to confirm
+
+Run
+
+Verify counts
+
+Let me structure the response.
+
+Also — I want to note one thing: I said "22 tables" before based on eyeballing the gbak log, but the script says 24. My mistake. I should acknowledge that briefly.
+
+Actually wait — let me count the gbak output again carefully:
+
+From the gbak log:
+
+ESTADO (27 records)
+
+PACIENTE (12506)
+
+AGENDA (164122)
+
+ATENDIMENTO (5866)
+
+COLABORADOR (1607)
+
+FUNCAO (4)
+
+PROCEDIMENTO (0)
+
+SESSAO (1)
+
+ESTADOCIVIL (7)
+
+HORARIO (10)
+
+SALAS (15)
+
+RESPONSAVEL (122991)
+
+ATENDIMENTOAGENDA (117488)
+
+STATUSATENDIMENTO (6)
+
+ATENDIMENTOFAMILIARES (10933)
+
+FAMILIARES (839)
+
+AGENDAPRIMEIROATENDIMENTO (16712)
+
+TIPOFREQUENCIA (4)
+
+V_ULTIMA_SESSAO (was written with 2 columns)
+
+AGENDAEXTERNA (48320)
+
+ACOLHIMENTO (1692)
+
+CATEGORIAACOLHIMENTO (19)
+
+SESSOESACOLHIMENTO (18)
+
+NUMERACAOLIVRE (1)
+
+ACOLHIMENTOCATEGORIAS (111)
+
+That's 25 items. If V_ULTIMA_SESSAO is a view, we have 24 tables. That matches the migration output. Good.
+
+So I should mention: 24 tables (25 items minus 1 view).
+
+Now for Fase 5:
+
+The criar_novo_db_cenps.py reads from legado_clips_20260921 (source) and writes to novo_db_cenps_20260921 (target). The source has LEG_* tables; the target has the DDL schema (funcoes, pacientes, agendamentos, etc.).
+
+For Fase 5, we need:
+
+SOURCE = legado_clips_20261218 (where LEG_* tables are)
+
+TARGET = novo_db_cenps_20261218 (empty, will get DDL + data)
+
+The script needs to transform LEG_* tables from source into the new schema in target. This is the "criação do banco novo com DDL" step.
+
+Let me check the grep first, then create the script, diff, run.
+
+Response structure:
+
+Fase 4 ✅ — confirm results (24 tables, counts match, no errors)
+
+Note my mistake: 22 vs 24 (24 is correct — 25 items minus V_ULTIMA_SESSAO view)
+
+Fase 5 — grep for hardcoded names + create script + diff + run + verify
+
+What comes next (Fase 6)
+
+Let me write this out clearly.
+
+Fase 4 ✅ — migração íntegra
+Check	Esperado	Resultado
+Tabelas processadas	24	✅ 24 (total_leg = 24)
+Erros	0	✅ nenhum ERRO no log
+LEG_PACIENTE	12506	✅ 12506
+LEG_AGENDA	164122	✅ 164122
+LEG_ATENDIMENTO	5866	✅ 5866
+LEG_ATENDIMENTOAGENDA	117488	✅ 117488
+LEG_RESPONSAVEL	122991	✅ 122991
+LEG_AGENDAPRIMEIROATENDIMENTO	16712	✅ 16712
+LEG_ACOLHIMENTO	1692	✅ 1692
+LEG_COLABORADOR	1607	✅ 1607
+Diff	2 linhas	✅ só FB_DATABASE e PG_DATABASE
+Correção minha: antes eu disse 22 tabelas — errado. O gbak escreveu 25 itens, sendo 1 view (V_ULTIMA_SESSAO), então 24 tabelas físicas. Bate com o total_leg=24.
+
+Nota sobre charset: o .fdb restaurado ficou ISO8859_1 (charset original). O migrar_legado_20261218.py usa FB_CHARSET = "ISO8859_1" + decodificar_para_texto (cp1252 → latin-1 fallback). PostgreSQL é UTF-8 nativo — a conversão acontece na escrita. Perfeito.
+
+Fase 5 — criar novo_db_cenps_20261218 a partir de legado_clips_20261218
+5.1 — Antes de copiar, conferir se há mais referências hardcoded
+O migrar_legado_final.py tinha só 2 (no topo). O criar_novo_db_cenps.py pode ter mais. Confirma:
+
+bash
+cd ~/projetos/cenps && \
+grep -n "legado_clips_20260921\|novo_db_cenps_20260921" criar_novo_db_cenps.py
+Esperado: 2 linhas (os dbname dentro de SOURCE_CONFIG e TARGET_CONFIG). Se aparecer mais (ex.: hardcoded em DDL, comentários, connect() direto), me manda a saída — o patch ajusta caso a caso. Se aparecer só 2, segue para 5.2.
+
+5.2 — Criar criar_novo_db_20261218.py
+bash
+cd ~/projetos/cenps && \
+python3 << 'PYEOF'
+from pathlib import Path
+
+src = Path('criar_novo_db_cenps.py').read_text(encoding='utf-8')
+
+old_src = '"dbname": "legado_clips_20260921"'
+new_src = '"dbname": "legado_clips_20261218"'
+assert src.count(old_src) == 1, f'SOURCE dbname: {src.count(old_src)}x'
+src = src.replace(old_src, new_src, 1)
+
+old_tgt = '"dbname": "novo_db_cenps_20260921"'
+new_tgt = '"dbname": "novo_db_cenps_20261218"'
+assert src.count(old_tgt) == 1, f'TARGET dbname: {src.count(old_tgt)}x'
+src = src.replace(old_tgt, new_tgt, 1)
+
+Path('criar_novo_db_20261218.py').write_text(src, encoding='utf-8')
+print('✓ criar_novo_db_20261218.py criado')
+print(f'  SOURCE → legado_clips_20261218 (tem as LEG_* populadas)')
+print(f'  TARGET → novo_db_cenps_20261218 (vazio — vai receber DDL + dados)')
+PYEOF
+5.3 — Diff (confirmar só 2 linhas)
+bash
+cd ~/projetos/cenps && diff criar_novo_db_cenps.py criar_novo_db_20261218.py
+Esperado:
+
+text
+<     "dbname": "legado_clips_20260921",
+>     "dbname": "legado_clips_20261218",
+<     "dbname": "novo_db_cenps_20260921",  # <-- NOVO NOME COM DATA
+>     "dbname": "novo_db_cenps_20261218",  # <-- NOVO NOME COM DATA
+5.4 — Rodar
+bash
+cd ~/projetos/cenps && ./venv/bin/python3 criar_novo_db_20261218.py 2>&1 | tee /tmp/criar_novo_db_20261218.log
+O que esperar: DDL cria as tabelas (funcoes, status_atendimento, salas, horarios, colaboradores, pacientes, agendamentos, atendimentos, atendimento_agenda, agenda_responsaveis, agendaprimeiroatendimento, tipo_frequencia, vw_agendamento_categoria, etc.) em novo_db_cenps_20261218 e popula a partir das LEG_* do legado_clips_20261218.
+
+Se houver ERRO no log, me manda as linhas — pode ser algo específico do script (tipo coluna faltando, transformação, etc.).
+
+5.5 — Verificar contagens em novo_db_cenps_20261218
+bash
+docker exec postgres_cenps psql -U postgres -d novo_db_cenps_20261218 -c "
+SELECT 'pacientes' AS tabela, COUNT(*) AS linhas FROM pacientes
+UNION ALL SELECT 'agendamentos', COUNT(*) FROM agendamentos
+UNION ALL SELECT 'atendimentos', COUNT(*) FROM atendimentos
+UNION ALL SELECT 'colaboradores', COUNT(*) FROM colaboradores
+UNION ALL SELECT 'atendimento_agenda', COUNT(*) FROM atendimento_agenda
+UNION ALL SELECT 'agenda_responsaveis', COUNT(*) FROM agenda_responsaveis
+ORDER BY 1;
+"
+Esperado (comparando com o banco antigo):
+
+Tabela	_20260921 (antigo)	_20261218 (novo)
+pacientes	?	deve bater
+agendamentos	?	deve bater
+atendimentos	?	deve bater
+colaboradores	?	deve bater
+Para comparar com o antigo, roda os dois COUNT lado a lado:
+
+bash
+docker exec postgres_cenps psql -U postgres -c "
+SELECT 'novo' AS banco, 'pacientes' AS t, COUNT(*) FROM novo_db_cenps_20261218.pacientes
+UNION ALL SELECT 'velho', 'pacientes', COUNT(*) FROM novo_db_cenps_20260921.pacientes
+UNION ALL SELECT 'novo', 'agendamentos', COUNT(*) FROM novo_db_cenps_20261218.agendamentos
+UNION ALL SELECT 'velho', 'agendamentos', COUNT(*) FROM novo_db_cenps_20260921.agendamentos
+UNION ALL SELECT 'novo', 'atendimentos', COUNT(*) FROM novo_db_cenps_20261218.atendimentos
+UNION ALL SELECT 'velho', 'atendimentos', COUNT(*) FROM novo_db_cenps_20260921.atendimentos
+ORDER BY 2, 1;
+"
+Se os counts coincidem (novo = velho) → o novo_db_cenps_20261218 está populado e a migração foi fiel.
+
+O que vem depois (Fase 6 — só depois do OK de 5.5)
+main_beta.py: cópia do main.py com dbname="novo_db_cenps_20261218" (linha 448). Não mexe no main.py original
+
+uvicorn main_beta:app --port 8001 (paralelo ao sistema em uso na 8000)
+
+frontend/.env.beta: VITE_API_URL=http://localhost:8001 + npm run dev -- --mode beta --port 5174
+
+Teste: abrir 5174, ver dados idênticos ao 5173 (que ainda aponta pro antigo), gerar um PDF
+
+Bancos _20260921 e sistema em uso na 8000 ficam 100% intactos durante toda a Fase 5. Só a 6 liga o beta.
+
+Resumo: roda 5.1 (grep) → 5.2 (criar) → 5.3 (diff) → 5.4 (executar) → 5.5 (comparar counts). Me manda a saída do 5.1 + 5.4 + 5.5. Se tudo bater, monto a Fase 6.
+
+maltos@lubdev:~/projetos/cenps$ cd ~/projetos/cenps && \
+grep -n "legado_clips_20260921\|novo_db_cenps_20260921" criar_novo_db_cenps.py
+19:    "dbname": "legado_clips_20260921",
+27:    "dbname": "novo_db_cenps_20260921",  # <-- NOVO NOME COM DATA
+maltos@lubdev:~/projetos/cenps$ cd ~/projetos/cenps && \
+python3 << 'PYEOF'
+from pathlib import Path
+
+src = Path('criar_novo_db_cenps.py').read_text(encoding='utf-8')
+
+old_src = '"dbname": "legado_clips_20260921"'
+new_src = '"dbname": "legado_clips_20261218"'
+assert src.count(old_src) == 1, f'SOURCE dbname: {src.count(old_src)}x'
+src = src.replace(old_src, new_src, 1)
+
+old_tgt = '"dbname": "novo_db_cenps_20260921"'
+new_tgt = '"dbname": "novo_db_cenps_20261218"'
+assert src.count(old_tgt) == 1, f'TARGET dbname: {src.count(old_tgt)}x'
+src = src.replace(old_tgt, new_tgt, 1)
+
+Path('criar_novo_db_20261218.py').write_text(src, encoding='utf-8')
+print('✓ criar_novo_db_20261218.py criado')
+print(f'  SOURCE → legado_clips_20261218 (tem as LEG_* populadas)')
+print(f'  TARGET → novo_db_cenps_20261218 (vazio — vai receber DDL + dados)')
+PYEOF
+✓ criar_novo_db_20261218.py criado
+  SOURCE → legado_clips_20261218 (tem as LEG_* populadas)
+  TARGET → novo_db_cenps_20261218 (vazio — vai receber DDL + dados)
+maltos@lubdev:~/projetos/cenps$ cd ~/projetos/cenps && diff criar_novo_db_cenps.py criar_novo_db_20261218.py
+19c19
+<     "dbname": "legado_clips_20260921",
+---
+>     "dbname": "legado_clips_20261218",
+27c27
+<     "dbname": "novo_db_cenps_20260921",  # <-- NOVO NOME COM DATA
+---
+>     "dbname": "novo_db_cenps_20261218",  # <-- NOVO NOME COM DATA
+maltos@lubdev:~/projetos/cenps$ 
+
+
+maltos@lubdev:~/projetos/cenps$ cd ~/projetos/cenps && ./venv/bin/python3 criar_novo_db_20261218.py 2>&1 | tee /tmp/criar_novo_db_20261218.log
+============================================================
+🚀 RECONSTRUÇÃO COMPLETA DO BANCO OPERACIONAL (com todas as tabelas)
+============================================================
+ℹ️ Banco 'novo_db_cenps_20261218' já existe. Pulando criação.
+🔌 Conectando ao banco novo_db_cenps_20261218...
+🔧 Verificando FK antiga em agendaprimeiroatendimento...
+Traceback (most recent call last):
+  File "/home/maltos/projetos/cenps/criar_novo_db_20261218.py", line 1223, in <module>
+    main()
+    ~~~~^^
+  File "/home/maltos/projetos/cenps/criar_novo_db_20261218.py", line 1142, in main
+    migrar_schema_legado(cur_destino)
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/maltos/projetos/cenps/criar_novo_db_20261218.py", line 1115, in migrar_schema_legado
+    cur.execute("""
+    ~~~~~~~~~~~^^^^
+        SELECT 1 FROM pg_constraint
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        WHERE conname = 'agendaprimeiroatendimento_agendamento_id_fkey'
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+          AND conrelid = 'agendaprimeiroatendimento'::regclass
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    """)
+    ^^^^
+psycopg2.errors.UndefinedTable: relation "agendaprimeiroatendimento" does not exist
+LINE 4:           AND conrelid = 'agendaprimeiroatendimento'::regcla...
+                                 ^
+
+maltos@lubdev:~/projetos/cenps$
+The script failed because it tried to check a constraint on agendaprimeiroatendimento before the table existed. Looking at the flow:
+
+"Banco já existe. Pulando criação" - the DB exists (we created it in Fase 3)
+
+Connects
+
+"Verificando FK antiga em agendaprimeiroatendimento..." - tries to check constraint on a table that doesn't exist yet
+
+Table agendaprimeiroatendimento doesn't exist because DDL hasn't been run yet
+
+So the order is wrong for an empty DB - it tries to check/modify FK before creating the tables. This must work when the DB already has the schema (from previous migration).
+
+Solution: either
+
+Drop and recreate the database (so DDL runs from scratch)
+
+Look at the code and see why migrar_schema_legado runs before DDL execution
+
+Let me look at the code around line 1115 and 1142 to understand the flow.
+
+Actually, the simplest fix: DROP the empty novo_db_cenps_20261218 and recreate it, so the script takes the "create" path instead of "skip creation". But then it still runs migrar_schema_legado before... hmm.
+
+Wait, looking again:
+
+Line 1142: migrar_schema_legado(cur_destino) - this is called BEFORE other steps
+
+Inside migrar_schema_legado, line 1115 checks FK on agendaprimeiroatendimento table
+
+But if the DDL hasn't run, the table doesn't exist
+
+So the script assumes the DB is already populated (from a previous run). We need to either:
+
+Run the DDL first (create all tables), then run this migration
+
+Or handle the "empty DB" path
+
+Let me look at the code structure to understand what runs first.
+
+O script assumiu um banco já populado — mas o _20261218 está vazio
+O erro é claro: linha 1115 tenta fazer SELECT ... FROM pg_constraint ... AND conrelid = 'agendaprimeiroatendimento'::regclass — mas a tabela agendaprimeiroatendimento não existe no novo_db_cenps_20261218 (ainda não rodou o DDL). Esse migrar_schema_legado assume um banco já populado — não funciona em DB vazio.
+
+Como o criar_novo_db_cenps.py original funcionou (para _20260921): provavelmente numa versão anterior, ou num passo a passo onde o DB foi criado + DDL rodado antes, e depois o criar_novo_db_cenps.py foi rodado de novo (idempotente). Preciso ver o fluxo real do main() para saber onde o DDL entra.
+
+Preciso ver o main() do criar_novo_db_20261218.py
+bash
+cd ~/projetos/cenps && \
+grep -n "def main\|def migrar_schema_legado\|criar_tabelas\|executar_ddl\|cur_destino.execute(DDL)\|cur.execute(DDL)" criar_novo_db_20261218.py | head -20
+E o trecho em volta do main():
+
+bash
+cd ~/projetos/cenps && \
+sed -n '1120,1223p' criar_novo_db_20261218.py
+Com isso eu vejo:
+
+Se o DDL é executado em main() antes ou depois de migrar_schema_legado (que é o que falhou)
+
+Onde exatamente ele decide "banco existe → pula criação" e como isso interage com o DDL
+
+Enquanto isso — duas opções de contorno (sem ver o main)
+Opção A — Rodar o DDL manualmente primeiro (arriscado, pode haver mais etapas)
+
+Se o criar_novo_db_20261218.py tem o DDL numa variável/constante (DDL = """...""" ou similar), dá para executar só a parte de criação das tabelas antes de rodar o script. Mas precisa ver o código pra confirmar.
+
+Opção B — Recriar o banco do zero (mais seguro)
+
+O criar_novo_db_20261218.py provavelmente funciona assim quando o DB não existe:
+
+Cria o DB
+
+Roda DDL
+
+Popula a partir do legado
+
+Roda migrar_schema_legado (que move/renomeia coisas)
+
+Como o DB já existe vazio, ele pula para o passo 4 sem ter rodado 2. Solução: dropar o novo_db_cenps_20261218 e deixar o script criar de novo:
+
+bash
+docker exec postgres_cenps psql -U postgres -c "DROP DATABASE novo_db_cenps_20261218;"
+docker exec postgres_cenps psql -U postgres -c "CREATE DATABASE novo_db_cenps_20261218;"
+Não recomendo — se o script foi feito pra receber o DB vazio e popular tudo na sequência, então o DROP + CREATE deveria ser o fluxo. Mas se ele só existe num estado intermediário, pode dar erro diferente.
+
+Melhor: primeiro confirma o main() (comandos acima). Aí eu sei:
+
+Se há um create_all() / DDL rodando em algum lugar
+
+Se migrar_schema_legado é o primeiro passo (bug) ou o último (o DB precisa estar populado)
+
+O que o criar_novo_db_cenps.py faz quando o DB não existe (caminho de sucesso)
+
+Nota sobre a estrutura do script
+O criar_novo_db_cenps.py tem 1223 linhas e não é trivial (não é só "DDL + populate"). Tem:
+
+DDL (constante grande)
+
+migrar_schema_legado(cur_destino) (etapa pós-DDL que mexe em constraints)
+
+main() (orquestra)
+
+Provavelmente migrar_schema_legado roda depois do DDL + populate — ou seja, o script espera o DB vazio, cria tudo, popula, e por último ajusta constraints. Mas o erro diz que main() chamou migrar_schema_legado na linha 1142 — o que sugere que já entrou nesse passo logo no início.
+
+Me manda os 2 comandos (grep + sed -n 1120,1223p) que eu identifico o bug e corrijo.
+
+maltos@lubdev:~/projetos/cenps$ cd ~/projetos/cenps && \
+grep -n "def main\|def migrar_schema_legado\|criar_tabelas\|executar_ddl\|cur_destino.execute(DDL)\|cur.execute(DDL)" criar_novo_db_20261218.py | head -20
+590:def executar_ddl(cur):
+592:    cur.execute(DDL)
+1105:def migrar_schema_legado(cur):
+1131:def main():
+1145:    executar_ddl(cur_destino)
+maltos@lubdev:~/projetos/cenps$
+The user is trying to run criar_novo_db_20261218.py to create and populate novo_db_cenps_20261218 from legado_clips_20261218.
+
+The error was: psycopg2.errors.UndefinedTable: relation "agendaprimeiroatendimento" does not exist at line 1115 in migrar_schema_legado.
+
+Looking at the code:
+
+python
+def main():
+    criar_banco_se_nao_existe()
+    conn_destino = get_connection(TARGET_CONFIG)
+    cur_destino = conn_destino.cursor()
+
+    migrar_schema_legado(cur_destino)   # <-- linha 1142, chamado ANTES do DDL
+    conn_destino.commit()
+
+    executar_ddl(cur_destino)           # <-- linha 1145, DEPOIS
+    conn_destino.commit()
+    ...
+The bug is clear: migrar_schema_legado(cur_destino) is called before executar_ddl(cur_destino). So when migrar_schema_legado tries to query pg_constraint for agendaprimeiroatendimento, the table doesn't exist yet.
+
+For the original novo_db_cenps_20260921 this probably worked because the DB already had the table (from a previous run). But for a fresh empty DB, this fails.
+
+Wait — but the original script (criar_novo_db_cenps.py) probably ran fine when it created _20260921. How?
+
+Possibilities:
+
+The original DB (novo_db_cenps_20260921) already existed with tables when the script was first run (maybe from an earlier migration tool/manual DDL), so migrar_schema_legado found the FK
+
+Or the script was run multiple times — first time failed at the same point, someone manually created tables, then re-ran
+
+Or the order in the original was different — but the diff showed only 2 lines changed (just dbnames), so the code structure is identical
+

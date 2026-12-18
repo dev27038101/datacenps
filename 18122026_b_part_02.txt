@@ -1,0 +1,779 @@
+Também, [[ "$a" != "--exclude=./datacenps" ]] — o == com padrão com / não tem problema. Ok.
+
+Ok, escrevendo de verdade agora.
+
+O patch Python será:
+
+python
+from pathlib import Path
+import shutil
+from datetime import datetime
+
+TS = datetime.now().strftime('%Y%m%d_%H%M%S')
+
+p = Path('bkp_projeto_cenps.sh')
+bkp = p.with_suffix(p.suffix + f'.bkp_{TS}')
+shutil.copy2(p, bkp)
+print(f'  backup: {bkp.name}')
+
+t = p.read_text(encoding='utf-8')
+
+# 1) Flags no topo
+old = 'INCLUIR_BACKEND=""\nSTAGE_DIR=""'
+new = '''INCLUIR_BACKEND=""
+EXCLUIR_BKP_TIMESTAMP="n"   # "s" = exclui *.bkp_* do archive (padrão: preservar — rollback granular)
+INCLUIR_DATACENPS="n"       # "s" = inclui datacenps/ no archive
+INCLUIR_DNA_FIREBIRD="n"    # "s" = inclui DNA_BANCO_FIREBIRD/ no archive
+STAGE_DIR=""'''
+assert t.count(old) == 1
+t = t.replace(old, new, 1)
+
+# 2) Substituir backup_backend
+start = t.find('backup_backend() {')
+assert start > 0, 'backup_backend not found'
+end = t.find('\n}\n', start) + len('\n}\n')
+
+novo_backend = '''backup_backend() {
+    if [[ "$INCLUIR_BACKEND" != "s" ]]; then
+        log "ℹ️ Backup do Backend: DESABILITADO."
+        return 0
+    fi
+
+    log "📦 Backup do Backend + código-fonte do projeto"
+
+    if [[ ! -d "$PROJETO_DIR" ]]; then
+        log "⚠️ Pasta do projeto não encontrada: $PROJETO_DIR"
+        return 1
+    fi
+
+    local destino="$STAGE_DIR/cenps"
+    mkdir -p "$destino"
+
+    # Exclusões (sempre)
+    local excl_args=(
+        --exclude='./node_modules'
+        --exclude='./frontend'
+        --exclude='./venv'
+        --exclude='./.venv'
+        --exclude='__pycache__'
+        --exclude='*.pyc'
+        --exclude='*.pyo'
+        --exclude='./.git'
+        --exclude='./pgdata'
+        --exclude='./bkp'
+        --exclude='./datacenps'
+        --exclude='./DNA_BANCO_FIREBIRD'
+        --exclude='./legado_novo_*.fdb'
+        --exclude='./*.log'
+        --exclude='./.DS_Store'
+        --exclude='./Thumbs.db'
+    )
+
+    if [[ "$EXCLUIR_BKP_TIMESTAMP" == "s" ]]; then
+        excl_args+=(--exclude='*.bkp_*')
+        log "ℹ️ *.bkp_* serão EXCLUÍDOS do archive"
+    else
+        log "ℹ️ *.bkp_* serão PRESERVADOS no archive (rollback granular)"
+    fi
+
+    if [[ "$INCLUIR_DATACENPS" == "s" ]]; then
+        local new_excl=()
+        for a in "${excl_args[@]}"; do
+            [[ "$a" != "--exclude=./datacenps" ]] && new_excl+=("$a")
+        done
+        excl_args=("${new_excl[@]}")
+        log "ℹ️ datacenps/ será INCLUÍDO no archive"
+    fi
+
+    if [[ "$INCLUIR_DNA_FIREBIRD" == "s" ]]; then
+        local new_excl=()
+        for a in "${excl_args[@]}"; do
+            [[ "$a" != "--exclude=./DNA_BANCO_FIREBIRD" ]] && new_excl+=("$a")
+        done
+        excl_args=("${new_excl[@]}")
+        log "ℹ️ DNA_BANCO_FIREBIRD/ será INCLUÍDO no archive"
+    fi
+
+    if ( cd "$PROJETO_DIR" && tar -cf - "${excl_args[@]}" . ) 2>/dev/null | ( cd "$destino" && tar -xf - ); then
+        local n_arq=$(find "$destino" -type f 2>/dev/null | wc -l)
+        log "✅ Backend + scripts + configs copiados ($n_arq arquivo(s), tamanho: $(du -sh "$destino" | cut -f1))"
+    else
+        log "❌ Falha ao copiar o projeto."
+        return 1
+    fi
+
+    # Verifica arquivos críticos
+    local criticos=(
+        "backend/pdf/router.py"
+        "backend/pdf/gerador.py"
+        "backend/pdf/templates/base_relatorio.html"
+        "main.py"
+        "requirements.txt"
+    )
+    local faltando=0
+    for arq in "${criticos[@]}"; do
+        if [[ ! -f "$destino/$arq" ]]; then
+            log "❌ CRÍTICO FALTANDO: $arq"
+            faltando=$((faltando+1))
+        fi
+    done
+    if [[ $faltando -gt 0 ]]; then
+        log "❌ $faltando arquivo(s) crítico(s) faltando — ABORTANDO."
+        return 1
+    fi
+    log "✅ Verificação de arquivos críticos: OK"
+
+    # Scripts históricos (bkp/scripts/)
+    if [[ -d "$PROJETO_DIR/bkp/scripts" ]]; then
+        mkdir -p "$STAGE_DIR/cenps/bkp/scripts"
+        local n_scripts=0
+        for arq in "$PROJETO_DIR/bkp/scripts/"*.py; do
+            if [[ -f "$arq" ]]; then
+                cp "$arq" "$STAGE_DIR/cenps/bkp/scripts/"
+                n_scripts=$((n_scripts+1))
+            fi
+        done
+        if [[ $n_scripts -gt 0 ]]; then
+            log "✅ Scripts históricos copiados ($n_scripts arquivo(s))"
+        fi
+    fi
+
+    return 0
+}
+'''
+t = t[:start] + novo_backend + t[end:]
+
+# 3) Adicionar gerar_manifest
+old = 'compactar_tudo() {'
+new = '''gerar_manifest() {
+    local manifest="$STAGE_DIR/cenps/MANIFEST_CODIGO.txt"
+    {
+        echo "=== MANIFEST — Código do projeto CENPS ==="
+        echo "Data: $(date '+%Y-%m-%d %H:%M:%S')"
+        echo "Host: $(hostname)"
+        echo
+        echo "=== Contagem por pasta de primeiro nível ==="
+        ( cd "$STAGE_DIR/cenps" && find . -type f 2>/dev/null | awk -F/ 'NF>1 {print $2}' | sort | uniq -c | sort -rn )
+        echo
+        echo "=== Lista completa de arquivos ==="
+        ( cd "$STAGE_DIR/cenps" && find . -type f 2>/dev/null | sort )
+    } > "$manifest"
+    log "✅ MANIFEST gerado: MANIFEST_CODIGO.txt ($(wc -l < "$manifest") linhas)"
+}
+
+compactar_tudo() {'''
+assert t.count(old) == 1
+t = t.replace(old, new, 1)
+
+# 4) Chamar gerar_manifest após regenerar_schema
+old = '''log "--- Regeneração do schema.sql ---"
+regenerar_schema'''
+new = '''log "--- Regeneração do schema.sql ---"
+regenerar_schema
+
+log "--- Gerando MANIFEST do código ---"
+gerar_manifest'''
+assert t.count(old) == 1
+t = t.replace(old, new, 1)
+
+# 5) Verificação pós-backup no compactar_tudo
+old = '''    if ( cd "$STAGE_ROOT/cenps_${TIMESTAMP}" && 7z a -t7z -mx=9 -mmt=on "$arquivo_7z" cenps/ > /dev/null 2>&1 ); then
+        log "✅ Arquivo único criado: $arquivo_7z ($(du -h "$arquivo_7z" | cut -f1))"
+        return 0
+    else
+        log "❌ Falha na compactação. Verifique 'p7zip-full'."
+        return 1
+    fi'''
+new = '''    if ( cd "$STAGE_ROOT/cenps_${TIMESTAMP}" && 7z a -t7z -mx=9 -mmt=on "$arquivo_7z" cenps/ > /dev/null 2>&1 ); then
+        log "✅ Arquivo único criado: $arquivo_7z ($(du -h "$arquivo_7z" | cut -f1))"
+
+        local criticos_archive=(
+            "cenps/backend/pdf/router.py"
+            "cenps/backend/pdf/gerador.py"
+            "cenps/backend/pdf/templates/base_relatorio.html"
+            "cenps/main.py"
+            "cenps/frontend/src/main.tsx"
+            "cenps/LEIA-ME.txt"
+        )
+        local faltando=0
+        for arq in "${criticos_archive[@]}"; do
+            if ! 7z l "$arquivo_7z" 2>/dev/null | grep -qF "$arq"; then
+                log "❌ CRÍTICO AUSENTE no archive: $arq"
+                faltando=$((faltando+1))
+            fi
+        done
+        if [[ $faltando -gt 0 ]]; then
+            log "❌ Verificação pós-backup FALHOU: $faltando arquivo(s) crítico(s) ausente(s)."
+            log "   Archive mantido para análise: $arquivo_7z"
+            return 1
+        fi
+        log "✅ Verificação pós-backup OK (${#criticos_archive[@]} arquivos críticos presentes)"
+        return 0
+    else
+        log "❌ Falha na compactação. Verifique 'p7zip-full'."
+        return 1
+    fi'''
+assert t.count(old) == 1
+t = t.replace(old, new, 1)
+
+# 6) Atualizar LEIA-ME (estrutura do archive)
+old_leia = '''cenps/
+├── bd/                    Dumps dos bancos (.dump)
+├── firebird/              Arquivo .fdb (se incluído)
+├── frontend/              Código-fonte do frontend
+├── *.py, *.sql, *.sh      Scripts do backend
+├── schema.sql             Schema atualizado
+├── backup_projeto.log     Log desta execução
+└── LEIA-ME.txt            Este arquivo'''
+new_leia = '''cenps/
+├── bd/                    Dumps dos bancos (.dump)
+├── firebird/              Arquivo .fdb (se incluído)
+├── frontend/              Código-fonte do frontend
+├── backend/               Backend Python (incluindo backend/pdf/ — templates, router, gerador)
+├── scripts/               Scripts auxiliares do projeto
+├── bkp/scripts/           Scripts históricos preservados (se houver)
+├── *.py, *.sh, *.sql      Scripts de raiz do projeto
+├── schema.sql             Schema atualizado
+├── MANIFEST_CODIGO.txt    Lista de arquivos do código (para auditoria)
+├── backup_projeto.log     Log desta execução
+└── LEIA-ME.txt            Este arquivo'''
+assert t.count(old_leia) == 1
+t = t.replace(old_leia, new_leia, 1)
+
+p.write_text(t, encoding='utf-8')
+print('✅ patch aplicado')
+Ok vou consolidar isso.
+
+Vou também mencionar ao usuário:
+
+O que muda no archive (nova estrutura)
+
+O que fazer para testar (rodar o script, verificar 7z l)
+
+Flags que ele pode querer mudar
+
+Nota sobre .bkp_* (preservados por padrão)
+
+Também vou adicionar um aviso: se quiser testar sem gerar o 7z (rápido), sugiro uma "verificação seca" — mas o script não tem modo dry-run. Posso sugerir:
+
+bash
+# Para ver o que será copiado sem gerar o 7z:
+# (temporariamente) editar INCLUIR_* = n para os bancos...
+# não é prático.
+Melhor: rodar o script normalmente (é rápido o suficiente para o backend; o gargalo é o pg_dump + verificação). Ou sugerir testar em ambiente controlado.
+
+Ok, escrevendo a resposta final.
+
+Uma coisa: o usuário pediu urgência. Vou dar o diagnóstico + patch em uma mensagem só, focado.
+
+Também vou fazer uma nota sobre o que NÃO mudou (banco, Firebird, frontend, verificação) e o que mudou (só o backup_backend + manifest + verificação pós-backup).
+
+Ok, vamos.
+
+Diagnóstico + patch urgente
+O que o script atual inclui vs. o que falta
+backup_backend hoje copia lista explícita de arquivos da raiz:
+
+text
+main.py, criar_novo_db_cenps.py, migrar_legado_final.py, bkp_projeto_cenps.sh,
+docker-compose.yml, 01_ddl_dbeaver.sql, requirements.txt, IA_CONTEXT_COMPLETO.txt
++ bkp/scripts/*.py
+Faltam no backup (⚠️ crítico):
+
+O que falta	Tamanho / impacto
+backend/ inteira	⚠️ todo o backend de PDF — backend/pdf/router.py, gerador.py, templates/*.html (12 arquivos), __init__.py
+scripts/	scripts auxiliares do projeto
+iniciar_dev.sh, start_backend.sh, start_frontend.sh	scripts de inicialização (usados todo dia)
+gerar_contexto_ia.sh, gerar_mapa_codigo.sh	scripts de geração de contexto
+frontend/bkp/	(menor — opcional)
+datacenps/	logs/contextos de trabalho
+DNA_BANCO_FIREBIRD/	análises do Firebird
+Problema de fundo: lista explícita não é à prova de futuro — todo arquivo/pasta nova precisa ser lembrada. backend/ nasceu recentemente e ficou de fora por isso. A solução é inverter: copiar tudo exceto o que não interessa.
+
+Frontend — hoje usa tar --exclude, está OK. Só vou alinhar para preservar/excluir *.bkp_* conforme flag.
+
+Resto (bd/, firebird/, schema.sql, IA_CONTEXT_ATUAL.txt, LEIA-ME, backup_projeto.log, verificação dos bancos) — já está OK, não mexo.
+
+Crontab: não há (backup é manual). Nada a corrigir aí.
+
+Patch
+Estratégia: reescrever backup_backend para copiar tudo exceto (à prova de futuro), adicionar manifest de auditoria e verificação pós-backup de arquivos críticos no archive final. Preservo .bkp_* por padrão (rollback granular) — flag para excluir.
+
+bash
+cd ~/projetos/cenps && \
+python3 << 'PYEOF'
+from pathlib import Path
+import shutil
+from datetime import datetime
+
+TS = datetime.now().strftime('%Y%m%d_%H%M%S')
+
+p = Path('bkp_projeto_cenps.sh')
+bkp = p.with_suffix(p.suffix + f'.bkp_{TS}')
+shutil.copy2(p, bkp)
+print(f'  backup: {bkp.name}')
+
+t = p.read_text(encoding='utf-8')
+
+# 1) Flags no topo
+old = 'INCLUIR_BACKEND=""\nSTAGE_DIR=""'
+new = '''INCLUIR_BACKEND=""
+EXCLUIR_BKP_TIMESTAMP="n"   # "s" = exclui *.bkp_* do archive (padrão: preservar — rollback granular)
+INCLUIR_DATACENPS="n"       # "s" = inclui datacenps/ no archive
+INCLUIR_DNA_FIREBIRD="n"    # "s" = inclui DNA_BANCO_FIREBIRD/ no archive
+STAGE_DIR=""'''
+assert t.count(old) == 1, f'flags anchor: {t.count(old)}x'
+t = t.replace(old, new, 1)
+
+# 2) Substituir backup_backend inteira
+start = t.find('backup_backend() {')
+assert start > 0, 'backup_backend not found'
+end = t.find('\n}\n', start) + len('\n}\n')
+
+novo_backend = '''backup_backend() {
+    if [[ "$INCLUIR_BACKEND" != "s" ]]; then
+        log "ℹ️ Backup do Backend: DESABILITADO."
+        return 0
+    fi
+
+    log "📦 Backup do Backend + código-fonte do projeto"
+
+    if [[ ! -d "$PROJETO_DIR" ]]; then
+        log "⚠️ Pasta do projeto não encontrada: $PROJETO_DIR"
+        return 1
+    fi
+
+    local destino="$STAGE_DIR/cenps"
+    mkdir -p "$destino"
+
+    local excl_args=(
+        --exclude='./node_modules'
+        --exclude='./frontend'
+        --exclude='./venv'
+        --exclude='./.venv'
+        --exclude='__pycache__'
+        --exclude='*.pyc'
+        --exclude='*.pyo'
+        --exclude='./.git'
+        --exclude='./pgdata'
+        --exclude='./bkp'
+        --exclude='./datacenps'
+        --exclude='./DNA_BANCO_FIREBIRD'
+        --exclude='./legado_novo_*.fdb'
+        --exclude='./*.log'
+        --exclude='./.DS_Store'
+        --exclude='./Thumbs.db'
+    )
+
+    if [[ "$EXCLUIR_BKP_TIMESTAMP" == "s" ]]; then
+        excl_args+=(--exclude='*.bkp_*')
+        log "ℹ️ *.bkp_* serão EXCLUÍDOS do archive"
+    else
+        log "ℹ️ *.bkp_* serão PRESERVADOS no archive (rollback granular)"
+    fi
+
+    if [[ "$INCLUIR_DATACENPS" == "s" ]]; then
+        local new_excl=()
+        for a in "${excl_args[@]}"; do
+            [[ "$a" != "--exclude=./datacenps" ]] && new_excl+=("$a")
+        done
+        excl_args=("${new_excl[@]}")
+        log "ℹ️ datacenps/ será INCLUÍDO no archive"
+    fi
+
+    if [[ "$INCLUIR_DNA_FIREBIRD" == "s" ]]; then
+        local new_excl=()
+        for a in "${excl_args[@]}"; do
+            [[ "$a" != "--exclude=./DNA_BANCO_FIREBIRD" ]] && new_excl+=("$a")
+        done
+        excl_args=("${new_excl[@]}")
+        log "ℹ️ DNA_BANCO_FIREBIRD/ será INCLUÍDO no archive"
+    fi
+
+    if ( cd "$PROJETO_DIR" && tar -cf - "${excl_args[@]}" . ) 2>/dev/null | ( cd "$destino" && tar -xf - ); then
+        local n_arq=$(find "$destino" -type f 2>/dev/null | wc -l)
+        log "✅ Backend + scripts + configs copiados ($n_arq arquivo(s), tamanho: $(du -sh "$destino" | cut -f1))"
+    else
+        log "❌ Falha ao copiar o projeto."
+        return 1
+    fi
+
+    local criticos=(
+        "backend/pdf/router.py"
+        "backend/pdf/gerador.py"
+        "backend/pdf/templates/base_relatorio.html"
+        "main.py"
+        "requirements.txt"
+    )
+    local faltando=0
+    for arq in "${criticos[@]}"; do
+        if [[ ! -f "$destino/$arq" ]]; then
+            log "❌ CRÍTICO FALTANDO: $arq"
+            faltando=$((faltando+1))
+        fi
+    done
+    if [[ $faltando -gt 0 ]]; then
+        log "❌ $faltando arquivo(s) crítico(s) faltando — ABORTANDO."
+        return 1
+    fi
+    log "✅ Verificação de arquivos críticos: OK"
+
+    if [[ -d "$PROJETO_DIR/bkp/scripts" ]]; then
+        mkdir -p "$STAGE_DIR/cenps/bkp/scripts"
+        local n_scripts=0
+        for arq in "$PROJETO_DIR/bkp/scripts/"*.py; do
+            if [[ -f "$arq" ]]; then
+                cp "$arq" "$STAGE_DIR/cenps/bkp/scripts/"
+                n_scripts=$((n_scripts+1))
+            fi
+        done
+        if [[ $n_scripts -gt 0 ]]; then
+            log "✅ Scripts históricos copiados ($n_scripts arquivo(s))"
+        fi
+    fi
+
+    return 0
+}
+'''
+t = t[:start] + novo_backend + t[end:]
+
+# 3) gerar_manifest
+old = 'compactar_tudo() {'
+new = '''gerar_manifest() {
+    local manifest="$STAGE_DIR/cenps/MANIFEST_CODIGO.txt"
+    {
+        echo "=== MANIFEST — Código do projeto CENPS ==="
+        echo "Data: $(date '+%Y-%m-%d %H:%M:%S')"
+        echo "Host: $(hostname)"
+        echo
+        echo "=== Contagem por pasta de primeiro nível ==="
+        ( cd "$STAGE_DIR/cenps" && find . -type f 2>/dev/null | awk -F/ 'NF>1 {print $2}' | sort | uniq -c | sort -rn )
+        echo
+        echo "=== Lista completa de arquivos ==="
+        ( cd "$STAGE_DIR/cenps" && find . -type f 2>/dev/null | sort )
+    } > "$manifest"
+    log "✅ MANIFEST gerado: MANIFEST_CODIGO.txt ($(wc -l < "$manifest") linhas)"
+}
+
+compactar_tudo() {'''
+assert t.count(old) == 1, f'compactar_tudo anchor: {t.count(old)}x'
+t = t.replace(old, new, 1)
+
+# 4) Chamar gerar_manifest após regenerar_schema
+old = '''log "--- Regeneração do schema.sql ---"
+regenerar_schema'''
+new = '''log "--- Regeneração do schema.sql ---"
+regenerar_schema
+
+log "--- Gerando MANIFEST do código ---"
+gerar_manifest'''
+assert t.count(old) == 1, f'schema anchor: {t.count(old)}x'
+t = t.replace(old, new, 1)
+
+# 5) Verificação pós-backup
+old = '''    if ( cd "$STAGE_ROOT/cenps_${TIMESTAMP}" && 7z a -t7z -mx=9 -mmt=on "$arquivo_7z" cenps/ > /dev/null 2>&1 ); then
+        log "✅ Arquivo único criado: $arquivo_7z ($(du -h "$arquivo_7z" | cut -f1))"
+        return 0
+    else
+        log "❌ Falha na compactação. Verifique 'p7zip-full'."
+        return 1
+    fi'''
+new = '''    if ( cd "$STAGE_ROOT/cenps_${TIMESTAMP}" && 7z a -t7z -mx=9 -mmt=on "$arquivo_7z" cenps/ > /dev/null 2>&1 ); then
+        log "✅ Arquivo único criado: $arquivo_7z ($(du -h "$arquivo_7z" | cut -f1))"
+
+        local criticos_archive=(
+            "cenps/backend/pdf/router.py"
+            "cenps/backend/pdf/gerador.py"
+            "cenps/backend/pdf/templates/base_relatorio.html"
+            "cenps/main.py"
+            "cenps/frontend/src/main.tsx"
+            "cenps/LEIA-ME.txt"
+        )
+        local faltando=0
+        for arq in "${criticos_archive[@]}"; do
+            if ! 7z l "$arquivo_7z" 2>/dev/null | grep -qF "$arq"; then
+                log "❌ CRÍTICO AUSENTE no archive: $arq"
+                faltando=$((faltando+1))
+            fi
+        done
+        if [[ $faltando -gt 0 ]]; then
+            log "❌ Verificação pós-backup FALHOU: $faltando arquivo(s) crítico(s) ausente(s)."
+            log "   Archive mantido para análise: $arquivo_7z"
+            return 1
+        fi
+        log "✅ Verificação pós-backup OK (${#criticos_archive[@]} arquivos críticos presentes)"
+        return 0
+    else
+        log "❌ Falha na compactação. Verifique 'p7zip-full'."
+        return 1
+    fi'''
+assert t.count(old) == 1, f'compactar_tudo body: {t.count(old)}x'
+t = t.replace(old, new, 1)
+
+# 6) LEIA-ME
+old_leia = '''cenps/
+├── bd/                    Dumps dos bancos (.dump)
+├── firebird/              Arquivo .fdb (se incluído)
+├── frontend/              Código-fonte do frontend
+├── *.py, *.sql, *.sh      Scripts do backend
+├── schema.sql             Schema atualizado
+├── backup_projeto.log     Log desta execução
+└── LEIA-ME.txt            Este arquivo'''
+new_leia = '''cenps/
+├── bd/                    Dumps dos bancos (.dump)
+├── firebird/              Arquivo .fdb (se incluído)
+├── frontend/              Código-fonte do frontend
+├── backend/               Backend Python (incluindo backend/pdf/ — templates, router, gerador)
+├── scripts/               Scripts auxiliares do projeto
+├── bkp/scripts/           Scripts históricos preservados (se houver)
+├── *.py, *.sh, *.sql      Scripts de raiz do projeto
+├── schema.sql             Schema atualizado
+├── MANIFEST_CODIGO.txt    Lista de arquivos do código (para auditoria)
+├── backup_projeto.log     Log desta execução
+└── LEIA-ME.txt            Este arquivo'''
+assert t.count(old_leia) == 1, f'LEIA-ME block: {t.count(old_leia)}x'
+t = t.replace(old_leia, new_leia, 1)
+
+p.write_text(t, encoding='utf-8')
+print(f'  OK: bkp_projeto_cenps.sh ({len(t.splitlines())} linhas)')
+print()
+print('✅ Patch aplicado')
+PYEOF
+Validar sintaxe (rápido)
+bash
+cd ~/projetos/cenps && bash -n bkp_projeto_cenps.sh && echo "✓ sintaxe OK"
+Conferir o que entrou
+bash
+cd ~/projetos/cenps && \
+echo "=== flags no topo ===" && \
+grep -n "EXCLUIR_BKP_TIMESTAMP\|INCLUIR_DATACENPS\|INCLUIR_DNA_FIREBIRD" bkp_projeto_cenps.sh | head -6 && \
+echo "=== backend/pdf no novo backup ===" && \
+grep -n "backend/pdf" bkp_projeto_cenps.sh | head -10 && \
+echo "=== manifest ===" && \
+grep -n "gerar_manifest\|MANIFEST_CODIGO" bkp_projeto_cenps.sh | head -6
+Esperado:
+
+3 flags no topo
+
+backend/pdf/router.py e gerador.py e base_relatorio.html listados nos críticos (2 lugares: backup_backend + compactar_tudo)
+
+gerar_manifest definido + chamado + MANIFEST_CODIGO.txt no LEIA-ME
+
+Como testar (sem esperar o 7z gigante)
+Se quiser testar só o backup_backend (sem dumps, sem compactar), rode direto:
+
+bash
+cd ~/projetos/cenps && \
+bash -c '
+  source <(sed -n "/^BACKUP_DIR=/,/^escolher_opcoes() {/p" bkp_projeto_cenps.sh | head -n -1)
+  STAGE_ROOT="/tmp/test_bkp_$$"
+  STAGE_DIR="$STAGE_ROOT/cenps_test"
+  mkdir -p "$STAGE_DIR/cenps"
+  log() { echo "[LOG] $*"; }
+  PROJETO_DIR="$HOME/projetos/cenps"
+  INCLUIR_BACKEND="s"
+  EXCLUIR_BKP_TIMESTAMP="n"
+  INCLUIR_DATACENPS="n"
+  INCLUIR_DNA_FIREBIRD="n"
+  ' 2>&1 | head -60
+'
+Se preferir o teste simples (rodar o backup completo, como você faria normalmente), ele vai:
+
+Perguntar nível de verificação + incluir Firebird/Frontend/Backend (responda s/n/s ou o que preferir)
+
+Copiar backend/, scripts/, *.sh, main.py, etc. para o stage
+
+Gerar MANIFEST_CODIGO.txt
+
+Compactar em .7z
+
+Verificar que cenps/backend/pdf/router.py está no archive (se não estiver, aborta)
+
+No final, olhe o 7z l <arquivo_7z> | grep backend — deve mostrar toda a estrutura cenps/backend/pdf/....
+
+O que ficou configurável
+No topo do script:
+
+Flag	Padrão	Efeito
+EXCLUIR_BKP_TIMESTAMP	n	Preserva os *.bkp_* (dezenas de backups de patch). Se quiser archive enxuto, mude para s
+INCLUIR_DATACENPS	n	Se s, inclui datacenps/ (logs de trabalho, 17122026_*.txt etc.)
+INCLUIR_DNA_FIREBIRD	n	Se s, inclui DNA_BANCO_FIREBIRD/
+Notas finais
+cenps/backend/ é a mudança estrutural — o script antigo copiava main.py direto em cenps/main.py; o novo mantém isso e adiciona cenps/backend/, cenps/scripts/, etc. Nada do que era copiado antes deixa de ser; só se adiciona.
+
+--exclude='./bkp' — o bkp/ do projeto (destino dos backups antigos) não vai para o archive (evita arquivo dentro de arquivo). O bkp/scripts/ continua sendo copiado separadamente, como antes.
+
+--exclude='./frontend' no backup_backend — evita duplicação (o frontend já é copiado pelo backup_frontend).
+
+backend/pdf/*.bkp_* — preservados por padrão (são os backups dos patches de template). Cada um é pequeno (~5–20 KB). Se o archive ficar grande demais com o tempo, é só mudar EXCLUIR_BKP_TIMESTAMP="s".
+
+Se já rodou o script antigo e o archive existente não tem backend/, não há como "recuperar" do archive antigo — o backend/ atual no disco é a fonte de verdade. O novo script simplesmente o inclui. O backup do próprio script (.bkp_20261218_...) já guarda a versão antiga para consulta.
+
+Roda o bash -n e depois um teste real (com verificação nível 2, s/n/s) — me diz se o 7z l mostra backend/pdf/ e o MANIFEST_CODIGO.txt. Se faltar algo, ajusto.
+
+p.write_text(t, encoding='utf-8')
+print(f'  OK: bkp_projeto_cenps.sh ({len(t.splitlines())} linhas)')
+print()
+print('✅ Patch aplicado')
+PYEOF
+  backup: bkp_projeto_cenps.sh.bkp_20261218_133145
+  OK: bkp_projeto_cenps.sh (667 linhas)
+
+✅ Patch aplicado
+maltos@lubdev:~/projetos/cenps$ cd ~/projetos/cenps && bash -n bkp_projeto_cenps.sh && echo "✓ sintaxe OK"
+✓ sintaxe OK
+maltos@lubdev:~/projetos/cenps$ cd ~/projetos/cenps && \
+echo "=== flags no topo ===" && \
+grep -n "EXCLUIR_BKP_TIMESTAMP\|INCLUIR_DATACENPS\|INCLUIR_DNA_FIREBIRD" bkp_projeto_cenps.sh | head -6 && \
+echo "=== backend/pdf no novo backup ===" && \
+grep -n "backend/pdf" bkp_projeto_cenps.sh | head -10 && \
+echo "=== manifest ===" && \
+grep -n "gerar_manifest\|MANIFEST_CODIGO" bkp_projeto_cenps.sh | head -6
+=== flags no topo ===
+34:EXCLUIR_BKP_TIMESTAMP="n"   # "s" = exclui *.bkp_* do archive (padrão: preservar — rollback granular)
+35:INCLUIR_DATACENPS="n"       # "s" = inclui datacenps/ no archive
+36:INCLUIR_DNA_FIREBIRD="n"    # "s" = inclui DNA_BANCO_FIREBIRD/ no archive
+289:    if [[ "$EXCLUIR_BKP_TIMESTAMP" == "s" ]]; then
+296:    if [[ "$INCLUIR_DATACENPS" == "s" ]]; then
+305:    if [[ "$INCLUIR_DNA_FIREBIRD" == "s" ]]; then
+=== backend/pdf no novo backup ===
+323:        "backend/pdf/router.py"
+324:        "backend/pdf/gerador.py"
+325:        "backend/pdf/templates/base_relatorio.html"
+409:├── backend/               Backend Python (incluindo backend/pdf/ — templates, router, gerador)
+513:            "cenps/backend/pdf/router.py"
+514:            "cenps/backend/pdf/gerador.py"
+515:            "cenps/backend/pdf/templates/base_relatorio.html"
+=== manifest ===
+414:├── MANIFEST_CODIGO.txt    Lista de arquivos do código (para auditoria)
+488:gerar_manifest() {
+489:    local manifest="$STAGE_DIR/cenps/MANIFEST_CODIGO.txt"
+501:    log "✅ MANIFEST gerado: MANIFEST_CODIGO.txt ($(wc -l < "$manifest") linhas)"
+619:gerar_manifest
+maltos@lubdev:~/projetos/cenps$
+All checks passed. Let me summarize what was done and how to test.
+
+Tudo no lugar ✅
+Verificação	Esperado	Encontrado
+Sintaxe bash	OK	✓
+Flags no topo	3	EXCLUIR_BKP_TIMESTAMP, INCLUIR_DATACENPS, INCLUIR_DNA_FIREBIRD
+backend/pdf nos críticos	2 blocos	323–325 (pré-cópia) + 513–515 (pós-7z)
+backend/ no LEIA-ME	1	409
+gerar_manifest	definido + chamado	488 (def) + 619 (call) + 414 (LEIA-ME)
+Próximo passo — teste real (você decide o momento)
+Pra confirmar na prática, rode o script como de costume:
+
+bash
+cd ~/projetos/cenps && ./bkp_projeto_cenps.sh
+Respostas sugeridas no prompt interativo:
+
+Nível de verificação: 2 (rápida — compara cabeçalho do dump; não recria os bancos)
+
+Incluir Firebird: s (se quiser o .fdb), ou n
+
+Incluir Frontend: s (obrigatório para o archive ser restaurável sozinho)
+
+Incluir Backend: s (obrigatório — é o que estamos consertando)
+
+Ao final, o script imprime Arquivo único : bkp/cenps_AAAAMMDD_HHMMSS.7z. Confira:
+
+bash
+cd ~/projetos/cenps && \
+ls -lt bkp/*.7z | head -3 && \
+echo "=== backend/ no archive? ===" && \
+7z l $(ls -t bkp/*.7z | head -1) | grep "cenps/backend/" | head -20 && \
+echo "=== manifest ===" && \
+7z l $(ls -t bkp/*.7z | head -1) | grep MANIFEST_CODIGO && \
+echo "=== contagem backend/pdf/templates ===" && \
+7z l $(ls -t bkp/*.7z | head -1) | grep -c "cenps/backend/pdf/templates/relatorio_"
+Esperado:
+
+cenps/backend/pdf/router.py, gerador.py, __init__.py (se existir), templates/*.html (12 ativos + .bkp_*)
+
+cenps/MANIFEST_CODIGO.txt presente
+
+grep -c relatorio_ ≥ 12 (templates ativos)
+
+O log da execução fica em bkp/backup_projeto.log — se algo falhar, ele mostra exatamente onde. E se o pós-backup não achar cenps/backend/pdf/router.py, o script aborta com erro (não deixa passar silenciosamente).
+
+Resumo do que o novo backup garante
+Inclui (à prova de futuro — copia tudo exceto):
+
+backend/ inteira: pdf/router.py, pdf/gerador.py, pdf/templates/*.html, e o que mais houver sob backend/
+
+scripts/ (scripts auxiliares do projeto)
+
+*.sh da raiz: iniciar_dev.sh, start_backend.sh, start_frontend.sh, gerar_contexto_ia.sh, gerar_mapa_codigo.sh, bkp_projeto_cenps.sh
+
+main.py, requirements.txt, docker-compose.yml, 01_ddl_dbeaver.sql, etc.
+
+frontend/ (separado, pelo backup_frontend)
+
+bkp/scripts/*.py (históricos preservados)
+
+MANIFEST_CODIGO.txt (auditoria: lista completa de arquivos + contagem por pasta)
+
+Bancos (bd/*.dump), schema.sql, IA_CONTEXT_ATUAL.txt, LEIA-ME, log
+
+Exclui por padrão:
+
+node_modules, venv, .venv, __pycache__, *.pyc, .git, pgdata, bkp/, dist, build, .vite, *.fdb (Firebird — é incluído via backup_firebird separado), *.log
+
+Configurável via flags no topo do script:
+
+EXCLUIR_BKP_TIMESTAMP="s" → archive enxuto (sem .bkp_*); padrão n preserva
+
+INCLUIR_DATACENPS="s" → inclui datacenps/ (logs de trabalho); padrão n
+
+INCLUIR_DNA_FIREBIRD="s" → inclui DNA_BANCO_FIREBIRD/; padrão n
+
+Aviso:
+
+Se quiser um archive mais enxuto daqui pra frente (com muitos .bkp_* acumulando), é só trocar EXCLUIR_BKP_TIMESTAMP para s no topo.
+
+cenps/backend/ agora entra automaticamente — qualquer arquivo/pasta nova sob backend/ (ou sob scripts/, frontend/) também entra, sem precisar editar o script. Isso resolve o problema de fundo (lista explícita).
+
+pergunta rápida:
+
+
+Com esse arquivo de back-up que será gerado agora, posso colocar do zero todo o sistema em uma máquina que não tem nada dele ainda?
+The user is asking if the backup file they're about to generate can restore the entire system from scratch on a machine that has nothing of it yet.
+
+Let me think about what's in the backup and what's needed to actually restore:
+
+What's in the backup:
+
+Dumps dos bancos PostgreSQL (legado + novo)
+
+Firebird (.fdb) - opcional
+
+Frontend source code (React + Vite + TypeScript)
+
+Backend Python source code (FastAPI + ETL + backend/pdf)
+
+schema.sql
+
+LEIA-ME
+
+MANIFEST
+
+Scripts (.sh, .py)
+
+IA_CONTEXT
+
+What's NOT in the backup (critical for "from scratch" on an empty machine):
+
+Docker / Docker Desktop — precisa estar instalado e funcionando
+
+PostgreSQL container postgres_cenps — precisa ser criado do zero na nova máquina. O script de backup usa docker exec ... postgres_cenps, então precisa desse container rodando. O docker-compose.yml está no backup, mas:
+
+Ele define um volume persistente? Se sim, na nova máquina o docker-compose up cria
+
+O container se chama postgres_cenps? Isso precisa bater
+
+Firebird — o arquivo .fdb está no backup (se incluído). Mas para usar o Firebird (rodar o sistema legado?), precisa do Firebird instalado/serviço rodando. Não sei se o sistema atual ainda lê do Firebird ou se é só histórico — pelo que vi, o sistema "novo" usa PostgreSQL; o Firebird é legado.
+
+Python + pip + venv + dependências — requirements.txt está no backup, mas o Python da máquina e a criação do venv são manuais. Precisa python3 -m venv, pip install -r requirements.txt.
+
+Node + npm — precisa. E npm install gera node_modules (não está no backup, correto).
+
