@@ -1,0 +1,397 @@
+Parte 2. Análise do sistema de backup e identificação da origem do banco desatualizado
+
+Documento de origem: chat.txt
+Trecho considerado: aproximadamente linhas 1.530 a 2.959.
+Ambiente: Linux, projeto CENPS, PostgreSQL, Docker e arquivos .7z.
+
+1. Objetivo da etapa
+
+A segunda etapa começou quando foi identificada uma possível explicação para a presença de dados antigos no banco restaurado.
+
+O usuário esclareceu que, durante a atualização anterior, o banco novo não havia sobrescrito o antigo. Em vez disso, havia sido criado outro banco, denominado:
+
+novo_db_cenps_20261218
+
+Entretanto, o procedimento de backup continuava utilizando o banco anterior:
+
+novo_db_cenps_20260921
+
+O objetivo passou a ser examinar o script de backup para descobrir por que o banco atualizado não estava sendo incluído.
+
+Para isso, foi apresentado o conteúdo de um script Shell de backup unificado.
+
+2. Identificação do script principal
+
+O arquivo analisado foi:
+
+bkp_projeto_cenps.sh
+
+Localização do projeto na máquina utilizada:
+
+/home/battah/Documentos/projetos/cenps/
+
+Caminho correspondente do script:
+
+/home/battah/Documentos/projetos/cenps/bkp_projeto_cenps.sh
+
+O script tinha como finalidade produzir um único arquivo .7z, reunindo os componentes necessários para restaurar o sistema.
+
+Estavam previstos no pacote:
+
+Dumps dos bancos PostgreSQL.
+Cópia opcional do banco Firebird.
+Código-fonte do frontend.
+Scripts Python do backend.
+Arquivos de configuração.
+Estrutura SQL do banco.
+Logs de execução.
+Instruções de restauração.
+
+A estrutura interna prevista para o arquivo compactado era:
+
+cenps/
+
+O pacote deveria ser extraído em:
+
+~/projetos/
+
+3. Análise dos diretórios configurados
+
+O script continha caminhos fixos correspondentes a uma instalação anterior.
+
+Variável	Caminho ou valor configurado
+BACKUP_DIR	$HOME/projetos/cenps/bkp
+STAGE_ROOT	$HOME/projetos/cenps/bkp/temp
+PROJETO_DIR	$HOME/projetos/cenps
+FRONTEND_DIR	$HOME/projetos/cenps/frontend
+FIREBIRD_FILE	$HOME/projetos/cenps/legado_novo_20260921.fdb
+CONTAINER_NAME	postgres_cenps
+PG_USER	postgres
+
+Foi identificado um problema de compatibilidade entre esses caminhos e a instalação efetivamente utilizada.
+
+O projeto estava localizado em:
+
+/home/battah/Documentos/projetos/cenps/
+
+Enquanto o script pressupunha:
+
+/home/battah/projetos/cenps/
+
+Além disso, o script utilizava o container Docker postgres_cenps, embora o ambiente investigado estivesse utilizando PostgreSQL instalado diretamente no Linux.
+
+Conclusão: o script preservava configurações de uma instalação anterior e precisava ser adaptado ao ambiente atual.
+
+4. Identificação do problema nos bancos PostgreSQL
+
+A análise revelou que o script possuía uma lista fixa de bancos a serem copiados.
+
+Essa lista continha:
+
+legado_clips_20260921
+novo_db_cenps_20260921
+
+O banco atualizado:
+
+novo_db_cenps_20261218
+
+não estava incluído na lista.
+
+Consequentemente, mesmo que o backup fosse executado corretamente, ele poderia gerar um pacote sem os dados atualizados.
+
+Também foi identificado que a rotina de geração do arquivo schema.sql continuava apontando para:
+
+novo_db_cenps_20260921
+
+Isso significava que tanto o dump quanto a estrutura SQL exportada poderiam corresponder à versão antiga.
+
+5. Funcionamento das rotinas do script
+
+O script apresentado continha funções para executar diferentes etapas do backup.
+
+5.1. Verificação do PostgreSQL
+
+Foram identificadas as funções:
+
+verificar_container()
+banco_existe()
+listar_tabelas()
+contar_registros()
+
+Essas rotinas tinham como objetivos:
+
+Verificar se o container PostgreSQL estava funcionando.
+Tentar iniciar o container quando necessário.
+Confirmar a existência dos bancos configurados.
+Listar as tabelas.
+Contar os registros para permitir verificações posteriores.
+
+A comunicação com PostgreSQL era realizada por comandos docker exec e psql.
+
+5.2. Verificação da integridade dos dados
+
+Foi identificada a função:
+
+verificar_completo()
+
+Sua finalidade era validar o backup por meio de uma restauração temporária.
+
+O procedimento previsto envolvia:
+
+Criar um banco temporário.
+Restaurar o dump nesse banco.
+Comparar as tabelas do banco original com as do banco temporário.
+Comparar as quantidades de registros.
+Identificar divergências.
+Informar se a verificação foi concluída.
+
+Esse mecanismo buscava detectar backups incompletos ou inconsistentes.
+
+5.3. Backup dos bancos
+
+O script utilizava ferramentas do PostgreSQL, principalmente:
+
+pg_dump
+pg_restore
+psql
+
+A exportação dos bancos era realizada conforme a lista definida na variável BANCOS.
+
+Portanto, a atualização dessa lista era indispensável para incluir o banco de dezembro.
+
+6. Backup opcional do Firebird
+
+O script também permitia incluir uma cópia do banco Firebird.
+
+Arquivo configurado:
+
+$HOME/projetos/cenps/legado_novo_20260921.fdb
+
+A inclusão era controlada pela variável:
+
+INCLUIR_FIREBIRD
+
+O usuário poderia decidir se desejava incluir esse arquivo no pacote.
+
+A finalidade era preservar também a base legada utilizada nos processos de migração.
+
+7. Backup do frontend e backend
+
+O script possuía opções independentes para incluir os componentes da aplicação.
+
+Frontend
+
+Controlado por:
+
+INCLUIR_FRONTEND
+
+Diretório configurado:
+
+$HOME/projetos/cenps/frontend
+
+O procedimento previa preservar o código-fonte, evitando incluir arquivos desnecessários ou regeneráveis.
+
+Entre os diretórios e padrões excluídos estavam:
+
+node_modules
+dist
+.vite
+.bak
+Backend
+
+Controlado por:
+
+INCLUIR_BACKEND
+
+O procedimento previa incluir os scripts Python e os arquivos necessários à execução do backend.
+
+O objetivo era permitir que o projeto fosse restaurado em outro computador sem depender exclusivamente da instalação original.
+
+8. Preservação de arquivos históricos
+
+O script possuía opções adicionais para controlar o conteúdo do pacote.
+
+Foram identificadas as variáveis:
+
+EXCLUIR_BKP_TIMESTAMP
+INCLUIR_DATACENPS
+INCLUIR_DNA_FIREBIRD
+
+Essas opções controlavam:
+
+Configuração	Finalidade
+EXCLUIR_BKP_TIMESTAMP	Excluir ou preservar arquivos históricos com padrão *.bkp_*
+INCLUIR_DATACENPS	Incluir o diretório datacenps/
+INCLUIR_DNA_FIREBIRD	Incluir o diretório DNA_BANCO_FIREBIRD/
+
+A configuração padrão preservava os arquivos históricos *.bkp_*, permitindo possíveis reversões.
+
+Os diretórios datacenps/ e DNA_BANCO_FIREBIRD/ não eram incluídos por padrão.
+
+9. Geração de arquivos auxiliares
+
+O backup unificado também previa gerar ou incorporar arquivos complementares.
+
+Estrutura SQL
+
+schema.sql
+
+O arquivo deveria conter a estrutura do banco PostgreSQL, gerada automaticamente.
+
+Foi identificado que sua geração utilizava o banco antigo, exigindo atualização.
+
+Manifesto do código
+
+O script possuía uma etapa para gerar um manifesto dos arquivos do projeto.
+
+A finalidade era documentar o conteúdo preservado.
+
+Contexto para inteligência artificial
+
+Foi identificado o arquivo:
+
+IA_CONTEXT_ATUAL.txt
+
+O procedimento previa gerar e incluir esse contexto no pacote.
+
+A geração era tratada como uma etapa auxiliar: sua falha não deveria necessariamente interromper o backup principal.
+
+Registro da execução
+
+Foram identificados:
+
+backup_projeto.log
+backup_<TIMESTAMP>.log
+
+O script mantinha logs individuais e uma cópia correspondente à última execução.
+
+Instruções de restauração
+
+LEIA-ME.txt
+
+Esse arquivo deveria acompanhar o pacote, descrevendo como recuperar os componentes do projeto.
+
+10. Compactação e validação do pacote
+
+O script previa reunir os arquivos em um diretório temporário de preparação.
+
+Depois, seria produzido um arquivo compactado no formato:
+
+cenps_AAAAMMDD_HHMMSS.7z
+
+A compactação utilizava o 7-Zip.
+
+Também estavam previstas verificações posteriores à geração do arquivo, incluindo:
+
+Conferência dos arquivos considerados críticos.
+Verificação da presença dos dumps.
+Identificação de falhas de compactação.
+Registro de erros.
+Interrupção do processo quando faltassem componentes essenciais.
+
+O script também verificava a disponibilidade do recurso de compactação, mencionando o pacote p7zip-full.
+
+Importante: a presença dessas rotinas no código não significa que todas tenham sido executadas durante essa etapa. O documento registra principalmente a análise do script.
+
+11. Identificação das correções necessárias
+
+Após examinar o script, foram identificadas quatro correções principais.
+
+Correção 1. Atualizar a lista de bancos
+
+Incluir:
+
+novo_db_cenps_20261218
+
+Foi apresentada a possibilidade de manter também os bancos anteriores para preservar o histórico.
+
+Correção 2. Atualizar a geração do schema
+
+Modificar a rotina regenerar_schema() para utilizar:
+
+novo_db_cenps_20261218
+
+Assim, o arquivo schema.sql corresponderia à estrutura do banco atualizado.
+
+Correção 3. Corrigir os caminhos
+
+Adaptar os diretórios configurados para a instalação real:
+
+/home/battah/Documentos/projetos/cenps/
+
+Correção 4. Adaptar o acesso ao PostgreSQL
+
+Revisar a dependência do container:
+
+postgres_cenps
+
+O objetivo era permitir que o script utilizasse o PostgreSQL nativo, conforme o ambiente identificado na primeira etapa.
+
+12. Preservação do script original
+
+Antes de modificar o arquivo, foi recomendado criar uma cópia de segurança.
+
+Arquivo original:
+
+/home/battah/Documentos/projetos/cenps/bkp_projeto_cenps.sh
+
+Padrão sugerido para a cópia:
+
+bkp_projeto_cenps.sh.bak_AAAAMMDD_HHMMSS
+
+A finalidade era permitir a recuperação do script anterior caso alguma alteração provocasse problemas.
+
+Essa cópia foi recomendada, mas não há confirmação, nesse trecho, de que tenha sido efetivamente criada.
+
+13. Conclusão sobre o backup de dezembro
+
+A análise estabeleceu que o script apresentado estava configurado para exportar o banco antigo.
+
+Portanto, caso o arquivo .7z de 18 de dezembro tivesse sido produzido por esse script sem modificações, não conteria o dump de:
+
+novo_db_cenps_20261218
+
+A ressalva registrada foi a possibilidade de existir algum dump avulso produzido por outro procedimento.
+
+Isso explicava por que o banco restaurado na primeira etapa apresentava dados que não correspondiam à atualização esperada.
+
+14. Decisão tomada
+
+Apesar da identificação dos problemas, o usuário decidiu não corrigir o backup naquele momento.
+
+A decisão foi expressa diretamente:
+
+Bom, isso não será resolvido agora.
+
+Em seguida, foi estabelecida outra prioridade: colocar o sistema para funcionar na rede.
+
+Essa decisão encerrou a investigação do script de backup e iniciou uma nova etapa de configuração do ambiente.
+
+15. Resultado consolidado da Parte 2
+Atividade	Resultado
+Identificação do script de backup	Concluída
+Análise das configurações de diretórios	Concluída
+Identificação dos bancos configurados	Concluída
+Identificação da ausência do banco atualizado	Concluída
+Análise da dependência do Docker	Concluída
+Inspeção das rotinas de exportação PostgreSQL	Realizada
+Inspeção das rotinas de validação	Realizada
+Análise do backup opcional Firebird	Realizada
+Análise da inclusão de frontend e backend	Realizada
+Identificação dos arquivos auxiliares	Concluída
+Identificação das correções necessárias	Concluída
+Criação de cópia de segurança do script	Recomendada, não confirmada
+Atualização do script de backup	Adiada
+Geração de novo backup com o banco atualizado	Não confirmada
+Teste de restauração de um novo pacote corrigido	Não realizado nessa etapa
+Conclusão geral
+
+A segunda etapa identificou a causa provável da utilização de dados desatualizados: o script bkp_projeto_cenps.sh continuava configurado para exportar o banco novo_db_cenps_20260921, enquanto os dados atualizados estavam associados ao banco novo_db_cenps_20261218.
+
+Também foram identificadas configurações antigas de diretórios e dependências do Docker que não correspondiam ao ambiente utilizado.
+
+O sistema de backup possuía recursos de exportação, validação, compactação e documentação, mas precisava de ajustes para funcionar corretamente na instalação atual.
+
+A etapa terminou com o diagnóstico concluído, porém sem aplicar as correções.
+
+A prioridade seguinte passou a ser disponibilizar o CENPS na rede, assunto da Parte 3.

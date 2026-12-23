@@ -1,0 +1,439 @@
+PARTE 9 — CONSOLIDAÇÃO DA LIMPEZA DO PROJETO E ORGANIZAÇÃO DA ATUALIZAÇÃO DO FIREBIRD
+Projeto CENPS — Debian 13
+Período documentado: 21 a 23 de dezembro de 2026
+
+1. CONTINUIDADE EM RELAÇÃO À PARTE 8
+
+A Parte 8 documentou a reconstrução do ambiente de desenvolvimento do CENPS no Debian 13, a partir do pacote original de dezembro de 2026. Ao término daquela etapa, o ambiente já estava funcional e os bancos PostgreSQL haviam sido restaurados.
+
+A Parte 9 dá continuidade a esse estado. O trabalho passou a se concentrar em três frentes:
+- registrar a atualização manual dos dados Firebird para os bancos PostgreSQL;
+- reduzir os arquivos redundantes do projeto e organizar os componentes que ainda seriam necessários;
+- preparar um procedimento automatizado para futuras atualizações do Firebird antes da entrada definitiva do novo sistema em operação.
+
+A limpeza foi realizada sobre o ambiente já recuperado. Não se tratou de uma nova instalação do CENPS.
+
+2. ESTADO DOS BANCOS APÓS A ATUALIZAÇÃO MANUAL
+
+Antes da organização dos arquivos, foi concluída uma atualização manual da base PostgreSQL a partir do Firebird convertido.
+
+A sequência executada foi:
+
+1. O arquivo Firebird original, em ODS 10, foi convertido por meio do Firebird 2.5 de 32 bits.
+2. O comando gbak -b gerou um arquivo intermediário .fbk.
+3. O Firebird 3.0 restaurou esse .fbk com gbak -c, produzindo um banco em ODS 12.0.
+4. O banco convertido foi disponibilizado pelo contêiner firebird-cenps.
+5. O migrador transferiu os registros Firebird para o PostgreSQL legado.
+6. O script criar_novo_db_cenps.py executou a transformação dos dados do PostgreSQL legado para o banco oficial.
+
+A conversão ODS 10 → ODS 12.0 foi concluída. O banco Firebird ativo passou a ser identificado pelo caminho:
+
+/home/cenpsdev/projetos/cenps/firebird/docker_data/firebird_legado_original.fdb
+
+Esse arquivo é disponibilizado dentro do contêiner em:
+
+/firebird/data/firebird_legado_original.fdb
+
+3. BANCOS POSTGRESQL E PAPÉIS DEFINITIVOS
+
+Durante a consolidação, foram estabelecidos os nomes utilizados pelo ambiente atual:
+
+Banco                         Papel
+legado_pg_clips               Banco intermediário, com as tabelas LEG_*
+pgsql_datacenps               Banco oficial utilizado pela aplicação
+
+Os nomes anteriores, preservados nos dumps do pacote original, eram:
+
+legado_clips_20260921
+novo_db_cenps_20260921
+
+A renomeação e a adaptação das configurações foram realizadas para que os scripts e a aplicação utilizassem os nomes atuais.
+
+O banco legado permanece como etapa intermediária da migração. O banco oficial é o destino das transformações e a base utilizada pelo CENPS.
+
+4. RESULTADO DA IMPORTAÇÃO FIREBIRD → POSTGRESQL LEGADO
+
+A importação manual do Firebird convertido para o banco legado foi concluída.
+
+Foram registradas:
+- 24 tabelas com prefixo LEG_*;
+- 617.761 registros no conjunto das tabelas importadas.
+
+O banco de destino foi:
+
+legado_pg_clips
+
+Essa etapa corresponde à transferência dos dados de origem para a estrutura intermediária do PostgreSQL. Ela não substitui a etapa posterior de transformação para as tabelas nativas do CENPS.
+
+5. RESULTADO DA TRANSFORMAÇÃO PARA O POSTGRESQL OFICIAL
+
+Em seguida, foi executado:
+
+criar_novo_db_cenps.py
+
+O script leu as tabelas LEG_* do banco legado e realizou a transformação para o modelo utilizado pela aplicação no banco pgsql_datacenps.
+
+Após a execução, foram consultadas cinco tabelas de referência do banco oficial:
+
+Tabela                         Registros
+pacientes                      12.506
+agendamentos                   164.122
+atendimentos                   5.866
+colaboradores                  1.607
+agendaprimeiroatendimento      16.712
+
+Essas são as contagens observadas na atualização manual realizada com o arquivo Firebird então disponível. Elas constituem uma referência daquele processamento específico; não devem ser tratadas como valores fixos para futuras bases, cujas quantidades poderão variar.
+
+6. AJUSTES DE CONFIGURAÇÃO DOS SCRIPTS E DA APLICAÇÃO
+
+Durante a consolidação, foram adaptadas as referências de banco de dados e de conexão para o ambiente Debian 13.
+
+Entre os arquivos examinados ou ajustados estavam:
+- main.py;
+- criar_novo_db_cenps.py;
+- migrar_legado_20261218.py;
+- migrar_legado_final.py;
+- bkp_projeto_cenps.sh;
+- gerar_contexto_ia.sh.
+
+As configurações passaram a considerar os bancos PostgreSQL atuais e o arquivo Firebird convertido. A conexão Firebird utilizada pelo processo de migração trabalha com a porta 3050 e charset ISO8859_1.
+
+O backend e o frontend permaneceram funcionais após a recuperação. O backend continuou utilizando o banco oficial pgsql_datacenps. A atualização dos dados é realizada pelos scripts de migração e ETL, não pela simples inicialização da aplicação.
+
+7. AUTOSTART DO AMBIENTE DE DESENVOLVIMENTO
+
+Foram mantidas as entradas de inicialização automática do XFCE:
+
+~/.config/autostart/cenps-backend.desktop
+~/.config/autostart/cenps-frontend.desktop
+
+Os dois arquivos foram conferidos, assim como a disponibilidade de:
+
+/usr/bin/xfce4-terminal
+
+O backend iniciou após reinicialização da VM, com Uvicorn e a documentação Swagger acessível em /docs.
+
+Também foi corrigido o script start_frontend.sh para iniciar o Vite com:
+
+--host 127.0.0.1 --port 5173
+
+A correção resolveu a diferença de escuta entre IPv6 e IPv4 observada após o autostart. Os testes com curl retornaram HTTP 200 tanto para 127.0.0.1:5173 quanto para localhost:5173.
+
+8. LIMPEZA DA RAIZ DO PROJETO
+
+A limpeza inicial concentrou-se nos arquivos da raiz de:
+
+/home/cenpsdev/projetos/cenps/
+
+Foram separados os arquivos ativos e os materiais históricos de consulta. Os arquivos históricos selecionados foram reunidos em:
+
+bkp/old_files/
+
+Entre os materiais preservados para consulta estavam versões anteriores de scripts, arquivos de contexto e inventário, logs e diagramas do projeto.
+
+A raiz ficou concentrada nos componentes ativos do CENPS, incluindo:
+- main.py;
+- criar_novo_db_cenps.py;
+- migrar_legado_final.py;
+- requirements.txt;
+- scripts de inicialização do backend e frontend;
+- scripts de backup e geração de contexto;
+- arquivos SQL e documentação operacional;
+- configurações do projeto, incluindo .env.
+
+O arquivo .env permaneceu no local de uso e não foi incorporado ao arquivo de consulta compactado.
+
+A pasta bkp/quarantine/ foi criada durante a organização e permaneceu sem arquivos nos registros consultados.
+
+9. VARREDURA DOS SUBDIRETÓRIOS
+
+A varredura mais profunda examinou também os diretórios internos, especialmente backend/ e frontend/.
+
+Foram encontrados arquivos históricos de edição com sufixos .bkp_* e .REMOVED_*. Esses arquivos eram cópias de versões anteriores de componentes Python, HTML e TypeScript, distribuídas entre os diretórios de relatórios, agenda, etiquetas, componentes e PDFs.
+
+A limpeza removeu 246 arquivos desse tipo, totalizando aproximadamente 3,5 MB.
+
+Também foram removidos os diretórios __pycache__ do projeto e do backend, fora dos ambientes virtuais e das dependências do frontend. A verificação posterior indicou zero diretórios __pycache__ restantes nesses locais.
+
+10. ARQUIVOS E PACOTES REDUNDANTES REMOVIDOS
+
+Foram removidos os seguintes itens, por não integrarem a execução atual do CENPS ou por já estarem preservados em outro pacote:
+
+Item                                      Ação
+Instalador DBeaver .deb em frontend/     Removido após instalação do DBeaver
+Dumps PostgreSQL em bd/                  Removidos; cópias permanecem no .7z original
+Backups .bkp_* e .REMOVED_*              Removidos de backend/ e frontend/
+__pycache__ do projeto                   Removidos
+Cache do pip                             Limpo
+Script auxiliar buscar_erros_ingles.py   Movido para bkp/old_files/
+
+A limpeza do cache do pip removeu 308 arquivos, totalizando 74,6 MB.
+
+Os dois dumps PostgreSQL retirados de bd/ estavam preservados no pacote:
+
+~/Downloads/cenps_20261218_171037.7z
+
+O pacote .7z foi mantido como snapshot histórico do projeto.
+
+11. COMPONENTES DE EXECUÇÃO PRESERVADOS
+
+A limpeza não removeu os componentes necessários para continuar trabalhando no ambiente recuperado.
+
+Foram mantidos:
+
+Componente                 Tamanho observado     Situação
+venv/                      316 MB                Mantido e em uso
+frontend/node_modules/     143 MB                Mantido e em uso
+backend/                   2,2 MB                Mantido
+frontend/                  145 MB                Mantido após remoção do instalador
+firebird/                  110 MB                Mantido
+bkp/                       3,2 MB                Mantido
+
+O ambiente virtual Python venv/ foi preservado porque contém as dependências utilizadas pelo backend. Embora possa ser recriado a partir de requirements.txt, sua remoção interromperia a execução até a reinstalação das dependências.
+
+O diretório frontend/node_modules/ também foi preservado por ser utilizado pelo frontend. A limpeza removeu o instalador do DBeaver e os arquivos históricos, mas não removeu as dependências ativas do React/Vite.
+
+12. ESTADO DOS DIRETÓRIOS bd/ E scripts/
+
+Após a remoção dos dois dumps PostgreSQL locais, o diretório bd/ ficou vazio. Foi mantido como diretório do projeto.
+
+A pasta scripts/ foi esvaziada da ferramenta auxiliar de busca em inglês, que foi arquivada em bkp/old_files/. Posteriormente, foi utilizada para criar o novo script de atualização do Firebird:
+
+scripts/atualizar_firebird.sh
+
+13. ORGANIZAÇÃO DEFINITIVA DA PASTA FIREBIRD
+
+Foi estabelecida uma separação funcional entre a pasta de entrada da conversão e a pasta de dados utilizada pelo contêiner Firebird 3.0.
+
+A estrutura passou a ser:
+
+firebird/
+├── conversao/
+│   ├── BDPSICOLOGIA_20261218.FDB
+│   └── COLE_O_FDB_ORGINAL_AQUI_(read_me).txt
+├── docker_build/
+│   └── Dockerfile
+└── docker_data/
+    └── firebird_legado_original.fdb
+
+Cada diretório possui uma finalidade específica.
+
+conversao/
+É a pasta de entrada. Deve receber exatamente um arquivo .FDB original, proveniente do sistema legado do Windows. O nome do arquivo pode variar. A versão esperada é ODS 10.
+
+docker_data/
+É o volume montado pelo contêiner firebird-cenps. Mantém o banco convertido para ODS 12.0 com o nome fixo firebird_legado_original.fdb.
+
+docker_build/
+Guarda o Dockerfile utilizado para construir a imagem Firebird 2.5 de 32 bits, necessária para ler os arquivos ODS 10.
+
+14. DOCUMENTAÇÃO DA PASTA DE CONVERSÃO
+
+Foi criado o arquivo:
+
+firebird/conversao/COLE_O_FDB_ORGINAL_AQUI_(read_me).txt
+
+O documento orienta quem for atualizar o banco a:
+- colocar nessa pasta exatamente um arquivo .FDB original;
+- utilizar qualquer nome de arquivo;
+- não manter dois arquivos .FDB simultaneamente;
+- respeitar a versão ODS 10 esperada;
+- utilizar o fluxo de conversão para gerar o banco ODS 12.0 que ficará em docker_data/.
+
+O arquivo também descreve a sequência técnica prevista para a atualização: backup lógico no Firebird 2.5 de 32 bits, geração do .fbk, restauração no Firebird 3.0 e substituição controlada do banco ativo.
+
+A listagem posterior confirmou a presença do arquivo original de aproximadamente 60 MB e do README de aproximadamente 5,1 KB em conversao/.
+
+15. ARQUIVOS FIREBIRD INTERMEDIÁRIOS REMOVIDOS
+
+Depois da conversão manual bem-sucedida, foram removidos os dois arquivos .fbk intermediários que haviam sido utilizados no processo:
+
+- firebird/docker_data/BDPSICOLOGIA_20261218.fbk;
+- firebird/conversao/BDPSICOLOGIA_20261218.fbk.
+
+Esses arquivos eram intermediários entre o backup lógico e a restauração ODS 12.0. Após a validação do banco convertido, não havia necessidade de mantê-los.
+
+O arquivo ODS 10 original permaneceu em conversao/ e o banco ODS 12.0 ativo permaneceu em docker_data/.
+
+16. CONTÊINERES E IMAGENS DO FIREBIRD
+
+A organização dos recursos Docker ficou assim:
+
+Recurso                         Imagem                         Situação
+firebird-cenps                  jacobalberty/firebird:3.0       Mantido
+firebird-conv32                 firebird25-32bit                Removido
+firebird-conv32-tmp             firebird25-32bit                Previsto como contêiner temporário do script
+
+O contêiner persistente firebird-conv32, utilizado na conversão manual, foi removido. Nas futuras atualizações, a imagem 32-bit será utilizada por um contêiner temporário criado pelo procedimento automatizado.
+
+A imagem jacobalberty/firebird:v2.5.9-ss, obtida durante uma tentativa anterior de leitura em 64 bits, foi removida. Ela não será necessária para o fluxo ODS 10 definido.
+
+Permaneceram instaladas as imagens:
+
+firebird25-32bit:latest
+jacobalberty/firebird:3.0
+
+A listagem Docker confirmou a presença das duas imagens após a remoção da v2.5.9-ss.
+
+17. CONTÊINER FIREBIRD 3.0
+
+O contêiner firebird-cenps foi iniciado e verificado como saudável.
+
+Configuração confirmada:
+
+Item                 Valor
+Contêiner            firebird-cenps
+Imagem               jacobalberty/firebird:3.0
+Porta no hospedeiro  127.0.0.1:3050
+Porta no contêiner   3050
+Diretório montado    firebird/docker_data/ → /firebird/data/
+Política de restart  unless-stopped
+
+A política unless-stopped foi aplicada e confirmada por docker inspect. Assim, o contêiner volta a iniciar com o Docker após a reinicialização da VM, desde que não tenha sido parado manualmente.
+
+A conexão Firebird utilizada pelos scripts considera a porta 3050 e o charset ISO8859_1.
+
+18. CICLO DE VIDA DO FIREBIRD NO PROJETO
+
+Foi estabelecido que o Firebird tem caráter transitório no CENPS.
+
+Até a virada de chave:
+- poderá ser utilizado para atualizações pontuais de teste;
+- o banco legado PostgreSQL continuará existindo como etapa intermediária;
+- a imagem de conversão 32-bit e o contêiner Firebird 3.0 permanecerão disponíveis.
+
+Na virada de chave:
+- o Firebird ficará congelado na última versão utilizada;
+- o banco legado_pg_clips também deixará de receber atualizações;
+- somente o banco oficial pgsql_datacenps continuará sendo atualizado operacionalmente.
+
+A etapa de arquivamento do Firebird e do banco legado PostgreSQL deverá ocorrer somente após a virada de chave. Ela não foi executada nesta Parte 9.
+
+19. CRIAÇÃO DO SCRIPT DE ATUALIZAÇÃO
+
+Foi criado o arquivo:
+
+/home/cenpsdev/projetos/cenps/scripts/atualizar_firebird.sh
+
+O arquivo possui 192 linhas, recebeu permissão de execução e passou pela verificação de sintaxe:
+
+bash -n scripts/atualizar_firebird.sh
+
+O comando retornou:
+
+OK - sintaxe válida
+
+Também foram verificadas as primeiras e últimas linhas do arquivo. Não foi identificado conteúdo residual do comando de criação.
+
+20. FLUXO PREVISTO NO SCRIPT
+
+O script foi concebido para executar, em sequência, o processo completo de atualização:
+
+1. Localizar o único arquivo .FDB existente em firebird/conversao/, aceitando nomes diferentes.
+2. Abortar se não houver arquivo ou se houver mais de um.
+3. Confirmar que o arquivo de entrada é ODS 10.
+4. Solicitar confirmação no modo interativo antes de iniciar as alterações.
+5. Criar backup do banco oficial pgsql_datacenps antes do ETL.
+6. Criar um contêiner temporário com a imagem firebird25-32bit.
+7. Iniciar o serviço Firebird 2.5 de 32 bits e executar gbak -b.
+8. Gerar o arquivo .fbk intermediário no volume docker_data/.
+9. Executar gbak -c no ambiente Firebird 3.0 para gerar um novo banco ODS 12.0 temporário.
+10. Fazer backup do arquivo Firebird ativo antes de substituí-lo.
+11. Substituir firebird_legado_original.fdb, ajustar permissões e reiniciar o contêiner firebird-cenps.
+12. Confirmar ODS 12.0 e executar a migração para legado_pg_clips.
+13. Executar criar_novo_db_cenps.py para transformar os dados em pgsql_datacenps.
+14. Consultar as contagens das cinco tabelas de referência.
+15. Remover o .fbk intermediário quando o fluxo terminar com sucesso.
+
+O script também foi preparado para gravar um log em ~/backups/ e remover o contêiner temporário por meio de uma rotina de limpeza ao sair.
+
+21. ESTADO REAL DO SCRIPT AO ENCERRAMENTO
+
+Embora o arquivo tenha sido criado e sua sintaxe validada, a execução integral ainda não foi realizada.
+
+Durante a conferência anterior ao primeiro teste, foi constatado que o script chama:
+
+migrar_legado_20261218.py
+
+Esse arquivo não existe mais na raiz do projeto. O migrador que permaneceu na raiz foi:
+
+migrar_legado_final.py
+
+Portanto, o nome do migrador chamado pelo atualizar_firebird.sh precisa ser corrigido antes da primeira execução.
+
+Também ficou pendente confirmar diretamente no arquivo migrar_legado_final.py os parâmetros de conexão:
+- FB_PORT, que deve utilizar 3050;
+- FB_DATABASE, que deve apontar para /firebird/data/firebird_legado_original.fdb;
+- PG_DATABASE, que deve apontar para legado_pg_clips.
+
+A verificação feita ao final confirmou a ausência de migrar_legado_20261218.py, mas a sequência de comandos foi interrompida antes de mostrar os parâmetros de migrar_legado_final.py. Essa conferência permanece pendente.
+
+22. LIMITES DA VERSÃO ATUAL DO SCRIPT
+
+A versão criada imprime as contagens das cinco tabelas do banco oficial, mas não as compara automaticamente com valores de referência nem com os registros das etapas anteriores.
+
+Também não realiza rollback automático caso a migração ou o ETL falhe. Os backups gerados permitem recuperação manual.
+
+Foram discutidas melhorias possíveis:
+- comparar as contagens do Firebird com as tabelas LEG_* do PostgreSQL legado;
+- comparar as tabelas LEG_* com as tabelas nativas do banco oficial, considerando as regras de filtragem do ETL;
+- salvar as contagens em arquivo histórico;
+- incluir um modo de inspeção somente leitura (--check).
+
+Essas melhorias foram discutidas, mas não foram incorporadas à versão do script registrada nesta etapa.
+
+23. RESULTADO CONSOLIDADO DA PARTE 9
+
+Atividade                                      Resultado
+Atualização manual Firebird → ODS 12.0         Concluída
+Importação manual Firebird → legado_pg_clips   Concluída
+Transformação legado_pg_clips → pgsql_datacenps Concluída
+Contagens de referência do banco oficial       Verificadas
+Renomeação dos bancos PostgreSQL               Concluída
+Autostart XFCE do backend e frontend           Configurado e testado
+Correção do bind IPv4 do Vite                  Aplicada e testada
+Organização da pasta conversao/                Concluída
+Organização da pasta docker_data/              Concluída
+README de conversao/                           Criado
+Dockerfile 32-bit                              Movido para firebird/docker_build/
+Contêiner firebird-conv32 persistente          Removido
+Arquivos .fbk intermediários                   Removidos
+Imagem Firebird v2.5.9-ss                      Removida
+Imagem firebird25-32bit                        Mantida
+Contêiner firebird-cenps                       Mantido e saudável
+Política restart=unless-stopped                Aplicada
+Backups internos de frontend/backend           Removidos (246 arquivos)
+__pycache__ do projeto/backend                 Removidos
+Instalador DBeaver dentro de frontend/         Removido
+Dumps PostgreSQL locais em bd/                 Removidos; preservados no .7z
+Cache do pip                                   Limpo (308 arquivos; 74,6 MB)
+venv/ e node_modules/                          Preservados
+atualizar_firebird.sh                          Criado e sintaxe validada
+Teste integral de atualizar_firebird.sh        Pendente
+
+24. PENDÊNCIAS PARA A PRÓXIMA ETAPA
+
+Antes de executar o script de atualização:
+
+1. Corrigir atualizar_firebird.sh para chamar migrar_legado_final.py.
+2. Conferir e, se necessário, corrigir FB_PORT, FB_DATABASE e PG_DATABASE em migrar_legado_final.py.
+3. Decidir quais conferências automáticas serão incorporadas ao script.
+4. Executar a primeira atualização em modo interativo, utilizando o arquivo ODS 10 que já está em conversao/.
+5. Conferir o log, os backups criados, as tabelas LEG_* e as contagens do banco oficial.
+6. Só considerar o script validado depois que o fluxo completo terminar e os dados forem conferidos.
+
+Também permanece pendente compactar bkp/old_files/ e finalizar a remoção do diretório descompactado. Nos registros consultados, a pasta old_files/ ainda existia e não há confirmação da criação do arquivo tar.gz nem da remoção de old_files/ e quarantine/.
+
+25. CONCLUSÃO GERAL
+
+A Parte 9 consolidou a atualização manual dos dados Firebird para o PostgreSQL oficial e organizou os recursos necessários para repetir o processo enquanto o Firebird ainda fizer parte da fase de transição do CENPS.
+
+A migração manual percorreu as duas etapas previstas: primeiro, a importação dos dados para legado_pg_clips; depois, a transformação para as tabelas nativas de pgsql_datacenps. As contagens de referência do banco oficial foram registradas.
+
+A limpeza removeu arquivos de edição redundantes, caches regeneráveis, dumps locais duplicados e instaladores já utilizados, preservando os ambientes de execução ativos e os arquivos Firebird necessários.
+
+A estrutura Firebird ficou organizada em uma pasta de entrada para o ODS 10, uma pasta de dados ativos para o ODS 12.0 e uma pasta com o Dockerfile necessário para reconstruir a imagem 32-bit.
+
+O script atualizar_firebird.sh foi criado e teve sua sintaxe validada, mas ainda não pode ser considerado operacional. A referência ao migrador precisa ser corrigida e a configuração do migrador mantido deve ser conferida. A execução de teste e a validação integral do script são o próximo passo técnico.
+
+A limpeza e a organização desta etapa avançaram substancialmente. A automatização da atualização Firebird, a compactação final dos arquivos históricos e a futura virada de chave permanecem como atividades posteriores.

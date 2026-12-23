@@ -1,0 +1,855 @@
+Parte 8. Reconstrução fiel do ambiente de desenvolvimento do CENPS no Debian 13
+
+Projeto: CENPS
+Ambiente: Debian 13 (Trixie)
+Máquina: datacenpsdv
+Usuário operacional: cenpsdev
+Data da verificação: 21 de dezembro de 2026
+Situação: Ambiente de desenvolvimento reconstruído em seus componentes principais. Os bancos PostgreSQL foram restaurados, o código original foi recuperado e a aplicação voltou a funcionar. O Firebird foi disponibilizado em Docker. A atualização dos dados a partir do arquivo Firebird oficial permanece como etapa posterior.
+
+1. Continuidade em relação à Parte 7
+
+A Parte 7 estabeleceu o Ponto Zero de Implantação: Debian 13 preparado, ferramentas de desenvolvimento disponíveis, PostgreSQL instalado sem bancos específicos do CENPS, Docker sem containers anteriores do projeto e diretórios operacionais vazios.
+
+A Parte 8 dá continuidade direta a esse estado. O ambiente limpo deixou de ser apenas uma preparação e passou a receber novamente os componentes do CENPS, utilizando como referência o pacote original de recuperação preservado em Downloads.
+
+A Parte 7 havia indicado como sequência imediata a análise dos arquivos originais e a definição da implantação. Entretanto, no início desta etapa, foi estabelecida uma prioridade mais específica: primeiro reproduzir fielmente o ambiente de desenvolvimento que funcionava na máquina virtual anterior, baseada em Lubuntu, agora no Debian 13.
+
+Essa mudança de prioridade não altera o objetivo de preservar os scripts e as regras originais do projeto. Ela define a ordem correta do trabalho:
+
+Primeiro, recuperar o ambiente funcional conhecido.
+Depois, analisar e executar, de maneira controlada, a atualização do PostgreSQL a partir do Firebird mais recente.
+Somente após a validação, realizar a limpeza dos arquivos históricos e desnecessários.
+Por último, modularizar o backend, retirando a concentração do código em main.py.
+
+Portanto, esta parte não registra uma nova instalação criada do zero nem uma migração definitiva dos dados. Registra a reconstrução do ambiente funcional anterior a partir dos arquivos preservados, mantendo separada a futura atualização do banco.
+
+2. Objetivo da etapa
+
+O objetivo principal foi restabelecer no Debian 13 o mesmo ponto funcional de desenvolvimento que existia na VM com Lubuntu, evitando alterações de arquitetura ou de regras de negócio durante a recuperação.
+
+Foram estabelecidas três fases de trabalho.
+
+Fase A — Recuperação fiel do ambiente original
+
+Recuperar o código-fonte e os arquivos de configuração.
+Restaurar os bancos PostgreSQL preservados no pacote.
+Instalar as dependências conforme os arquivos originais do projeto.
+Inicializar backend e frontend.
+Disponibilizar novamente as ferramentas de inspeção dos bancos.
+Validar autenticação e funcionamento básico da aplicação.
+
+Fase B — Limpeza e consolidação
+
+Depois da recuperação e da validação, identificar scripts históricos substituídos, cópias antigas, arquivos temporários, backups redundantes e configurações obsoletas.
+
+A limpeza deverá preservar os scripts necessários à reconstrução do sistema, a documentação técnica e as regras de negócio. Antes dela, foi considerada a preservação do backup original e a geração de uma imagem da máquina virtual.
+
+Fase C — Modularização do backend
+
+Somente depois das fases anteriores, transferir o backend atualmente concentrado em main.py para uma estrutura modular dentro de backend/, aproveitando a organização parcial já existente no projeto.
+
+A reorganização deverá preservar rotas HTTP, autenticação, modelos, regras de negócio, relatórios e compatibilidade com o frontend.
+
+3. Identificação dos arquivos de referência
+
+Foram considerados dois conjuntos de arquivos que não devem ser confundidos.
+
+O primeiro corresponde à listagem de uma instalação anterior, identificada como:
+
+cenps_20260925_154351/cenps/
+
+Essa listagem foi apresentada para indicar quais arquivos e scripts existiam no ambiente anterior. Entre eles estavam:
+
+01_ddl_dbeaver.sql
+bkp_projeto_cenps.sh
+criar_novo_db_cenps.py
+etl_legado.py
+etl_para_db_cenps.py
+importar_legado_clips.py
+importar_legado_clips_correto.py
+importar_legado_clips_definitivo.py
+importar_legado_clips_ultimate.py
+migracao_cenps.py
+migracao_cenps_teste.py
+migrar_dados.py
+migrar_legado.py
+migrar_legado_final.py
+migrar_legado_teste.py
+corrigir_encoding_db.py
+main.py
+schema.sql
+
+O segundo conjunto é o pacote efetivamente preservado no Debian 13:
+
+/home/cenpsdev/Downloads/cenps_20261218_171037.7z
+
+A listagem da instalação anterior não foi tratada como prova de que todos os arquivos existiam no pacote de dezembro. A comparação foi feita a partir do inventário real do arquivo compactado.
+
+4. Análise inicial da documentação e das regras do projeto
+
+Foram examinados documentos e scripts de referência, especialmente:
+
+IA_CONTEXT_ATUAL.txt
+LEIA-ME.txt
+bkp_projeto_cenps.sh
+
+Também foi consultado o documento histórico “Data CENPS no Debian 12”, que registra a primeira recuperação bem-sucedida do ambiente.
+
+4.1. Regra obrigatória para alterações no schema
+
+O IA_CONTEXT_ATUAL.txt determina que toda alteração estrutural do banco — incluindo CREATE TABLE, CREATE VIEW, ALTER TABLE, CREATE INDEX e operações equivalentes — deve ser incorporada ao script:
+
+criar_novo_db_cenps.py
+
+O documento também orienta a não realizar alterações SQL avulsas sem incorporá-las ao procedimento responsável pela reconstrução do banco.
+
+Essa regra foi mantida como princípio para as próximas etapas. O script de criação do banco deverá continuar sendo a referência para reconstruir a estrutura definitiva do CENPS.
+
+4.2. Diferença entre restauração e migração
+
+O LEIA-ME.txt descreve um procedimento de recuperação baseado na extração do pacote, criação dos bancos PostgreSQL e restauração dos respectivos dumps, além da preparação das dependências e inicialização da aplicação.
+
+Esse procedimento recupera um estado já existente.
+
+Ele não demonstra, por si só, como reconstruir os bancos a partir do arquivo Firebird original, aplicando todas as transformações necessárias.
+
+Foram distinguidos, portanto, dois processos:
+
+Restauração dos bancos PostgreSQL a partir dos dumps preservados.
+Atualização posterior do PostgreSQL a partir de uma nova base Firebird, utilizando os scripts de importação e transformação do projeto.
+
+Essa distinção orientou toda a sequência executada nesta parte.
+
+4.3. Limitações do script de backup existente
+
+O bkp_projeto_cenps.sh foi desenvolvido para uma arquitetura anterior. Entre suas referências estavam:
+
+Container PostgreSQL: postgres_cenps
+Banco legado: legado_clips_20260921
+Banco principal: novo_db_cenps_20260921
+Diretório esperado: $HOME/projetos/cenps
+
+O script utiliza operações docker exec para acessar o PostgreSQL. Na nova VM, entretanto, o PostgreSQL está instalado diretamente no Debian.
+
+Também foi identificado que a rotina regenerar_schema() aponta para o banco novo_db_cenps_20260921.
+
+Por isso, o script de backup não deveria ser executado ou adaptado automaticamente sem antes revisar suas referências de arquitetura, caminhos e bancos. Nesta etapa, ele foi analisado como documentação do funcionamento anterior, não como procedimento de implantação executado.
+
+5. Inventário do pacote original de dezembro
+
+Foi examinada a listagem interna do arquivo:
+
+/home/cenpsdev/Downloads/cenps_20261218_171037.7z
+
+A listagem confirmou a presença dos principais diretórios do projeto:
+
+cenps/backend/
+cenps/bd/
+cenps/bkp/scripts/
+cenps/firebird/
+cenps/frontend/
+cenps/scripts/
+
+Também foram encontrados arquivos de documentação e configuração, entre eles:
+
+.env
+IA_CONTEXT_ATUAL.txt
+INICIAR.txt
+LEIA-ME.txt
+MANIFEST_CODIGO.txt
+UPDATES.txt
+01_ddl_dbeaver.sql
+schema.sql
+
+5.1. Scripts principais preservados
+
+Na raiz do projeto foram identificados:
+
+criar_novo_db_cenps.py
+criar_novo_db_20261218.py
+migrar_legado_final.py
+bkp_projeto_cenps.sh
+
+No diretório cenps/bkp/scripts/ foram encontrados scripts históricos e auxiliares, incluindo:
+
+corrigir_encoding_db.py
+etl_legado.py
+etl_para_db_cenps.py
+importar_legado_clips.py
+importar_legado_clips_correto.py
+importar_legado_clips_definitivo.py
+importar_legado_clips_ultimate.py
+migracao_cenps.py
+migracao_cenps_teste.py
+migrar_dados.py
+migrar_legado.py
+migrar_legado_teste.py
+
+A presença desses arquivos permite recuperar as implementações anteriores e compará-las. Entretanto, seus nomes — inclusive “final”, “definitivo” e “ultimate” — não foram considerados prova de que uma versão seja necessariamente a correta ou a mais completa.
+
+A seleção do procedimento de migração depende da análise do conteúdo, das configurações, das funções, das dependências e dos efeitos de cada script sobre os bancos.
+
+5.2. Arquivos de bancos preservados
+
+O pacote contém:
+
+Arquivo	Finalidade
+bd/legado_clips_20260921_20261218_171037.dump	Dump PostgreSQL do banco legado
+bd/novo_db_cenps_20260921_20261218_171037.dump	Dump PostgreSQL do banco principal
+bdpsicologia_20260921.fbk	Backup Firebird
+firebird/legado_novo_20260921_20261218_171037.fdb	Banco Firebird restaurado anteriormente
+
+O pacote oferece, assim, duas referências diferentes: os dumps PostgreSQL, usados para recuperar o ambiente funcional, e os arquivos Firebird, que poderão ser usados na etapa posterior de atualização dos dados.
+
+6. Referência da primeira recuperação bem-sucedida no Debian 12
+
+O documento “Data CENPS no Debian 12” registrou uma recuperação anterior concluída com sucesso em outubro de 2026.
+
+Naquela ocasião, a sequência utilizada foi:
+
+Preparação do Debian 12.
+Instalação do PostgreSQL 16.15.
+Instalação do Node.js 20.20.2.
+Extração do pacote de backup.
+Criação dos dois bancos PostgreSQL.
+Restauração dos dumps com pg_restore.
+Conferência das contagens.
+Criação do ambiente virtual Python.
+Instalação das dependências do frontend.
+Inicialização e validação da aplicação.
+
+Nenhum script de migração Firebird → PostgreSQL foi necessário naquela recuperação. Os bancos foram restaurados diretamente a partir dos dumps PostgreSQL.
+
+As contagens históricas utilizadas como referência foram:
+
+Tabela	Registros em outubro de 2026
+pacientes	12.409
+agendamentos	161.275
+atendimentos	5.780
+colaboradores	1.595
+agendaprimeiroatendimento	16.601
+
+Esses números foram mantidos como referência histórica de comparação. Não foram tratados como contagens obrigatórias da base de dezembro nem como prova de que os dados mais recentes do Firebird já estivessem incorporados.
+
+7. Verificação da versão do PostgreSQL no Debian 13
+
+Antes de criar ou restaurar bancos, foi consultada a versão instalada no ambiente preparado na Parte 7.
+
+Comando utilizado:
+
+sudo -u postgres psql -X -Atc "SHOW server_version;"
+
+Resultado:
+
+17.12 (Debian 17.12-0+deb13u1)
+
+Também foi verificada a ferramenta de restauração:
+
+pg_restore --version
+
+Resultado:
+
+pg_restore (PostgreSQL) 17.12 (Debian 17.12-0+deb13u1)
+
+Os dumps preservados haviam sido produzidos com PostgreSQL 16.14. A leitura dos catálogos com o pg_restore 17.12 foi utilizada para verificar a compatibilidade antes da restauração.
+
+Não foi necessário instalar PostgreSQL 16 no Debian 13.
+
+8. Extração e inspeção dos dumps PostgreSQL
+
+Foi criado o diretório temporário:
+
+/tmp/cenps_analise/
+
+A extração inicial foi direcionada aos arquivos .dump do pacote original. Embora a saída do 7-Zip tenha informado 114 arquivos extraídos, foram identificados e examinados os dois dumps esperados em:
+
+/tmp/cenps_analise/cenps/bd/
+
+A inspeção foi realizada com pg_restore --list.
+
+Características identificadas:
+
+Característica	Banco legado	Banco principal
+Nome original	legado_clips_20260921	novo_db_cenps_20260921
+Data do arquivo de backup	18/12/2026	18/12/2026
+Versão PostgreSQL de origem	16.14	16.14
+Formato	CUSTOM	CUSTOM
+Versão do dump	1.15-0	1.15-0
+Compressão	gzip	gzip
+Entradas no catálogo	52	121
+Leitura pelo pg_restore 17.12	Reconhecida	Reconhecida
+
+A leitura dos catálogos ocorreu sem erro nos resultados apresentados. Isso confirmou que as ferramentas instaladas conseguiam interpretar os dois arquivos, mas ainda não representava uma restauração dos bancos.
+
+9. Criação dos bancos PostgreSQL com os nomes originais
+
+Para reproduzir a instalação anterior sem introduzir alterações de nomenclatura, foram criados os dois bancos com os nomes presentes nos dumps e nas configurações do projeto:
+
+legado_clips_20260921
+novo_db_cenps_20260921
+
+Comando executado:
+
+sudo -u postgres psql -X -d postgres -v ON_ERROR_STOP=1 \
+  -c "CREATE DATABASE legado_clips_20260921;" \
+  -c "CREATE DATABASE novo_db_cenps_20260921;"
+
+Resultado:
+
+CREATE DATABASE
+CREATE DATABASE
+
+Os dois bancos foram criados no PostgreSQL 17.12 e ficaram prontos para receber os respectivos dumps.
+
+A nomenclatura original foi preservada deliberadamente. A definição de nomes permanentes e independentes de datas poderá ser tratada posteriormente, depois de compreendidas as configurações e as dependências dos scripts originais.
+
+10. Restauração do banco legado
+
+A primeira restauração foi realizada no banco:
+
+legado_clips_20260921
+
+Arquivo de origem:
+
+/tmp/cenps_analise/cenps/bd/legado_clips_20260921_20261218_171037.dump
+
+Foi utilizado pg_restore por meio de um pipe, evitando que o processo do usuário postgres precisasse acessar diretamente o arquivo temporário:
+
+cat /tmp/cenps_analise/cenps/bd/legado_clips_20260921_20261218_171037.dump | \
+sudo -u postgres pg_restore \
+  --no-owner \
+  --role=postgres \
+  --exit-on-error \
+  -d legado_clips_20260921
+
+O comando terminou sem apresentar erros.
+
+10.1. Validação das tabelas legadas
+
+Foi realizada uma consulta ao PostgreSQL para listar as tabelas e contar seus registros.
+
+O resultado confirmou a presença de 24 tabelas com prefixo LEG_:
+
+Tabela	Registros
+LEG_ACOLHIMENTO	1.692
+LEG_ACOLHIMENTOCATEGORIAS	111
+LEG_AGENDA	161.250
+LEG_AGENDAEXTERNA	47.676
+LEG_AGENDAPRIMEIROATENDIMENTO	16.601
+LEG_ATENDIMENTO	5.769
+LEG_ATENDIMENTOAGENDA	115.252
+LEG_ATENDIMENTOFAMILIARES	10.933
+LEG_CATEGORIAACOLHIMENTO	19
+LEG_COLABORADOR	1.595
+LEG_ESTADO	27
+LEG_ESTADOCIVIL	7
+LEG_FAMILIARES	839
+LEG_FUNCAO	4
+LEG_HORARIO	10
+LEG_NUMERACAOLIVRE	1
+LEG_PACIENTE	12.409
+LEG_PROCEDIMENTO	0
+LEG_RESPONSAVEL	120.736
+LEG_SALAS	15
+LEG_SESSAO	1
+LEG_SESSOESACOLHIMENTO	18
+LEG_STATUSATENDIMENTO	6
+LEG_TIPOFREQUENCIA	4
+
+A consulta retornou 24 linhas. O banco legado foi considerado restaurado e validado quanto à presença das tabelas e às contagens apresentadas.
+
+Essa validação diz respeito ao dump PostgreSQL restaurado. Não representa ainda uma importação atualizada a partir de um novo arquivo Firebird.
+
+11. Restauração do banco principal do CENPS
+
+A segunda restauração foi realizada no banco:
+
+novo_db_cenps_20260921
+
+Arquivo de origem:
+
+/tmp/cenps_analise/cenps/bd/novo_db_cenps_20260921_20261218_171037.dump
+
+Comando executado:
+
+cat /tmp/cenps_analise/cenps/bd/novo_db_cenps_20260921_20261218_171037.dump | \
+sudo -u postgres pg_restore \
+  --no-owner \
+  --role=postgres \
+  --exit-on-error \
+  -d novo_db_cenps_20260921
+
+O pg_restore terminou sem apresentar erros.
+
+O resultado confirmou a execução da restauração. Em seguida, foram verificadas cinco tabelas que também haviam sido utilizadas como referência na recuperação de outubro.
+
+12. Comparação das contagens do banco principal
+
+A consulta ao banco novo_db_cenps_20260921 retornou:
+
+Tabela	Outubro/2026	Dezembro/2026	Diferença
+pacientes	12.409	12.432	+23
+agendamentos	161.275	161.662	+387
+atendimentos	5.780	5.830	+50
+colaboradores	1.595	1.598	+3
+agendaprimeiroatendimento	16.601	16.707	+106
+
+As cinco contagens do banco restaurado em dezembro foram superiores às referências históricas de outubro.
+
+Esse resultado demonstra que o dump de dezembro contém volumes diferentes e maiores nessas tabelas. Entretanto, as contagens, isoladamente, não permitem concluir que todos os registros adicionais sejam corretos nem que correspondam à última atualização disponível no Firebird.
+
+A conclusão adotada foi mais restrita: a restauração ocorreu e os dados estavam disponíveis para consulta; a atualização definitiva a partir do Firebird mais recente continuava sendo uma atividade separada.
+
+13. Recuperação do código original do CENPS
+
+Depois da restauração dos bancos, o pacote original foi extraído para o diretório definitivo do projeto:
+
+/home/cenpsdev/projetos/cenps/
+
+Comando executado a partir de /home/cenpsdev/projetos/:
+
+7z x /home/cenpsdev/Downloads/cenps_20261218_171037.7z -y
+
+Resultado apresentado pelo 7-Zip:
+
+Everything is Ok
+Folders: 29
+Files: 434
+Size: 100894430
+Compressed: 17017078
+
+A extração foi concluída com sucesso. O código-fonte do backend, o frontend, os scripts de migração, os arquivos de configuração, a documentação e os componentes de PDF foram recuperados.
+
+O diretório temporário /tmp/cenps_analise/ continuou tendo função de análise dos arquivos extraídos seletivamente. A instalação de trabalho passou a utilizar /home/cenpsdev/projetos/cenps/.
+
+Nesta fase, a prioridade permaneceu preservar os arquivos originais. Não foram removidos scripts históricos nem realizadas alterações estruturais no código para modularização.
+
+14. Identificação da configuração de conexão do backend
+
+Foi examinado o método get_db_connection() em:
+
+/home/cenpsdev/projetos/cenps/main.py
+
+A inspeção identificou uma conexão direta com PostgreSQL, utilizando:
+
+Host: localhost
+Porta: 5432
+Banco: novo_db_cenps_20260921
+Usuário: postgres
+Cursor: RealDictCursor
+search_path: public
+
+A credencial existente no arquivo foi identificada durante a inspeção, mas não é reproduzida neste relatório.
+
+Essa verificação confirmou que o backend recuperado apontava para o banco principal que havia acabado de ser restaurado. Diferentemente de uma alteração de configuração, não foi necessário trocar o nome do banco para iniciar a aplicação.
+
+15. Preparação do ambiente virtual Python
+
+O pacote original continha requirements.txt com versões específicas das bibliotecas utilizadas pelo projeto.
+
+Entre as dependências identificadas estavam:
+
+Componente	Biblioteca	Versão declarada
+API	FastAPI	0.141.1
+Servidor	Uvicorn	0.52.4
+PostgreSQL	psycopg2-binary	2.9.12
+ORM	SQLAlchemy	2.0.51
+Autenticação	python-jose	3.5.0
+Senhas	bcrypt	5.0.0
+Firebird	firebird-driver	2.0.3
+Firebird legado	fdb	2.0.4
+PDFs	WeasyPrint	70.0
+Templates	Jinja2	3.1.6
+Dados	pandas	3.0.5
+Cálculos	numpy	2.5.2
+
+Foi criado o ambiente virtual:
+
+/home/cenpsdev/projetos/cenps/venv/
+
+Comando executado:
+
+python3 -m venv venv
+
+Resultado das verificações:
+
+Python 3.13.5
+pip 25.1.1
+
+Em seguida, foram instaladas as dependências preservadas no próprio projeto:
+
+./venv/bin/python -m pip install -r requirements.txt
+
+A instalação terminou com sucesso, sem necessidade de alterar preventivamente o requirements.txt ou escolher versões alternativas.
+
+A decisão foi preservar o arquivo original de dependências durante a reconstrução. Eventuais ajustes de compatibilidade deverão ser feitos somente quando houver evidência de falha concreta.
+
+16. Preparação do frontend
+
+O frontend foi recuperado no diretório:
+
+/home/cenpsdev/projetos/cenps/frontend/
+
+Foram preservados package.json e package-lock.json. A instalação das dependências foi executada com npm ci, respeitando o arquivo de lock do projeto.
+
+O procedimento instalou 81 pacotes e terminou sem erro impeditivo.
+
+Não foram alterados package.json, package-lock.json ou as versões das dependências nesta etapa.
+
+Foi registrada a existência de cinco vulnerabilidades na árvore de dependências npm, sendo quatro classificadas como high e uma como critical. A correção dessas vulnerabilidades foi deliberadamente adiada para não misturar a recuperação funcional com atualizações de dependências.
+
+17. Inicialização e validação do backend
+
+O backend foi iniciado a partir do projeto recuperado, utilizando o ambiente virtual Python e o arquivo main.py.
+
+A aplicação foi executada com Uvicorn na porta 8000, utilizando o modo de desenvolvimento com --reload.
+
+A inicialização foi concluída, e a documentação Swagger ficou acessível em:
+
+http://127.0.0.1:8000/docs
+
+Após a inicialização, foram registrados acessos bem-sucedidos, entre eles:
+
+POST /auth/login — HTTP 200 OK
+GET /cadastros/colaboradores/responsaveis — HTTP 200 OK
+
+Esses resultados demonstraram que o backend estava respondendo e que o processo de autenticação conseguiu avançar no ambiente restaurado.
+
+18. Inicialização e validação do frontend
+
+O frontend foi iniciado utilizando Vite na porta 5173.
+
+Na primeira validação após o reboot, o terminal mostrou que o Vite havia iniciado, mas o servidor estava escutando somente no endereço IPv6 de loopback:
+
+[::1]:5173
+
+Os testes apresentaram:
+
+Endereço	Resultado
+http://localhost:5173/	HTTP 200
+http://127.0.0.1:5173/	HTTP 000
+
+A inspeção identificou que o start_frontend.sh iniciava o Vite sem especificar o host. O processo passou a escutar em IPv6, enquanto o acesso esperado por 127.0.0.1 utilizava IPv4.
+
+18.1. Correção do script de inicialização
+
+Foi criada uma cópia de segurança do script e a inicialização foi ajustada para utilizar explicitamente:
+
+--host 127.0.0.1 --port 5173
+
+A execução passou a utilizar:
+
+npm run dev -- --host 127.0.0.1 --port 5173
+
+O processo anterior foi encerrado e o frontend foi iniciado novamente para validação.
+
+Resultado dos testes após a correção:
+
+127.0.0.1: HTTP 200
+localhost: HTTP 200
+
+A correção foi validada por requisições HTTP nos dois endereços.
+
+Foi solicitado um novo reboot para confirmar que o autostart do XFCE também iniciaria o frontend já com a configuração corrigida. O material registra que esse reboot estava em andamento, mas não apresenta o resultado posterior. Portanto, a validação HTTP da correção está concluída; a confirmação do autostart do frontend após um novo reboot permanece pendente de registro.
+
+19. Configuração de inicialização automática no XFCE
+
+Foram preparados os scripts de inicialização do backend e do frontend na raiz do projeto:
+
+start_backend.sh
+start_frontend.sh
+
+Também foram criados os arquivos de autostart:
+
+~/.config/autostart/cenps-backend.desktop
+~/.config/autostart/cenps-frontend.desktop
+
+Os arquivos .desktop foram examinados e apresentaram a configuração de atraso de cinco segundos:
+
+X-GNOME-Autostart-Delay=5
+
+Foi confirmada a disponibilidade do terminal XFCE:
+
+/usr/bin/xfce4-terminal
+
+No reboot realizado para testar o autostart, os dois terminais foram abertos. O backend iniciou corretamente. O frontend também iniciou, mas inicialmente ficou restrito ao IPv6, situação corrigida posteriormente no start_frontend.sh.
+
+Como registrado na seção anterior, falta apenas confirmar o comportamento do frontend em um reboot posterior à correção.
+
+20. Instalação do DBeaver
+
+A arquitetura da máquina foi confirmada como:
+
+amd64
+
+O DBeaver Community Edition foi instalado para recuperar uma ferramenta gráfica de administração equivalente à utilizada no ambiente anterior.
+
+A primeira tentativa de download encontrou a ausência do comando wget. O download foi então concluído e o pacote .deb foi instalado com dpkg.
+
+Pacote instalado:
+
+dbeaver-ce-26.2.2-linux-x86_64.deb
+
+Versão instalada:
+
+DBeaver Community Edition 26.2.2
+
+O comando dpkg -i terminou com a configuração do pacote e o processamento dos gatilhos, sem apresentar erro de dependências.
+
+A instalação do aplicativo está confirmada. Entretanto, o material analisado não contém confirmação explícita de que as três conexões tenham sido criadas e testadas com sucesso. Por isso, a configuração das conexões é mantida como item de verificação, não como resultado concluído.
+
+21. Preparação do Firebird em Docker
+
+O arquivo Firebird preservado no pacote estava localizado originalmente em:
+
+/home/cenpsdev/projetos/cenps/firebird/legado_novo_20260921_20261218_171037.fdb
+
+O Docker Engine já estava disponível na máquina, versão 29.10.2, com o serviço ativo.
+
+A primeira tentativa de iniciar o container utilizou a referência:
+
+firebirdsql/firebird:3.0
+
+O Docker retornou erro indicando que essa referência específica de imagem não foi encontrada.
+
+A estratégia foi então corrigida para reutilizar a imagem que já havia funcionado na etapa anterior do projeto:
+
+jacobalberty/firebird:3.0
+
+21.1. Diretório compartilhado e permissões
+
+Foi criado o diretório:
+
+/home/cenpsdev/projetos/cenps/firebird/docker_data/
+
+O arquivo .fdb foi movido para esse diretório.
+
+Foram aplicadas as permissões:
+
+chmod 777 /home/cenpsdev/projetos/cenps/firebird/docker_data
+chmod 666 /home/cenpsdev/projetos/cenps/firebird/docker_data/*.fdb
+
+A listagem confirmou o arquivo com aproximadamente 51 MB e permissões de leitura e escrita para todos os usuários.
+
+21.2. Criação do container
+
+Foi criado o container:
+
+firebird-cenps
+
+Com a imagem:
+
+jacobalberty/firebird:3.0
+
+O volume do host foi montado em:
+
+/firebird/data
+
+A porta foi publicada somente no loopback do Debian:
+
+127.0.0.1:3050:3050
+
+A senha do usuário SYSDBA foi definida pela variável ISC_PASSWORD, conforme o procedimento que havia funcionado anteriormente.
+
+21.3. Verificação do container
+
+A saída do Docker apresentou:
+
+Imagem: jacobalberty/firebird:3.0
+Container: firebird-cenps
+Estado inicial: Up (health: starting)
+Porta: 127.0.0.1:3050->3050/tcp
+
+A consulta com ss também confirmou:
+
+LISTEN 127.0.0.1:3050
+
+Assim, ficou confirmada a criação e a inicialização do container e a publicação local da porta. A saída registrada ainda indicava health: starting. O material não apresenta a conclusão de uma consulta ao banco Firebird nem uma confirmação explícita de conexão pelo DBeaver. Essas verificações não devem ser consideradas concluídas apenas com base na abertura da porta.
+
+22. Distinção entre o Firebird restaurado no pacote e o futuro arquivo oficial
+
+É necessário preservar uma distinção técnica importante para a continuidade do projeto.
+
+O arquivo legado_novo_20260921_20261218_171037.fdb recuperado do pacote de dezembro já havia sido examinado na Parte 5. Naquela análise, seu cabeçalho apresentou ODS 12.0, formato compatível com Firebird 3.0. Esse é o arquivo que foi colocado no volume docker_data nesta etapa.
+
+O arquivo que será recebido futuramente do sistema legado do Windows é outro caso. Ao final desta etapa, foi esclarecido que esse arquivo continuará vindo do mesmo sistema antigo e terá sempre ODS 10.
+
+Essa informação altera o planejamento da próxima atualização: o arquivo oficial ODS 10 não deverá ser aberto diretamente pelo container Firebird 3.0 usado para o banco convertido. Primeiro será necessário realizar a conversão com o ambiente Firebird 2.5 de 32 bits já preparado para esse formato; depois, o backup intermediário poderá ser restaurado no Firebird 3.0, produzindo um arquivo ODS 12.0 que poderá ser disponibilizado ao container de leitura utilizado pelo CENPS.
+
+Portanto, a presença atual do Firebird 3.0 em Docker não significa que o arquivo oficial ODS 10 já tenha sido importado ou atualizado nesta parte.
+
+23. Planejamento da atualização futura a partir do Firebird
+
+A recuperação dos dumps PostgreSQL não substituiu a necessidade de atualizar o banco com a base Firebird oficial mais recente.
+
+A atualização foi mantida como uma fase independente, a ser realizada depois da recuperação funcional do ambiente e da análise dos scripts originais.
+
+A sequência de trabalho a ser examinada e automatizada deverá contemplar:
+
+Receber um arquivo .fdb de nome variável, escolhido pelo usuário ou localizado em um diretório previamente definido.
+Confirmar defensivamente que o arquivo recebido é ODS 10. Caso a verificação indique outra versão, interromper o procedimento e informar a divergência, em vez de executar uma conversão inadequada.
+Preservar uma cópia de segurança do arquivo Firebird atualmente utilizado.
+Gerar um backup do banco PostgreSQL definitivo antes de qualquer operação que possa substituir seus registros.
+Utilizar a imagem Firebird 2.5 de 32 bits já preparada para executar gbak -b sobre o arquivo ODS 10, produzindo um .fbk.
+Restaurar o .fbk por meio do Firebird 3.0, gerando um arquivo ODS 12.0.
+Colocar o arquivo convertido no diretório docker_data com o nome padronizado esperado pelos scripts e pelo ambiente de consulta.
+Aplicar as permissões necessárias e reiniciar o container firebird-cenps.
+Executar o script responsável pela importação Firebird → PostgreSQL intermediário.
+Executar o procedimento ETL responsável pela transformação do banco intermediário para o modelo definitivo do CENPS.
+Validar as contagens e os relacionamentos das tabelas principais.
+Registrar todas as operações em log.
+
+A sequência e os parâmetros exatos dos scripts de importação e transformação ainda deverão ser confirmados por inspeção dos arquivos originais. Não se deve considerar esta lista como autorização para executar os scripts antes dessa análise.
+
+23.1. Automação solicitada
+
+Foi solicitado que o procedimento futuro seja reunido em um único script, capaz de receber o arquivo .fdb independentemente do nome e realizar as operações necessárias, com mensagens claras e verificações.
+
+O nome de trabalho sugerido foi:
+
+atualizar_firebird.sh
+
+A implementação deverá prever, no mínimo:
+
+Ajuda de uso (--help).
+Seleção do arquivo de origem ou recebimento do caminho como argumento.
+Verificação obrigatória do ODS 10, com interrupção se o formato for diferente.
+Backup obrigatório do Firebird atualmente utilizado.
+Backup obrigatório do PostgreSQL definitivo antes da transformação.
+Execução sequencial, interrompendo no primeiro erro.
+Modo interativo para confirmação das operações que substituem dados.
+Registro em log no diretório de backups.
+Validação final das contagens das tabelas de referência.
+
+A imagem de conversão Firebird 2.5 de 32 bits foi registrada no material como já construída. Sua disponibilidade e o nome exato do container deverão ser conferidos antes da implementação definitiva do script. A criação do container Firebird 3.0 e seu diretório compartilhado também fazem parte da infraestrutura preparada nesta etapa.
+
+O charset ISO8859_1 já havia sido utilizado e validado nas leituras anteriores do banco legado. A configuração dos scripts deverá ser conferida antes de automatizar o processo, para manter coerência com esse histórico.
+
+24. Decisões preservadas durante a reconstrução
+
+Não executar os scripts de migração durante a restauração inicial dos dumps PostgreSQL.
+Não substituir a restauração por SQL manual ou por cópia simplificada de registros.
+Não alterar requirements.txt, package.json ou package-lock.json durante a recuperação funcional.
+Não corrigir imediatamente as vulnerabilidades npm identificadas; a tarefa foi adiada.
+Não apagar os scripts históricos antes de comparar suas funções e dependências.
+Não modularizar main.py antes de validar o ambiente original.
+Não executar o script de backup antigo sem revisar as referências a Docker, caminhos e nomes dos bancos.
+Manter a regra de que alterações de schema devem ser incorporadas a criar_novo_db_cenps.py.
+Manter separada a recuperação dos dumps PostgreSQL da futura atualização a partir do arquivo Firebird ODS 10.
+
+25. Inventário técnico ao encerramento da etapa
+
+Componente	Identificação ou situação
+Sistema operacional	Debian 13 (Trixie)
+Máquina	datacenpsdv
+Usuário Linux	cenpsdev
+Projeto	/home/cenpsdev/projetos/cenps/
+PostgreSQL	17.12, instalação nativa
+Banco legado restaurado	legado_clips_20260921
+Banco principal restaurado	novo_db_cenps_20260921
+Tabelas do banco legado	24 tabelas LEG_*, contagens verificadas
+Contagens principais	Verificadas em cinco tabelas do banco CENPS
+Python	3.13.5
+pip	25.1.1
+Ambiente virtual	/home/cenpsdev/projetos/cenps/venv/
+Dependências Python	Instaladas pelo requirements.txt original
+Frontend	React/Vite
+Dependências Node.js	81 pacotes instalados por npm ci
+Backend	FastAPI, arquivo main.py
+Porta do backend	8000
+Porta do frontend	5173
+DBeaver	Community Edition 26.2.2 instalado
+Docker Engine	29.10.2, serviço ativo
+Container Firebird	firebird-cenps
+Imagem Firebird	jacobalberty/firebird:3.0
+Porta Firebird	127.0.0.1:3050
+Arquivo Firebird montado	legado_novo_20260921_20261218_171037.fdb
+Diretório do volume	/home/cenpsdev/projetos/cenps/firebird/docker_data/
+Autostart XFCE	Arquivos .desktop criados
+Backend após reboot	Inicialização observada e aplicação respondendo
+Frontend após correção	HTTP 200 em localhost e 127.0.0.1
+Conexões DBeaver	Criação e teste das três conexões não confirmados no material
+Autostart do frontend após o reboot posterior à correção	Aguardando confirmação
+Atualização a partir do Firebird oficial ODS 10	Ainda não executada
+Limpeza dos arquivos históricos	Adiada
+Modularização do backend	Adiada
+
+26. Resultado consolidado da Parte 8
+
+Atividade	Resultado
+Definição da prioridade de recuperar o ambiente Lubuntu no Debian	Concluída
+Análise inicial da documentação e das regras do projeto	Realizada
+Inventário do pacote original de dezembro	Concluído
+Identificação dos scripts históricos preservados	Concluída
+Verificação do PostgreSQL 17.12	Concluída
+Verificação do pg_restore 17.12	Concluída
+Extração e leitura dos dumps PostgreSQL	Concluídas
+Criação dos bancos com nomes originais	Concluída
+Restauração do banco legado	Concluída
+Validação das 24 tabelas LEG_*	Concluída
+Restauração do banco principal	Concluída
+Comparação das cinco contagens de referência	Concluída
+Extração do projeto para /home/cenpsdev/projetos/cenps/	Concluída
+Identificação da configuração do main.py	Concluída
+Criação do ambiente virtual Python	Concluída
+Instalação do requirements.txt original	Concluída
+Instalação das dependências do frontend por npm ci	Concluída
+Inicialização do backend	Concluída
+Verificação de autenticação e rota de colaboradores	Bem-sucedida
+Inicialização do frontend	Concluída
+Diagnóstico e correção do bind IPv6 do Vite	Concluídos
+Teste HTTP do frontend em localhost e 127.0.0.1	HTTP 200 nos dois endereços
+Criação dos arquivos de autostart XFCE	Concluída
+Confirmação do autostart do frontend após a correção	Pendente de novo resultado
+Instalação do DBeaver Community Edition 26.2.2	Concluída
+Criação e teste das três conexões DBeaver	Não confirmados
+Criação do container Firebird em Docker	Concluída
+Publicação local da porta 3050	Confirmada
+Validação de consulta ao arquivo Firebird pelo driver Python nesta etapa	Não demonstrada
+Análise comparativa e seleção definitiva dos scripts ETL	Pendente
+Atualização do PostgreSQL a partir do Firebird oficial ODS 10	Pendente
+Criação do script automatizado atualizar_firebird.sh	Próxima atividade
+Limpeza dos arquivos históricos	Etapa posterior
+Modularização do backend	Etapa posterior
+
+27. Conclusão geral
+
+A Parte 8 deu continuidade ao Ponto Zero estabelecido na Parte 7 e iniciou a reconstrução efetiva do CENPS no Debian 13.
+
+O pacote original cenps_20261218_171037.7z foi inspecionado e extraído para /home/cenpsdev/projetos/cenps/. Os dois dumps PostgreSQL foram reconhecidos pelo pg_restore 17.12, restaurados nos bancos com seus nomes originais e submetidos a verificações de estrutura e contagens.
+
+O banco legado foi validado com 24 tabelas LEG_*. O banco principal também foi restaurado, apresentando, nas cinco tabelas comparadas, quantidades superiores às referências históricas da recuperação de outubro de 2026. Essa diferença foi registrada sem concluir que os dados já correspondiam à última versão do Firebird.
+
+O código original foi recuperado. As dependências Python foram instaladas a partir do requirements.txt preservado, o frontend foi preparado com npm ci e o backend voltou a responder na porta 8000. A autenticação e uma rota de colaboradores retornaram HTTP 200. O frontend também foi validado depois da correção que passou a fixar o Vite em 127.0.0.1:5173, com respostas HTTP 200 tanto em 127.0.0.1 quanto em localhost.
+
+O DBeaver Community Edition 26.2.2 foi instalado. O container Firebird firebird-cenps foi criado utilizando a imagem jacobalberty/firebird:3.0, com o arquivo Firebird restaurado anteriormente montado em docker_data e a porta 3050 publicada somente no loopback. A instalação do DBeaver está confirmada, assim como a inicialização do container; a conclusão dos testes das conexões gráficas e da leitura efetiva do banco Firebird não ficou demonstrada no material desta etapa.
+
+A principal decisão de continuidade é manter separadas a recuperação funcional já realizada e a atualização futura a partir do arquivo Firebird oficial. Foi esclarecido que esse próximo arquivo virá sempre em ODS 10, por pertencer ao mesmo sistema legado do Windows. Por isso, a próxima atividade deverá começar pela construção do script automatizado que fará a conversão ODS 10 com Firebird 2.5 de 32 bits, produzirá o backup intermediário e permitirá restaurá-lo em Firebird 3.0 antes da importação e transformação para PostgreSQL.
+
+A limpeza do projeto e a modularização do backend continuam adiadas até que a atualização dos dados seja executada e validada. Essa ordem preserva a referência funcional recuperada e evita modificar simultaneamente a infraestrutura, os dados e a arquitetura do código.
+
+Situação ao encerramento
+
+Concluído:
+
+Recuperação dos dumps PostgreSQL de dezembro.
+Restauração e validação do banco legado.
+Restauração e validação inicial do banco principal.
+Recuperação do código original.
+Preparação das dependências Python e Node.js.
+Inicialização funcional do backend e do frontend.
+Correção do endereço de escuta do Vite e validação HTTP.
+Instalação do DBeaver.
+Criação do container Firebird em Docker e publicação local da porta.
+
+Pendente:
+
+Confirmar o autostart do frontend em um reboot posterior à correção.
+Concluir e registrar os testes das três conexões no DBeaver.
+Confirmar a leitura do arquivo Firebird montado no container.
+Examinar integralmente os scripts originais e estabelecer a sequência oficial de importação e ETL.
+Construir o script atualizar_firebird.sh, com validação defensiva de ODS 10, backups obrigatórios, conversão, importação, transformação, logs e conferência dos resultados.
+Executar e validar a atualização a partir do arquivo Firebird oficial.
+
+A reconstrução funcional foi restabelecida em seus componentes principais. A atualização do banco com a base Firebird mais recente ainda não foi iniciada. A limpeza e a modularização permanecem como fases posteriores, conforme a sequência definida nesta etapa.

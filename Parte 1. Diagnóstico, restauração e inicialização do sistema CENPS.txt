@@ -1,0 +1,292 @@
+Parte 1. Diagnóstico, restauração e inicialização do sistema CENPS
+
+Documento de origem: chat.txt
+Trecho considerado: início da conversa até a transição para a análise e revisão dos scripts de backup, aproximadamente nas linhas 1 a 1.540.
+
+1. Objetivo inicial
+
+O trabalho começou com a necessidade de executar novamente o sistema CENPS em um computador no qual ele já havia funcionado anteriormente.
+
+Os objetivos eram:
+
+Identificar como o sistema havia sido instalado.
+Verificar se utilizava Docker, Podman ou serviços instalados diretamente no Linux.
+Localizar os arquivos do projeto e os bancos de dados existentes.
+Restaurar uma versão atualizada do banco PostgreSQL.
+Inicializar backend e frontend.
+Confirmar que a aplicação estava consultando o banco correto.
+
+Foi adotada uma estratégia de diagnóstico progressivo, executando verificações antes de modificar a instalação.
+
+2. Identificação do ambiente existente
+
+As verificações foram realizadas no computador identificado como sol, utilizando o usuário Linux battah.
+
+Foram investigados:
+
+Docker e Podman.
+PostgreSQL instalado diretamente no sistema.
+Estrutura de diretórios do projeto.
+Arquivos de backup disponíveis.
+Scripts utilizados anteriormente para inicializar a aplicação.
+
+Foi confirmado que o PostgreSQL estava disponível nativamente e que existiam dois bancos:
+
+legado_clips_20260921
+novo_db_cenps_20260921
+
+O diretório correto do projeto foi identificado como:
+
+/home/battah/Documentos/projetos/cenps/
+
+Essa localização foi explicitamente confirmada durante a conversa.
+
+3. Inspeção dos arquivos e diretórios
+
+Foi examinada a estrutura do projeto, especialmente:
+
+Caminho	Finalidade
+/home/battah/Documentos/projetos/cenps/	Diretório principal do sistema
+/home/battah/Documentos/projetos/cenps/backend/	Componentes do backend
+/home/battah/Documentos/projetos/cenps/frontend/	Aplicação frontend
+/home/battah/Documentos/projetos/cenps/bd/	Arquivos de banco e backups
+/home/battah/Documentos/projetos/cenps/venv/	Ambiente virtual Python
+/home/battah/Downloads/	Local onde foi encontrado um backup anterior
+
+Também foram identificados os arquivos de inicialização e configuração.
+
+Scripts e arquivos Python:
+
+main.py
+main_beta.py
+criar_novo_db_cenps.py
+criar_novo_db_20261218.py
+migrar_legado_final.py
+migrar_legado_20261218.py
+backend/__init__.py
+
+Scripts Shell:
+
+start_backend.sh
+start_frontend.sh
+iniciar_dev.sh
+bkp_projeto_cenps.sh
+gerar_contexto_ia.sh
+gerar_mapa_codigo.sh
+
+Outros arquivos identificados:
+
+.env
+schema.sql
+01_ddl_dbeaver.sql
+backup_projeto.log
+legado_novo_20260921.fdb
+
+A identificação desses arquivos permitiu investigar como o sistema havia sido configurado e como seus bancos eram restaurados.
+
+4. Identificação dos backups PostgreSQL
+
+Foram localizados dois arquivos importantes no diretório:
+
+/home/battah/Documentos/projetos/cenps/bd/
+
+Backup do banco legado:
+
+legado_clips_20260921_20261218_171037.dump
+
+Backup do banco principal:
+
+novo_db_cenps_20260921_20261218_171037.dump
+
+Também foi identificado um backup compactado anterior:
+
+/home/battah/Downloads/cenps_20261009_153306.7z
+
+Foi examinada a nomenclatura dos arquivos, constatando-se que os nomes dos dumps incluíam o nome original do banco e a data de geração do backup.
+
+Essa distinção tornou-se importante posteriormente, porque o usuário esperava encontrar dados mais recentes.
+
+5. Análise das configurações de banco
+
+Foram examinadas as configurações de conexão presentes nos scripts Python.
+
+O arquivo:
+
+/home/battah/Documentos/projetos/cenps/criar_novo_db_cenps.py
+
+utilizava a configuração anterior, associada aos bancos de setembro de 2026.
+
+Já o arquivo:
+
+/home/battah/Documentos/projetos/cenps/criar_novo_db_20261218.py
+
+referenciava:
+
+Origem: legado_clips_20261218
+Destino: novo_db_cenps_20261218
+Porta PostgreSQL: 5432
+
+Também foram comparados main.py e main_beta.py para identificar diferenças na configuração de acesso ao banco e no funcionamento do backend.
+
+6. Restauração do banco de dezembro
+
+Foi criado o banco:
+
+novo_db_cenps_20261218
+
+A criação foi concluída, mas a primeira tentativa de restauração apresentou um problema de permissão de leitura do arquivo .dump pelo usuário postgres.
+
+O problema foi identificado como uma restrição de acesso ao arquivo, e não uma falha na criação do banco.
+
+A solução proposta utilizou a leitura do arquivo pelo usuário Linux que tinha acesso ao backup, encaminhando os dados ao pg_restore.
+
+Após essa etapa, a conversa passou a tratar o banco novo_db_cenps_20261218 como restaurado e disponível para verificações.
+
+7. Preparação e inicialização do backend
+
+Foi analisado o ambiente Python existente no projeto:
+
+/home/battah/Documentos/projetos/cenps/venv/
+
+Foram identificados:
+
+venv/bin/python3
+venv/bin/uvicorn
+
+A inicialização foi orientada utilizando FastAPI e Uvicorn, com atenção à diferença entre:
+
+main:app
+main_beta:app
+
+O arquivo main_beta.py foi utilizado como referência principal para as verificações da aplicação restaurada.
+
+A porta de execução do backend era:
+
+8000
+
+Foram realizadas verificações de processos, conexões e rotas HTTP para determinar se o serviço estava respondendo.
+
+8. Preparação e verificação do frontend
+
+O frontend estava localizado em:
+
+/home/battah/Documentos/projetos/cenps/frontend/
+
+Foram analisadas as configurações relacionadas ao Vite e ao acesso à API.
+
+Arquivos examinados:
+
+frontend/.env
+frontend/.env.beta
+frontend/.env.example
+frontend/src/api/client.ts
+frontend/src/pages/Login.tsx
+
+Também apareceram versões anteriores:
+
+frontend/src/api/client.ts.bkp_20261216_163258
+frontend/src/pages/Login.tsx.bkp_20261216_160604
+
+Foi identificada a configuração:
+
+VITE_API_URL=http://localhost:8000
+
+O frontend utilizava essa variável para definir o endereço do backend, com fallback para http://localhost:8000.
+
+Também foi verificada a presença das dependências Node.js e do executável Vite em:
+
+frontend/node_modules/.bin/vite
+
+9. Verificação das rotas da API
+
+Durante os testes, uma requisição a uma rota presumida de pacientes retornou Not Found.
+
+Foi então inspecionado o arquivo:
+
+/home/battah/Documentos/projetos/cenps/main_beta.py
+
+A análise identificou que a rota correta para a busca de pacientes era:
+
+/cadastros/pacientes/busca
+
+Essa rota exigia autenticação JWT.
+
+Portanto, foi esclarecida a diferença entre:
+
+404: rota inexistente.
+401: rota existente, mas com autenticação obrigatória.
+
+A investigação demonstrou que o problema da requisição anterior estava relacionado ao endereço utilizado, não necessariamente à indisponibilidade do backend.
+
+10. Verificação dos dados restaurados
+
+Foram realizadas consultas ao PostgreSQL para examinar os registros disponíveis.
+
+Os dados consultados estavam no banco:
+
+novo_db_cenps_20261218
+
+Entretanto, surgiu uma dúvida importante sobre sua atualidade.
+
+O usuário questionou os registros apresentados, pois esperava que o banco restaurado contivesse informações mais recentes.
+
+Foi esclarecido que os registros consultados provinham do dump restaurado, cujo nome indicava como origem:
+
+novo_db_cenps_20260921
+
+Isso levantou a possibilidade de o backup de dezembro conter uma cópia de um banco originalmente identificado com a data de setembro.
+
+Essa questão não foi definitivamente resolvida nessa etapa.
+
+11. Investigação de backups mais recentes
+
+Diante da dúvida sobre a atualidade dos dados, iniciou-se uma nova investigação.
+
+Foram examinados:
+
+Arquivos .dump.
+Arquivos .sql.
+Arquivos .7z.
+Scripts de backup.
+Registros de execução dos backups.
+
+Os diretórios investigados incluíram:
+
+/home/battah/Documentos/projetos/cenps/bd/
+/home/battah/Documentos/projetos/cenps/
+/home/battah/Downloads/
+Diretórios pessoais do usuário.
+
+Também foi utilizado o arquivo:
+
+/home/battah/Documentos/projetos/cenps/backup_projeto.log
+
+O objetivo era descobrir se existia uma versão mais recente do banco e compreender exatamente qual base havia sido exportada pelo processo de backup.
+
+Essa investigação conduziu à etapa seguinte, dedicada aos scripts e procedimentos de backup.
+
+12. Resultado consolidado da Parte 1
+Atividade	Resultado registrado
+Localização do projeto	Concluída
+Identificação do PostgreSQL	Concluída
+Identificação dos bancos existentes	Concluída
+Inspeção dos arquivos do projeto	Realizada
+Identificação dos dumps	Concluída
+Criação do banco novo_db_cenps_20261218	Concluída
+Restauração do dump	Tratada como concluída na conversa
+Verificação do ambiente Python	Realizada
+Verificação do backend	Realizada
+Verificação do frontend	Realizada
+Identificação da rota de pacientes	Concluída
+Verificação dos registros restaurados	Realizada
+Confirmação de que os dados eram os mais recentes	Pendente
+Investigação de backups alternativos	Iniciada
+Conclusão
+
+A primeira etapa permitiu recuperar o ambiente de execução do CENPS, identificar sua estrutura, restaurar um banco PostgreSQL e verificar as configurações de comunicação entre backend e frontend.
+
+O principal problema remanescente não era mais localizar ou iniciar o sistema, mas determinar se o banco restaurado continha efetivamente os dados mais recentes.
+
+Essa dúvida motivou a investigação posterior dos backups e dos procedimentos de atualização.
+
+Observação de fidelidade: este resumo distingue operações executadas, verificações realizadas e procedimentos apenas propostos. Os nomes e caminhos acima foram identificados no trecho analisado; a confirmação de cada execução depende dos respectivos resultados registrados na conversa.

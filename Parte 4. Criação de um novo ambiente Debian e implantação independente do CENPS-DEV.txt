@@ -1,0 +1,774 @@
+Parte 4. Criação de um novo ambiente Debian e implantação independente do CENPS-DEV
+
+Documento de origem: chat.txt
+Trecho considerado: aproximadamente linhas 3.900 a 5.845.
+Ambiente: Debian 13, VirtualBox, PostgreSQL, Python, FastAPI, React e Vite.
+Resultado: novo ambiente de desenvolvimento instalado, bancos PostgreSQL restaurados e aplicação funcionando com autenticação.
+
+1. Objetivo e mudança de arquitetura
+
+Esta etapa representa uma mudança significativa na organização do projeto CENPS.
+
+Após concluir com sucesso o acesso pela rede na máquina virtual anterior, você decidiu criar um ambiente inteiramente novo, com uma estrutura mais organizada e adequada à continuidade do desenvolvimento.
+
+O objetivo foi expresso da seguinte forma:
+
+Quero fazer algo agora, muito importante e crucial para a continuidade do projeto de forma sadia, escalável e não poluída.
+
+Foram estabelecidas quatro necessidades principais:
+
+Criar uma nova máquina virtual utilizando uma versão recente e estável do Debian, com interface gráfica leve e suporte adequado ao português brasileiro.
+Organizar duas instalações independentes do CENPS: uma destinada ao desenvolvimento e outra destinada a uma versão estável para testes compartilhados.
+Eliminar datas dos nomes dos bancos de dados, evitando alterações recorrentes nos scripts de backup e atualização.
+Preparar o ambiente para importar os dados do Firebird legado diretamente no Linux, sem depender de uma instalação antiga do Firebird no Windows.
+
+Também foi estabelecida a necessidade de documentar os procedimentos.
+
+Diferentemente da Parte 3, o objetivo agora não era simplesmente disponibilizar a instalação existente pela rede, mas criar uma nova infraestrutura de desenvolvimento.
+
+2. Escolha do sistema operacional
+
+Foi escolhido o Debian 13 (Trixie).
+
+A decisão considerou:
+
+Estabilidade da distribuição.
+Disponibilidade de pacotes para PostgreSQL e Python.
+Compatibilidade com as ferramentas de desenvolvimento.
+Possibilidade de utilizar uma interface gráfica leve.
+Facilidade de manutenção.
+Suporte ao português brasileiro.
+
+A instalação foi realizada utilizando a imagem:
+
+debian-live-13.8.0-amd64-xfce.iso
+
+Ambiente gráfico
+
+Foi escolhido o XFCE, associado ao LightDM.
+
+Essa escolha procurou evitar problemas anteriormente encontrados com o LXDM, especialmente relacionados à configuração de idioma e sessão.
+
+As configurações desejadas incluíam:
+
+Idioma: português brasileiro.
+Localidade: pt_BR.UTF-8.
+Codificação: UTF-8.
+Teclado brasileiro ABNT2.
+
+O XFCE foi considerado adequado por oferecer uma interface gráfica funcional sem exigir tantos recursos quanto ambientes mais pesados.
+
+3. Definição da máquina virtual
+
+Foi estabelecido um disco virtual de 50 GB.
+
+Você informou que esse espaço seria suficiente, considerando que o banco de dados utilizado possuía menos de 100 MB.
+
+A preocupação principal não era a capacidade de armazenamento, mas a organização das partições.
+
+Também foi solicitado que o diretório /home permanecesse separado da partição principal.
+
+Isso permitiria manter os arquivos dos projetos, backups e bancos de dados em uma área independente do sistema operacional.
+
+4. Planejamento do particionamento
+
+Foi recomendado utilizar particionamento manual, sem LVM.
+
+A proposta inicial considerava:
+
+Partição	Tamanho	Sistema de arquivos
+EFI	512 MB, somente se UEFI	FAT32
+/	20 GB	ext4
+/home	Espaço restante	ext4
+
+Também foi recomendado não criar partições separadas para:
+
+/var
+Swap
+Justificativa
+
+A partição / seria responsável pelo sistema operacional, bibliotecas, ferramentas e serviços.
+
+A partição /home concentraria os arquivos dos projetos.
+
+Essa separação permitiria organizar os diretórios de desenvolvimento e da futura instalação estável.
+
+Configuração efetivamente utilizada
+
+Você informou que não havia criado uma partição EFI porque a máquina virtual não estava configurada para utilizar UEFI.
+
+Foi esclarecido que isso não representava um problema, pois o VirtualBox estava utilizando inicialização BIOS/Legacy.
+
+Portanto, a ausência de /boot/efi era compatível com a configuração escolhida.
+
+5. Configuração de swap
+
+Foi recomendada a utilização de um arquivo swap em vez de uma partição dedicada.
+
+O tamanho sugerido foi:
+
+2 GB
+
+O arquivo seria criado em:
+
+/swapfile
+
+O procedimento previsto utilizava:
+
+fallocate
+chmod
+mkswap
+swapon
+
+Essa configuração permitiria adicionar memória virtual sem reservar uma partição fixa.
+
+A criação foi apresentada como uma possibilidade posterior à instalação, não como requisito para concluir o particionamento.
+
+6. Configuração de usuários e permissões
+
+Uma preocupação específica foi o funcionamento do sudo no Debian.
+
+Foi explicado que, durante a instalação, definir uma senha para o usuário root poderia impedir que o usuário comum recebesse automaticamente permissões administrativas.
+
+Por isso, foi recomendada a criação de um usuário operacional com acesso ao sudo.
+
+O ambiente passou a utilizar:
+
+Usuário:
+
+cenpsdev
+
+Máquina:
+
+datacenpsdv
+
+O terminal passou a apresentar:
+
+cenpsdev@datacenpsdv
+
+Essa identificação confirma a utilização de uma nova instalação, independente da máquina anterior sol.
+
+O usuário cenpsdev tornou-se responsável pelos arquivos e procedimentos do novo ambiente.
+
+7. Inicialização do Debian
+
+Após a instalação, foram realizadas verificações relacionadas à inicialização.
+
+Os principais componentes envolvidos foram:
+
+GRUB.
+Inicialização BIOS/Legacy.
+Ambiente gráfico XFCE.
+Montagem das partições / e /home.
+
+Foi esclarecido que a ausência da partição EFI não impediria o funcionamento, desde que a máquina virtual permanecesse configurada para inicialização tradicional.
+
+Também foram sugeridas verificações das partições montadas.
+
+O trabalho avançou para a instalação dos componentes adicionais do VirtualBox, indicando que o sistema operacional já estava disponível para utilização.
+
+8. Instalação dos Adicionais para Convidado do VirtualBox
+
+Após instalar o Debian, você solicitou ajuda para configurar os Adicionais para Convidado.
+
+Esses componentes melhoram a integração entre a máquina virtual e o computador hospedeiro.
+
+Entre os recursos relacionados estão:
+
+Ajuste da resolução de vídeo.
+Integração do mouse.
+Melhor funcionamento do ambiente gráfico.
+Compartilhamento de área de transferência.
+Recursos adicionais de integração.
+Dependências necessárias
+
+Foram indicados os pacotes:
+
+build-essential
+dkms
+linux-headers-$(uname -r)
+
+Também foi considerado:
+
+virtualbox-guest-x11
+
+Instalação pelo disco de adicionais
+
+Foi utilizado o diretório:
+
+/media/cdrom0/
+
+O instalador identificado foi:
+
+VBoxLinuxAdditions.run
+
+O procedimento utilizava:
+
+sudo sh /media/cdrom0/VBoxLinuxAdditions.run
+
+Também foram previstas verificações do módulo:
+
+vboxguest
+
+E dos serviços relacionados aos adicionais.
+
+A finalidade era garantir que a integração com o VirtualBox funcionasse corretamente no Debian 13.
+
+9. Definição da nova estrutura do CENPS
+
+O planejamento estabeleceu a necessidade de duas instalações independentes.
+
+Uma seria destinada ao desenvolvimento.
+
+A outra deveria funcionar como uma versão estável, destinada a testes e compartilhamento.
+
+Estrutura pretendida
+
+O diretório principal de projetos seria:
+
+/home/cenpsdev/projetos/
+
+A instalação de desenvolvimento passou a utilizar:
+
+/home/cenpsdev/projetos/cenps-dev/
+
+A futura instalação estável deveria possuir seu próprio diretório, separado do ambiente de desenvolvimento.
+
+Essa organização evitaria misturar:
+
+Código em desenvolvimento.
+Código considerado estável.
+Dependências Python.
+Dependências Node.js.
+Configurações de ambiente.
+Bancos utilizados pelas diferentes instalações.
+
+Nesta etapa, a implantação efetivamente realizada concentrou-se no ambiente cenps-dev.
+
+A instalação estável permaneceu como objetivo arquitetural posterior.
+
+10. Definição dos nomes dos bancos
+
+Foi estabelecida uma mudança importante em relação à instalação anterior.
+
+Os nomes dos bancos não deveriam mais conter datas.
+
+A instalação antiga utilizava nomes como:
+
+legado_clips_20260921
+novo_db_cenps_20260921
+novo_db_cenps_20261218
+
+Esses nomes dificultavam a manutenção porque os scripts precisavam ser modificados quando um novo banco era criado.
+
+Para o ambiente de desenvolvimento, foram definidos:
+
+Banco	Finalidade
+legado_clips_dev	Banco PostgreSQL com dados legados
+db_cenps_dev	Banco utilizado pela aplicação CENPS
+
+A ideia era manter nomes permanentes e substituir ou atualizar os dados conforme a necessidade.
+
+Isso permitiria que os scripts utilizassem configurações estáveis.
+
+11. Recuperação do projeto a partir do backup
+
+Foi utilizado o pacote:
+
+cenps_20261218_171037.7z
+
+Localizado em:
+
+/home/cenpsdev/Downloads/
+
+O objetivo era recuperar o projeto anterior e utilizá-lo como base para a nova instalação.
+
+Diretório temporário
+
+Foi definido:
+
+/tmp/cenps_stage_20261218
+
+Esse diretório funcionou como área de preparação dos arquivos extraídos.
+
+Diretório definitivo
+
+Foi definido:
+
+/home/cenpsdev/projetos/cenps-dev
+
+Os procedimentos de recuperação procuraram preservar a estrutura do projeto e evitar que arquivos fossem instalados diretamente em locais inadequados.
+
+A utilização de uma área temporária também permitia examinar o conteúdo antes de incorporá-lo ao novo ambiente.
+
+12. Verificação dos arquivos recuperados
+
+Após a extração, foram realizadas verificações dos arquivos do projeto.
+
+A investigação procurou identificar:
+
+Arquivos ausentes.
+Diretórios inesperados.
+Configurações antigas.
+Referências ao computador anterior.
+Referências ao Docker.
+Nomes antigos de bancos.
+Endereços e portas utilizados anteriormente.
+
+Foi executada uma busca por referências como:
+
+/home/maltos
+
+postgres_cenps
+
+legado_clips
+
+novo_db_cenps
+
+5432
+
+8000
+
+5173
+
+Essas verificações foram importantes porque o backup havia sido criado em outro ambiente.
+
+Alguns arquivos poderiam continuar apontando para caminhos ou serviços inexistentes na nova máquina.
+
+13. Organização do projeto recuperado
+
+O projeto passou a utilizar:
+
+/home/cenpsdev/projetos/cenps-dev/
+
+Entre os principais componentes estavam:
+
+Backend
+main.py
+main_beta.py
+Diretório backend/
+Scripts Python auxiliares.
+Frontend
+Diretório frontend/
+Código React.
+Configurações Vite.
+Arquivos TypeScript.
+Dependências npm.
+Bancos e scripts
+Arquivos de backup PostgreSQL.
+Scripts de restauração.
+Scripts de migração.
+Arquivos relacionados ao Firebird legado.
+
+O objetivo era recuperar uma instalação funcional sem preservar dependências desnecessárias do computador anterior.
+
+14. Instalação e preparação do PostgreSQL
+
+O novo ambiente utilizou PostgreSQL instalado diretamente no Debian.
+
+Não foi adotada a dependência do container antigo:
+
+postgres_cenps
+
+Foram utilizadas as ferramentas:
+
+psql
+pg_dump
+pg_restore
+
+O serviço PostgreSQL passou a atender aos bancos do ambiente de desenvolvimento.
+
+Bancos preparados
+
+legado_clips_dev
+
+db_cenps_dev
+
+A criação e restauração desses bancos foram acompanhadas por verificações de estrutura e registros.
+
+15. Problema de permissões na restauração
+
+Durante os procedimentos de restauração, surgiu um erro relacionado ao acesso aos arquivos.
+
+O usuário Linux:
+
+postgres
+
+Não conseguia atravessar determinados diretórios pertencentes a:
+
+cenpsdev
+
+O problema estava relacionado às permissões do diretório:
+
+/home/cenpsdev/
+
+Em instalações Debian, diretórios pessoais podem possuir permissões que impedem o acesso de outros usuários.
+
+Consequência
+
+Mesmo quando o arquivo de backup existia, o processo executado como postgres podia não conseguir lê-lo.
+
+Solução
+
+Foi necessário adaptar a forma de disponibilizar os arquivos ao PostgreSQL.
+
+A solução consistia em evitar que o processo de restauração dependesse de acesso direto a caminhos protegidos dentro do diretório pessoal.
+
+Após essa etapa, as verificações dos bancos puderam prosseguir.
+
+16. Validação dos bancos restaurados
+
+Foram realizadas consultas às tabelas dos bancos de desenvolvimento.
+
+A conversa registrou que os dois bancos apresentavam:
+
+24 tabelas cada.
+
+Também foi registrada uma contagem de:
+
+12.432 pacientes.
+
+Esses resultados indicaram que os dados restaurados estavam disponíveis para consulta.
+
+Entretanto, essa validação dizia respeito à restauração dos bancos PostgreSQL existentes.
+
+A importação direta do arquivo Firebird original ainda não havia sido realizada.
+
+Essa distinção é importante porque o novo ambiente deveria posteriormente permitir uma atualização completa a partir da base legada.
+
+17. Preparação do ambiente Python
+
+Foi criado ou preparado o ambiente virtual Python:
+
+/home/cenpsdev/projetos/cenps-dev/venv/
+
+A utilização de venv permitia manter as bibliotecas do projeto separadas dos pacotes globais do Debian.
+
+Foram instaladas dependências necessárias ao funcionamento do backend.
+
+Entre os componentes mencionados estavam:
+
+FastAPI.
+Uvicorn.
+WeasyPrint.
+SQLAlchemy.
+sqlalchemy-firebird.
+Bibliotecas de conexão com PostgreSQL.
+
+O WeasyPrint estava relacionado às funcionalidades de geração de documentos.
+
+O sqlalchemy-firebird seria relevante para as futuras operações envolvendo o banco legado.
+
+A instalação do ambiente Python foi considerada bem-sucedida.
+
+18. Preparação do frontend
+
+O frontend foi preparado no diretório:
+
+/home/cenpsdev/projetos/cenps-dev/frontend/
+
+Foram instaladas as dependências Node.js.
+
+O diretório:
+
+frontend/node_modules/
+
+passou a conter os pacotes necessários à execução.
+
+Também foram realizadas verificações relacionadas ao TypeScript e à comunicação com o backend.
+
+O objetivo era garantir que a interface pudesse ser executada no novo Debian sem depender da instalação anterior.
+
+19. Análise das configurações de conexão
+
+Foram examinadas as referências aos bancos de dados nos arquivos do backend.
+
+O principal arquivo era:
+
+/home/cenpsdev/projetos/cenps-dev/main.py
+
+Também foi considerado:
+
+main_beta.py
+
+As buscas procuraram parâmetros como:
+
+DB_
+PG_
+DATABASE
+host
+port
+user
+password
+dbname
+
+O objetivo era identificar configurações antigas que ainda apontassem para os bancos da instalação anterior.
+
+Essa verificação tornou-se especialmente importante no teste final de autenticação.
+
+20. Inicialização do backend
+
+O backend foi iniciado a partir do diretório:
+
+/home/cenpsdev/projetos/cenps-dev/
+
+Foi utilizado o ambiente Python venv.
+
+A aplicação foi iniciada com:
+
+uvicorn main:app --reload --host 127.0.0.1 --port 8000
+
+Diferentemente da Parte 3, a execução foi configurada inicialmente para acesso local.
+
+Resultado
+
+O Uvicorn apresentou:
+
+Uvicorn running on http://127.0.0.1:8000
+
+Também foram registradas mensagens de inicialização do processo e da aplicação.
+
+A inicialização foi concluída sem erro impeditivo.
+
+21. Inicialização do frontend
+
+O frontend foi iniciado utilizando:
+
+npm run dev -- --host 127.0.0.1 --port 5173
+
+O diretório utilizado foi:
+
+/home/cenpsdev/projetos/cenps-dev/frontend/
+
+Durante a primeira tentativa, ocorreu um erro porque o comando foi colado juntamente com partes do prompt do terminal e mensagens anteriores.
+
+O Bash interpretou esse conteúdo adicional como comandos.
+
+Correção
+
+Foi esclarecido que deveria ser copiada somente a linha de comando, sem o texto do prompt.
+
+Após essa correção, o Vite iniciou normalmente.
+
+O frontend ficou disponível em:
+
+http://127.0.0.1:5173/
+
+Resultado
+
+A conversa registrou:
+
+Perfeito: backend e frontend do cenps-dev estão no ar.
+
+Portanto, a execução dos dois serviços foi concluída.
+
+22. Identificação do erro de conexão com o banco
+
+Embora o backend e o frontend estivessem funcionando, o primeiro teste de autenticação revelou uma configuração antiga.
+
+O servidor apresentou:
+
+FATAL: banco de dados "novo_db_cenps_20260921" não existe
+
+Isso demonstrou que o arquivo main.py ainda tentava acessar o banco utilizado na instalação anterior.
+
+Entretanto, o banco correto do novo ambiente era:
+
+db_cenps_dev
+
+O problema não estava na restauração do PostgreSQL.
+
+Tratava-se de uma referência antiga mantida no código do backend.
+
+23. Correção da configuração do banco
+
+Foi identificado o trecho responsável pela conexão no arquivo:
+
+/home/cenpsdev/projetos/cenps-dev/main.py
+
+A configuração antiga utilizava:
+
+dbname="novo_db_cenps_20260921"
+
+Foi proposta sua substituição por uma configuração parametrizada.
+
+A nova configuração utilizava:
+
+CENPS_DB_NAME
+
+Com valor padrão:
+
+db_cenps_dev
+
+Vantagem
+
+Essa alteração permitia definir o banco por variável de ambiente.
+
+Assim, diferentes instalações poderiam utilizar o mesmo código, alterando apenas a configuração.
+
+Isso estava diretamente relacionado ao objetivo inicial de manter ambientes de desenvolvimento e estável independentes.
+
+24. Preservação do arquivo antes da alteração
+
+Antes de modificar o backend, foi indicado criar uma cópia de segurança.
+
+Arquivo original:
+
+/home/cenpsdev/projetos/cenps-dev/main.py
+
+Padrão da cópia:
+
+main.py.bak.AAAAMMDD_HHMMSS
+
+O procedimento utilizava cp -a, preservando atributos do arquivo.
+
+Depois, foi utilizado Python para modificar a configuração.
+
+O script procurava a referência antiga e a substituía pela nova configuração.
+
+Também verificava a necessidade de importar o módulo:
+
+os
+
+Esse módulo era necessário para utilizar:
+
+os.getenv()
+
+Após a alteração, foi prevista uma verificação com grep para confirmar a presença de CENPS_DB_NAME.
+
+25. Reinicialização e teste final
+
+Após corrigir o arquivo main.py, o backend foi reiniciado.
+
+O comando de inicialização permaneceu:
+
+uvicorn main:app --reload --host 127.0.0.1 --port 8000
+
+O frontend continuou acessível em:
+
+http://127.0.0.1:5173/
+
+Foi realizado um novo teste de autenticação.
+
+Resultado confirmado
+
+Você informou:
+
+agora sim, esse sacripantas aqui ficou feliz
+
+A resposta seguinte registrou:
+
+Boa — login funcionando em http://127.0.0.1:5173/ em cima do db_cenps_dev, sem o nome antigo travando o backend.
+
+Portanto, a correção da conexão com PostgreSQL foi bem-sucedida e a autenticação passou a funcionar no novo ambiente.
+
+26. Situação final do CENPS-DEV
+
+Ao término dessa etapa, o novo ambiente possuía:
+
+Sistema operacional
+
+Debian 13 com XFCE.
+
+Identificação
+Máquina: datacenpsdv
+Usuário: cenpsdev
+Projeto
+
+/home/cenpsdev/projetos/cenps-dev/
+
+Backend
+
+/home/cenpsdev/projetos/cenps-dev/main.py
+
+Frontend
+
+/home/cenpsdev/projetos/cenps-dev/frontend/
+
+Ambiente Python
+
+/home/cenpsdev/projetos/cenps-dev/venv/
+
+Bancos PostgreSQL
+legado_clips_dev
+db_cenps_dev
+Serviços
+Backend: 127.0.0.1:8000
+Frontend: 127.0.0.1:5173
+Configuração de banco
+
+CENPS_DB_NAME
+
+Valor padrão:
+
+db_cenps_dev
+
+Funcionamento
+Backend iniciado.
+Frontend iniciado.
+PostgreSQL disponível.
+Banco correto configurado.
+Login funcionando.
+27. Resultado consolidado da Parte 4
+Atividade	Resultado
+Definição da nova arquitetura	Concluída
+Escolha do Debian 13	Concluída
+Escolha do XFCE	Concluída
+Planejamento do particionamento	Concluído
+Instalação do sistema operacional	Concluída
+Configuração BIOS/Legacy	Compatível com a instalação
+Preparação do usuário cenpsdev	Concluída
+Preparação dos adicionais do VirtualBox	Realizada
+Definição da estrutura independente	Concluída
+Recuperação do backup .7z	Realizada
+Preparação do diretório cenps-dev	Concluída
+Instalação do PostgreSQL	Concluída
+Preparação dos bancos de desenvolvimento	Concluída
+Verificação das tabelas	Concluída
+Preparação do ambiente Python	Concluída
+Instalação das dependências do frontend	Concluída
+Inicialização do backend	Concluída
+Inicialização do frontend	Concluída
+Identificação do banco antigo no código	Concluída
+Parametrização com CENPS_DB_NAME	Aplicada
+Autenticação no novo ambiente	Funcionando
+Implantação da versão estável independente	Etapa futura
+Importação direta do Firebird original	Etapa futura
+28. Conclusão geral
+
+A Parte 4 marcou a criação de uma nova infraestrutura para o desenvolvimento do CENPS.
+
+Foi instalado o Debian 13 com XFCE, utilizando uma organização de disco que preservava o diretório /home separado do sistema operacional.
+
+O novo ambiente passou a utilizar o usuário cenpsdev e o diretório:
+
+/home/cenpsdev/projetos/cenps-dev/
+
+O projeto foi recuperado a partir do backup:
+
+cenps_20261218_171037.7z
+
+Foram preparados os bancos PostgreSQL:
+
+legado_clips_dev
+db_cenps_dev
+
+Também foram instaladas as dependências Python e Node.js, permitindo executar o backend FastAPI e o frontend React/Vite.
+
+Durante os testes, foi identificado que o backend ainda utilizava uma referência antiga ao banco novo_db_cenps_20260921.
+
+O problema foi corrigido por meio da parametrização da conexão com a variável CENPS_DB_NAME, utilizando db_cenps_dev como valor padrão.
+
+A etapa foi concluída com o CENPS-DEV funcionando e com a autenticação validada.
+
+O resultado foi confirmado pelo usuário após a correção da conexão.
+
+Próxima etapa
+
+A atividade seguinte passou a ser a integração do Firebird legado ao novo ambiente Debian.
+
+O objetivo seria permitir que o próprio Linux acessasse os dados originais e executasse a migração para PostgreSQL, sem depender do Firebird instalado anteriormente no Windows.
+
+Essa atividade merece constituir uma nova parte independente, pois envolve instalação e configuração do Firebird, compatibilidade de versões, leitura dos arquivos legados e preparação dos processos de migração.
+
+Portanto, a organização correta passa a considerar esta etapa como Parte 4, e a preparação do Firebird como Parte 5.

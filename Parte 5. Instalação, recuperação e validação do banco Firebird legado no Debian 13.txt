@@ -1,0 +1,793 @@
+Parte 5. Instalação, recuperação e validação do banco Firebird legado no Debian 13
+
+Documento de origem: chat.txt
+Trecho considerado: aproximadamente linhas 5.850 a 7.900.
+Ambiente: Debian 13, máquina datacenpsdv, usuário cenpsdev.
+Projeto: /home/cenpsdev/projetos/cenps-dev/
+
+Resultado: acesso ao banco Firebird legado estabelecido com sucesso, utilizando Firebird 3.0 em Docker e o driver Python firebird-driver. Foram identificadas 24 tabelas de dados, uma view e 617.761 registros, preparando a base para a migração ao PostgreSQL.
+
+1. Objetivo da etapa
+
+Após a implantação bem-sucedida do CENPS-DEV, a prioridade passou a ser recuperar o acesso ao banco Firebird original.
+
+Você estabeleceu:
+
+Vamos sim fazer a 3ª perna, instalando e subindo o firebird.
+
+Entretanto, antes de começar, solicitou uma análise do procedimento anteriormente utilizado no Windows.
+
+O objetivo era compreender como a recuperação e a migração haviam sido realizadas para reproduzir o processo no Debian.
+
+A intenção original era eliminar a dependência do Firebird instalado no Windows.
+
+Situação inicial
+
+O novo ambiente já possuía:
+
+Debian 13 funcionando.
+Backend FastAPI operacional.
+Frontend React/Vite operacional.
+PostgreSQL instalado.
+Banco legado_clips_dev.
+Banco db_cenps_dev.
+Ambiente Python venv.
+
+Faltava disponibilizar a base Firebird original para que seus dados pudessem ser novamente importados.
+
+2. Análise do procedimento anterior
+
+A conversa retomou o funcionamento da infraestrutura utilizada anteriormente.
+
+Foi identificado um procedimento envolvendo um container Firebird 3.0.
+
+Imagem utilizada
+
+jacobalberty/firebird:3.0
+
+Container anterior
+
+firebird_cenps
+
+Configuração anterior
+
+O Firebird utilizava a porta interna:
+
+3050
+
+Com encaminhamento externo pela porta:
+
+3051
+
+Os arquivos eram disponibilizados no container por meio do diretório:
+
+/firebird/data
+
+Procedimento de recuperação
+
+O processo anterior utilizava arquivos de backup Firebird no formato .fbk.
+
+A restauração era realizada com:
+
+gbak
+
+O arquivo .fbk era transformado em um banco .fdb, que posteriormente poderia ser consultado pelos scripts de migração.
+
+A análise também identificou a importância de preservar a codificação dos dados.
+
+O charset utilizado era:
+
+ISO8859_1
+
+Essa configuração seria essencial para evitar problemas com acentuação e caracteres especiais.
+
+3. Identificação dos arquivos Firebird
+
+Foram identificados dois arquivos importantes.
+
+Backup Firebird
+
+bdpsicologia_20260921.fbk
+
+Esse arquivo representava uma cópia de segurança da base legada.
+
+Banco Firebird restaurado
+
+legado_novo_20260921_20261218_171037.fdb
+
+Localizado em:
+
+/home/cenpsdev/projetos/cenps-dev/firebird/
+
+O caminho completo era:
+
+/home/cenpsdev/projetos/cenps-dev/firebird/legado_novo_20260921_20261218_171037.fdb
+
+A existência desse arquivo permitia investigar a base sem necessariamente realizar uma nova restauração do .fbk.
+
+O objetivo inicial passou a ser verificar se o arquivo .fdb era compatível com o Firebird disponível no Debian.
+
+4. Tentativa de utilizar Firebird nativo no Debian
+
+Inicialmente, foi adotada a estratégia de instalar o Firebird diretamente no sistema operacional.
+
+Foram considerados os pacotes:
+
+firebird3.0-server
+firebird3.0-utils
+
+O objetivo era utilizar o serviço Firebird 3.0 sem depender do Docker.
+
+Ferramentas necessárias
+
+Entre os utilitários envolvidos estavam:
+
+Ferramenta	Finalidade
+gstat	Examinar características e informações internas do banco
+gbak	Criar e restaurar backups Firebird
+isql-fb	Executar consultas SQL
+systemctl	Gerenciar o serviço Firebird
+ss	Verificar portas e conexões
+
+A instalação nativa permitiria, em princípio, executar todo o processo de leitura e migração diretamente no Debian.
+
+5. Verificação do serviço Firebird
+
+Foi identificado o serviço:
+
+firebird3.0.service
+
+A verificação indicou que ele estava ativo.
+
+A porta utilizada era:
+
+3050
+
+Entretanto, a inspeção mostrou que o serviço estava ouvindo em:
+
+[::1]:3050
+
+Esse endereço corresponde ao loopback IPv6.
+
+A situação levantou dúvidas sobre a comunicação via IPv4, especialmente quando as ferramentas tentavam acessar:
+
+localhost
+
+ou:
+
+127.0.0.1
+
+Foram então investigadas as configurações de rede e autenticação do Firebird.
+
+6. Inspeção das configurações do Firebird
+
+Foram examinados os arquivos de configuração do serviço.
+
+Diretório principal
+
+/etc/firebird/3.0/
+
+Arquivos envolvidos
+firebird.conf
+databases.conf
+
+Também foram considerados os diretórios:
+
+/var/lib/firebird/3.0/
+/usr/lib/firebird/3.0/bin/
+
+As verificações procuraram parâmetros relacionados a:
+
+RemoteAccess
+RemoteBindAddress
+WireCrypt
+AuthServer
+
+Essas configurações controlam aspectos da comunicação e autenticação do servidor Firebird.
+
+O objetivo era permitir o acesso local ao banco, sem expor desnecessariamente o serviço à rede.
+
+7. Verificação da compatibilidade do arquivo .fdb
+
+Foi utilizado o gstat para examinar o cabeçalho do banco.
+
+O arquivo analisado foi:
+
+legado_novo_20260921_20261218_171037.fdb
+
+A verificação procurou identificar:
+
+Versão ODS.
+Dialeto do banco.
+Atributos internos.
+Informações de criação.
+Resultado identificado
+
+ODS version 12.0
+
+Esse resultado foi importante porque o ODS 12.0 corresponde ao formato utilizado pelo Firebird 3.0.
+
+Também foram identificadas informações do dialeto do banco.
+
+A análise indicou que o arquivo possuía um formato compatível com Firebird 3.0.
+
+Entretanto, essa compatibilidade não significava que todas as ferramentas instaladas no Debian estivessem conseguindo acessá-lo corretamente.
+
+8. Problemas de permissões no arquivo Firebird
+
+Durante as tentativas de conexão, foram identificadas restrições de acesso ao arquivo.
+
+O banco estava localizado dentro do diretório pessoal do usuário:
+
+/home/cenpsdev/
+
+O arquivo possuía permissões associadas ao usuário e grupo:
+
+cenpsdev:cenpsdev
+
+O serviço Firebird, entretanto, precisava acessar o arquivo utilizando seu próprio contexto de execução.
+
+Isso gerava possíveis restrições de:
+
+Leitura.
+Escrita.
+Acesso aos diretórios superiores.
+Travessia de diretórios protegidos.
+
+Foram examinadas as permissões do diretório do banco e dos caminhos utilizados pelo serviço.
+
+Também foram consideradas alternativas para disponibilizar o arquivo em um local acessível ao Firebird.
+
+9. Problemas com diretórios temporários
+
+Outro problema identificado envolveu o diretório:
+
+/tmp/firebird/
+
+Durante os testes, algumas operações retornaram:
+
+Permission denied
+
+Isso indicava que o processo não conseguia acessar ou criar determinados arquivos temporários.
+
+Foram investigadas as permissões e a propriedade desse diretório.
+
+A situação demonstrou que a utilização do Firebird nativo estava exigindo ajustes adicionais no sistema operacional.
+
+10. Identificação de conflito entre bibliotecas Firebird
+
+A investigação avançou quando surgiram erros relacionados à versão ODS suportada pelas ferramentas.
+
+Embora o banco utilizasse:
+
+ODS 12.0
+
+Determinadas tentativas de acesso apresentavam incompatibilidades.
+
+Foi examinado o executável:
+
+/usr/lib/firebird/3.0/bin/isql-fb
+
+A versão identificada era:
+
+Firebird 3.0.12
+
+Entretanto, uma inspeção com ldd revelou que o executável estava carregando:
+
+libfbclient.so.2
+
+A biblioteca era resolvida a partir de:
+
+/lib/x86_64-linux-gnu/libfbclient.so.2
+
+A análise apontou um conflito entre a ferramenta utilizada e a biblioteca cliente efetivamente carregada.
+
+Consequência
+
+Mesmo com o serviço Firebird 3.0 instalado, as ferramentas nativas não conseguiam acessar o banco de maneira confiável.
+
+Isso passou a representar um obstáculo importante para a estratégia de executar toda a leitura utilizando apenas os utilitários nativos do Debian.
+
+11. Mudança de estratégia
+
+Diante dos problemas de compatibilidade e permissões, foi decidido utilizar um container Docker para executar o Firebird 3.0.
+
+Essa decisão não significava abandonar o objetivo de realizar a migração no Debian.
+
+O Docker seria utilizado apenas para disponibilizar um ambiente Firebird compatível.
+
+O PostgreSQL, o backend, o frontend e os scripts Python continuariam executando no sistema Debian.
+
+Arquitetura adotada
+Componente	Ambiente
+Sistema operacional	Debian 13
+PostgreSQL	Instalação nativa
+Backend	Python/FastAPI no Debian
+Frontend	Node.js/Vite no Debian
+Firebird	Container Docker
+Scripts de migração	Python no Debian
+
+Essa separação permitia isolar o Firebird sem transferir o restante do sistema para containers.
+
+12. Desativação do serviço Firebird nativo
+
+Para evitar conflitos entre o serviço instalado diretamente no Debian e o container, foi desativado:
+
+firebird3.0.service
+
+Foi utilizado:
+
+sudo systemctl disable firebird3.0
+
+O objetivo era impedir que o serviço nativo fosse iniciado automaticamente e disputasse a porta 3050 com o container.
+
+Essa medida fazia parte da transição para a nova estratégia.
+
+13. Instalação do Docker
+
+Na primeira tentativa de iniciar o container, o terminal retornou:
+
+bash: docker: comando não encontrado
+
+Isso demonstrou que o Docker ainda não estava instalado no novo Debian.
+
+Foi então iniciado o procedimento de instalação.
+
+Componentes utilizados
+Docker Engine.
+Docker CLI.
+Containerd.
+Docker Compose Plugin.
+
+Foram mencionados os pacotes:
+
+docker-ce
+docker-ce-cli
+containerd.io
+docker-compose-plugin
+
+Também foi configurado o repositório oficial do Docker para Debian.
+
+Configuração do usuário
+
+Foi prevista a inclusão do usuário:
+
+cenpsdev
+
+No grupo:
+
+docker
+
+Isso permitiria executar comandos Docker sem utilizar sudo em todas as operações, após a atualização da sessão.
+
+14. Criação do container Firebird
+
+O novo container recebeu o nome:
+
+fb3-cenps
+
+Foi utilizada a imagem:
+
+jacobalberty/firebird:3.0
+
+Configuração de rede
+
+A porta do Firebird foi publicada somente no loopback do Debian:
+
+127.0.0.1:3050
+
+Isso permitia que os scripts Python locais acessassem o banco sem disponibilizar diretamente o serviço para outros computadores.
+
+Diretório compartilhado
+
+O diretório do projeto:
+
+/home/cenpsdev/projetos/cenps-dev/firebird/
+
+Foi associado ao diretório interno:
+
+/firebird/data
+
+Assim, o container conseguia acessar o arquivo .fdb preservado no sistema de arquivos do Debian.
+
+Reinicialização automática
+
+Foi utilizada a política:
+
+unless-stopped
+
+Essa configuração permitiria reiniciar o container automaticamente, exceto quando ele tivesse sido interrompido deliberadamente.
+
+15. Ajustes de acesso ao banco dentro do container
+
+Após a criação do container, foram necessárias verificações relacionadas ao acesso ao arquivo .fdb.
+
+Os principais pontos analisados foram:
+
+Existência do arquivo no diretório compartilhado.
+Permissões do arquivo.
+Permissões dos diretórios superiores.
+Funcionamento do container.
+Disponibilidade da porta 3050.
+Credenciais de acesso ao Firebird.
+
+O caminho interno do banco passou a ser:
+
+/firebird/data/legado_novo_20260921_20261218_171037.fdb
+
+Esse caminho era utilizado nas conexões realizadas pelo container.
+
+O objetivo era evitar que os scripts dependessem de caminhos absolutos da instalação anterior.
+
+16. Identificação de limitações da imagem Docker
+
+Durante os testes, foi constatado que a imagem utilizada não disponibilizava todas as ferramentas de linha de comando esperadas.
+
+Em particular, houve dificuldade para utilizar o isql diretamente dentro do container.
+
+Isso levou à avaliação de outra alternativa para executar as consultas.
+
+Em vez de depender das ferramentas CLI do Firebird, passou-se a considerar o acesso por meio de um driver Python.
+
+Essa abordagem era compatível com o objetivo de desenvolver scripts de migração automatizados.
+
+17. Utilização do firebird-driver
+
+Foi adotado o pacote Python:
+
+firebird-driver
+
+O pacote foi utilizado no ambiente virtual:
+
+/home/cenpsdev/projetos/cenps-dev/venv/
+
+A conexão passou a ser realizada diretamente por TCP.
+
+Endereço utilizado
+
+127.0.0.1/3050
+
+Banco acessado
+
+/firebird/data/legado_novo_20260921_20261218_171037.fdb
+
+DSN utilizado
+
+127.0.0.1/3050:/firebird/data/legado_novo_20260921_20261218_171037.fdb
+
+Usuário Firebird
+
+SYSDBA
+
+A autenticação utilizou a senha configurada para o servidor Firebird.
+
+A senha não é reproduzida neste resumo por se tratar de uma credencial de acesso ao banco.
+
+18. Configuração da codificação dos dados
+
+Foi identificado que o banco precisava ser acessado utilizando:
+
+ISO8859_1
+
+Essa configuração foi importante porque o sistema legado armazenava textos utilizando uma codificação diferente de UTF-8.
+
+O objetivo era garantir a leitura correta de:
+
+Nomes de pacientes.
+Nomes de colaboradores.
+Endereços.
+Informações clínicas.
+Campos textuais.
+Caracteres acentuados.
+
+O driver Python passou a utilizar explicitamente:
+
+charset="ISO8859_1"
+
+Essa configuração preparou os dados para posterior transferência ao PostgreSQL, que poderia armazená-los em UTF-8.
+
+19. Configuração do ambiente de migração
+
+Foi considerada a utilização do arquivo:
+
+/home/cenpsdev/projetos/cenps-dev/.env
+
+Para centralizar as configurações de conexão.
+
+Entre as variáveis relacionadas ao Firebird estavam as configurações FB_*, incluindo a senha de acesso.
+
+Também foi observada a necessidade de manter as credenciais separadas do código-fonte.
+
+Cuidados identificados
+Não incluir senhas diretamente nos scripts.
+Não registrar credenciais nos logs.
+Garantir que .env estivesse protegido pelo .gitignore.
+Evitar que as variáveis do Firebird fossem expostas ao frontend.
+
+Esse último ponto era importante porque o projeto também utilizava variáveis do Vite, como:
+
+VITE_API_URL
+
+As configurações privadas do banco deveriam permanecer restritas ao backend e aos scripts de migração.
+
+20. Validação da conexão com o Firebird
+
+Com o container funcionando e o driver Python configurado, foram realizadas consultas ao banco legado.
+
+A conexão utilizou:
+
+Firebird 3.0.
+Docker.
+TCP em 127.0.0.1:3050.
+firebird-driver.
+Charset ISO8859_1.
+
+O procedimento conseguiu consultar os metadados do banco.
+
+Esse foi o principal resultado técnico da etapa: o arquivo Firebird passou a ser acessível por scripts Python executados diretamente no Debian.
+
+A solução eliminou a necessidade de utilizar o Firebird do Windows para realizar as consultas e preparar a migração.
+
+21. Inventário das tabelas do banco legado
+
+Após estabelecer a conexão, foi realizado um levantamento das estruturas existentes.
+
+O resultado consolidado foi:
+
+Elemento	Quantidade
+Tabelas de dados	24
+Views	1
+Registros nas tabelas	617.761
+
+A view identificada foi:
+
+V_ULTIMA_SESSAO
+
+Ela foi distinguida das tabelas de origem.
+
+Isso era importante porque views representam consultas derivadas e não devem necessariamente ser tratadas como tabelas independentes durante uma migração.
+
+22. Análise dos volumes de dados
+
+O levantamento permitiu identificar tabelas com diferentes quantidades de registros.
+
+Entre as tabelas mencionadas estavam:
+
+Tabela	Registros
+ATENDIMENTO	5.769
+ACOLHIMENTO	1.692
+COLABORADOR	1.595
+FAMILIARES	839
+ACOLHIMENTOCATEGORIAS	111
+PROCEDIMENTO	0
+SESSAO	1
+NUMERACAOLIVRE	1
+
+Essas contagens ajudaram a identificar diferentes tipos de dados.
+
+Tabelas de cadastro e atendimento
+
+Tabelas como ATENDIMENTO, ACOLHIMENTO, COLABORADOR e FAMILIARES continham dados operacionais.
+
+Tabelas vazias
+
+A tabela PROCEDIMENTO não apresentava registros.
+
+Entretanto, foi destacado que uma tabela vazia não deveria ser automaticamente descartada, pois poderia participar de relacionamentos ou possuir importância estrutural.
+
+Tabelas de controle
+
+As tabelas SESSAO e NUMERACAOLIVRE apresentavam apenas um registro cada.
+
+Foi levantada a possibilidade de representarem informações de controle ou sequenciamento.
+
+Essa função precisaria ser considerada durante a migração.
+
+23. Auditoria dos campos BLOB
+
+Uma das verificações realizadas procurou identificar campos do tipo BLOB.
+
+No Firebird, o código interno utilizado para esse tipo é:
+
+261
+
+Foram consultadas as tabelas de metadados:
+
+RDB$RELATION_FIELDS
+RDB$FIELDS
+RDB$RELATIONS
+
+A consulta procurou campos BLOB nas tabelas de dados.
+
+Resultado
+
+Nenhuma coluna BLOB foi identificada na auditoria.
+
+Isso simplificava a preparação da migração.
+
+Caso existissem campos BLOB, seria necessário diferenciar:
+
+Conteúdo textual.
+Conteúdo binário.
+Conversão para TEXT.
+Conversão para BYTEA.
+
+Como a auditoria não identificou esses campos, esse tratamento especial não apareceu como uma exigência para as tabelas examinadas.
+
+24. Preparação para análise dos relacionamentos
+
+Além das tabelas e dos tipos de dados, foi discutida a necessidade de identificar:
+
+Chaves primárias.
+Chaves estrangeiras.
+Dependências entre tabelas.
+Ordem de carregamento.
+Restrições de integridade referencial.
+
+Foram mencionadas as estruturas internas:
+
+RDB$RELATION_CONSTRAINTS
+
+RDB$REF_CONSTRAINTS
+
+O objetivo era permitir que os dados fossem inseridos no PostgreSQL em uma ordem compatível com seus relacionamentos.
+
+Por exemplo, tabelas dependentes de pacientes precisariam ser tratadas de maneira coerente com a existência dos respectivos registros de pacientes.
+
+Essa análise seria aprofundada durante a etapa de migração.
+
+25. Tratamento da view V_ULTIMA_SESSAO
+
+A view identificada foi:
+
+V_ULTIMA_SESSAO
+
+Foi recomendado tratá-la como uma estrutura derivada.
+
+Isso significa que sua existência no Firebird não exigia necessariamente a criação de uma tabela física equivalente no PostgreSQL.
+
+A decisão dependeria da lógica utilizada para gerar seus resultados.
+
+As possibilidades incluíam:
+
+Recriar a view.
+Adaptar sua consulta SQL.
+Materializar os resultados, se necessário.
+
+O importante era não confundir seus registros derivados com dados independentes de origem.
+
+26. Comparação entre o procedimento anterior e o novo
+
+Após os testes, você perguntou se o processo realizado no Debian havia seguido os mesmos passos utilizados anteriormente.
+
+A resposta identificou diferenças importantes.
+
+Elementos preservados
+Utilização do banco Firebird original.
+Acesso aos dados legados.
+Preservação da codificação ISO8859_1.
+Preparação para migração ao PostgreSQL.
+Utilização do Firebird 3.0 como mecanismo de leitura.
+Elementos modificados
+Aspecto	Procedimento anterior	Novo procedimento
+Ambiente	Instalação anterior	Debian 13
+Firebird	Estrutura anterior com container	Container fb3-cenps
+Acesso ao banco	Ferramentas e scripts anteriores	firebird-driver
+Comunicação	Configuração anterior	TCP local em 127.0.0.1:3050
+Arquivo .fdb	Localização anterior	Diretório cenps-dev/firebird/
+PostgreSQL	Bancos com datas	Bancos de desenvolvimento
+Objetivo	Recuperação e migração anterior	Processo reproduzível no Debian
+
+A mudança principal foi a adoção de um driver Python para acessar o banco Firebird disponibilizado pelo container.
+
+Essa solução contornou os problemas encontrados com as bibliotecas nativas do Debian.
+
+27. Arquivos, diretórios e componentes envolvidos
+Arquivos Firebird
+Arquivo	Finalidade
+bdpsicologia_20260921.fbk	Backup da base legada
+legado_novo_20260921_20261218_171037.fdb	Banco Firebird utilizado nos testes
+Diretórios
+Caminho	Finalidade
+/home/cenpsdev/projetos/cenps-dev/	Projeto CENPS-DEV
+/home/cenpsdev/projetos/cenps-dev/firebird/	Arquivos Firebird
+/home/cenpsdev/projetos/cenps-dev/venv/	Ambiente Python
+/etc/firebird/3.0/	Configurações do Firebird nativo
+/usr/lib/firebird/3.0/bin/	Ferramentas Firebird
+/var/lib/firebird/3.0/	Arquivos do serviço Firebird
+/tmp/firebird/	Diretório temporário envolvido nos erros de permissão
+/firebird/data/	Diretório interno do container
+Scripts relacionados
+migrar_legado_20261218.py
+migrar_legado_final.py
+
+Esses scripts foram identificados como componentes relacionados à migração dos dados legados.
+
+Sua execução completa e a transferência dos dados para o PostgreSQL pertencem às etapas posteriores.
+
+Serviços e ferramentas
+firebird3.0.service
+docker
+fb3-cenps
+jacobalberty/firebird:3.0
+firebird-driver
+gstat
+gbak
+isql-fb
+psql
+systemctl
+ss
+ldd
+28. Resultado consolidado da Parte 5
+Atividade	Resultado
+Análise do procedimento anterior	Realizada
+Identificação dos arquivos Firebird	Concluída
+Instalação do Firebird nativo	Realizada
+Verificação do serviço Firebird	Concluída
+Identificação do ODS 12.0	Concluída
+Investigação das permissões	Realizada
+Identificação de conflito de bibliotecas	Concluída
+Tentativa de utilização das ferramentas nativas	Não produziu uma solução confiável
+Decisão de utilizar Docker	Adotada
+Desativação do serviço Firebird nativo	Realizada
+Instalação do Docker	Realizada
+Criação do container fb3-cenps	Realizada
+Configuração do diretório compartilhado	Realizada
+Configuração do acesso TCP local	Realizada
+Utilização do firebird-driver	Concluída
+Configuração do charset ISO8859_1	Concluída
+Conexão ao banco legado	Bem-sucedida
+Identificação das 24 tabelas	Concluída
+Identificação da view	Concluída
+Contagem de 617.761 registros	Concluída
+Auditoria de campos BLOB	Concluída, nenhum identificado
+Análise preliminar dos relacionamentos	Iniciada
+Migração dos registros para PostgreSQL	Próxima etapa
+29. Conclusão geral
+
+A Parte 5 resolveu um problema fundamental para a continuidade do CENPS: permitir o acesso ao banco Firebird legado diretamente a partir do novo ambiente Debian.
+
+A estratégia inicial consistia em utilizar o Firebird 3.0 instalado nativamente.
+
+Entretanto, foram encontrados problemas relacionados a permissões, acesso aos diretórios e incompatibilidades entre ferramentas e bibliotecas cliente.
+
+Diante dessas dificuldades, foi adotada uma arquitetura alternativa.
+
+O Firebird passou a executar no container:
+
+fb3-cenps
+
+Utilizando a imagem:
+
+jacobalberty/firebird:3.0
+
+O banco foi disponibilizado no diretório interno:
+
+/firebird/data/
+
+E acessado por scripts Python por meio do pacote:
+
+firebird-driver
+
+A conexão foi realizada por TCP, utilizando:
+
+127.0.0.1:3050
+
+Com a codificação:
+
+ISO8859_1
+
+Essa solução funcionou e permitiu realizar a auditoria da base legada.
+
+Foram identificadas:
+
+24 tabelas de dados.
+1 view.
+617.761 registros.
+Nenhuma coluna BLOB nas tabelas examinadas.
+
+O resultado demonstrou que o banco estava acessível e que sua estrutura podia ser examinada pelos scripts Python.
+
+A etapa terminou com a infraestrutura Firebird funcional e com os dados inventariados.
+
+A próxima fase passou a ser a preparação e execução da migração dos dados Firebird para PostgreSQL, incluindo o mapeamento das tabelas, a análise das dependências e a transferência dos registros para os bancos utilizados pelo CENPS-DEV.

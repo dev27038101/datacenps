@@ -1,0 +1,461 @@
+Parte 7. Estabelecimento do ambiente inicial para implantação limpa do CENPS
+
+Projeto: CENPS
+Ambiente: Debian 13 (Trixie)
+Máquina: datacenpsdv
+Usuário operacional: cenpsdev
+Data da verificação: 21 de dezembro de 2026
+Situação: Ambiente inicial preparado e validado.
+
+1. Objetivo da etapa
+
+Esta etapa estabeleceu um ponto inicial padronizado para a implantação do CENPS, permitindo que o processo seja reproduzido em uma máquina recém-formatada, em uma nova máquina virtual ou em uma imagem de sistema operacional restaurada.
+
+A necessidade surgiu após a identificação de inconsistências nos procedimentos anteriores de implantação e migração dos bancos de dados.
+
+Embora o sistema tivesse alcançado resultados funcionais, parte das operações havia sido realizada sem respeitar integralmente os scripts e as regras de transformação originalmente desenvolvidos para o projeto.
+
+Diante disso, foi decidido reiniciar a implantação a partir de um ambiente limpo, preservando apenas a infraestrutura de software necessária.
+
+O objetivo não foi reinstalar o sistema operacional, mas estabelecer uma condição equivalente à de uma máquina preparada para receber o CENPS pela primeira vez.
+
+2. Definição do ponto zero
+
+Foi estabelecido o conceito de Ponto Zero de Implantação.
+
+Esse estado corresponde a um ambiente no qual:
+
+O sistema operacional está instalado e funcionando.
+As ferramentas necessárias ao desenvolvimento e à execução estão disponíveis.
+O PostgreSQL está instalado, mas não possui bancos específicos do CENPS.
+O Docker está instalado, mas não possui containers em execução ou cadastrados.
+Não existem instalações anteriores do CENPS nos diretórios destinados ao projeto.
+Não existem arquivos de bancos ou backups residuais nos diretórios operacionais examinados.
+Os arquivos originais necessários à instalação estão disponíveis separadamente.
+
+Essa condição permite iniciar a implantação sem interferência de bancos, configurações ou arquivos produzidos por tentativas anteriores.
+
+Princípio adotado
+
+A implantação deve ser reproduzível a partir dos arquivos originais e dos scripts oficiais do projeto, sem depender do estado de instalações anteriores.
+
+3. Sistema operacional de referência
+
+O ambiente utilizado foi:
+
+Debian GNU/Linux 13 (Trixie)
+
+Com interface gráfica:
+
+XFCE
+
+A instalação foi preparada para utilização em português brasileiro.
+
+Identificação do ambiente
+Parâmetro	Valor
+Sistema operacional	Debian 13
+Ambiente gráfico	XFCE
+Máquina	datacenpsdv
+Usuário Linux	cenpsdev
+Diretório pessoal	/home/cenpsdev/
+Diretório de projetos	/home/cenpsdev/projetos/
+Diretório de backups operacionais	/home/cenpsdev/backups/
+Diretório dos arquivos originais	/home/cenpsdev/Downloads/
+
+A infraestrutura foi mantida para evitar a necessidade de reinstalar ferramentas e dependências do sistema.
+
+4. Infraestrutura de software disponível
+
+Foi realizada uma verificação das principais ferramentas necessárias à implantação.
+
+Os resultados efetivamente obtidos foram:
+
+Componente	Versão verificada	Situação
+Python	3.13.5	Disponível
+Node.js	22.24.0	Disponível
+npm	10.9.9	Disponível
+Docker Engine	29.10.2	Disponível
+7-Zip	25.01	Disponível
+PostgreSQL	Instalado, versão não consultada nesta verificação	Disponível
+Debian	13	Instalado
+XFCE	Versão não consultada	Disponível
+
+Essas versões representam o ambiente efetivamente utilizado e constituem a referência inicial para reproduzir a implantação.
+
+Observação sobre dependências
+
+A disponibilidade dessas ferramentas não significa que todas as dependências específicas do CENPS já estejam instaladas.
+
+Bibliotecas Python e pacotes Node.js próprios do projeto deverão ser preparados conforme os arquivos de dependências recuperados durante a implantação.
+
+5. Estado inicial do PostgreSQL
+
+O PostgreSQL permaneceu instalado no sistema operacional.
+
+Entretanto, todos os bancos anteriormente criados para o CENPS foram eliminados.
+
+Resultado da verificação
+
+A consulta ao PostgreSQL retornou:
+
+postgres
+template0
+template1
+
+
+Portanto, o ambiente possuía exclusivamente os três bancos administrativos padrão.
+
+Banco	Finalidade
+postgres	Banco administrativo padrão
+template0	Modelo básico utilizado pelo PostgreSQL
+template1	Modelo padrão para criação de novos bancos
+Condição inicial estabelecida
+
+Nenhum banco específico do CENPS deve existir antes da execução dos procedimentos oficiais de implantação.
+
+Consequentemente, bancos como:
+
+db_cenps_dev
+legado_clips_dev
+novo_db_cenps_20261218
+legado_clips_20261218
+
+Não devem ser pressupostos como existentes.
+
+Sua criação deverá ocorrer conforme a sequência definida pelos scripts de implantação.
+
+Importância dessa condição
+
+Esse estado permite verificar:
+
+Quais bancos os scripts realmente criam.
+Quais estruturas são geradas.
+Quais dependências existem entre as operações.
+Se os procedimentos funcionam em um PostgreSQL sem bancos anteriores do projeto.
+
+Isso elimina a possibilidade de um script aparentar funcionar apenas porque encontra tabelas ou registros deixados por uma instalação anterior.
+
+6. Estado inicial do Docker
+
+O Docker Engine foi preservado.
+
+Versão verificada
+Docker version 29.10.2, build 57d3ebd
+
+
+Foi executada uma consulta aos containers existentes.
+
+Resultado
+CONTAINER ID IMAGE COMMAND CREATED STATUS PORTS NAMES
+
+
+Nenhum container foi listado.
+
+Condição inicial estabelecida
+
+O Docker deve estar instalado e disponível, mas sem containers anteriores do CENPS.
+
+O ambiente não possuía o container utilizado anteriormente:
+
+fb3-cenps
+
+Também não havia containers PostgreSQL ou outros containers cadastrados.
+
+Consequência para a implantação
+
+A criação de containers deverá ocorrer somente quando prevista pelos procedimentos oficiais.
+
+Não será necessário instalar novamente o Docker.
+
+A ausência de containers permite identificar quais recursos são efetivamente criados pela implantação.
+
+Limite da verificação: a listagem confirma a ausência de containers, mas não constitui um inventário de todas as imagens, redes e volumes Docker existentes.
+
+7. Estado inicial dos diretórios
+
+Foram verificados os diretórios destinados às instalações e aos backups operacionais.
+
+7.1. Diretório de projetos
+
+Caminho:
+
+/home/cenpsdev/projetos/
+
+Resultado obtido
+total 8
+drwxrwxr-x 2 cenpsdev cenpsdev 4096 dez 21 12:26 .
+drwx-----x 17 cenpsdev cenpsdev 4096 dez 21 12:20 ..
+
+
+O diretório estava vazio.
+
+Portanto, não existiam instalações anteriores nos caminhos:
+
+/home/cenpsdev/projetos/cenps-dev/
+/home/cenpsdev/projetos/cenps-estavel/
+Condição inicial
+
+O diretório /home/cenpsdev/projetos/ deve existir, estar acessível ao usuário operacional e não conter instalações anteriores do CENPS.
+
+7.2. Diretório de backups
+
+Caminho:
+
+/home/cenpsdev/backups/
+
+Resultado obtido
+total 8
+drwxrwxr-x 2 cenpsdev cenpsdev 4096 dez 21 12:28 .
+drwx-----x 17 cenpsdev cenpsdev 4096 dez 21 12:20 ..
+
+
+O diretório também estava vazio.
+
+Condição inicial
+
+O diretório poderá ser utilizado posteriormente para armazenar backups produzidos durante a implantação.
+
+Nenhum backup operacional anterior deverá ser necessário para que o processo funcione.
+
+8. Preservação dos arquivos originais
+
+Foi estabelecido que o diretório:
+
+/home/cenpsdev/Downloads/
+
+Deveria permanecer preservado.
+
+Esse diretório contém arquivos de referência necessários à reconstrução.
+
+Entre os arquivos identificados estavam:
+
+Arquivo	Finalidade
+cenps_20261218_171037.7z	Pacote original de recuperação do projeto
+LEIA-ME.txt	Instruções de recuperação
+IA_CONTEXT_ATUAL.txt	Contexto técnico do projeto
+Execução do Projeto de Novo Sistema para o CENPS.docx	Documentação do desenvolvimento
+Pacote principal
+
+O arquivo utilizado como referência inicial é:
+
+/home/cenpsdev/Downloads/cenps_20261218_171037.7z
+
+Sua integridade foi verificada utilizando o 7-Zip.
+
+Resultado do teste
+Everything is Ok
+
+Folders: 29
+Files: 434
+Size: 100894430
+Compressed: 17017078
+
+Características
+Informação	Resultado
+Pastas	29
+Arquivos	434
+Tamanho descompactado	100.894.430 bytes
+Tamanho compactado	17.017.078 bytes
+Integridade do arquivo	Aprovada
+
+O teste confirmou que o arquivo compactado podia ser lido sem erros de integridade.
+
+Entretanto, a validação do conteúdo técnico e da completude dos scripts ainda pertence à próxima etapa.
+
+9. Organização prevista para as instalações
+
+O projeto deverá possuir ambientes independentes.
+
+A organização planejada é:
+
+Ambiente de desenvolvimento
+
+/home/cenpsdev/projetos/cenps-dev/
+
+Destinado a:
+
+Desenvolvimento de funcionalidades.
+Testes.
+Migração de dados.
+Alterações no banco.
+Validação de scripts.
+Ambiente estável
+
+/home/cenpsdev/projetos/cenps-estavel/
+
+Destinado a:
+
+Executar uma versão considerada estável.
+Permitir testes por outros usuários.
+Evitar interferência das alterações realizadas no ambiente de desenvolvimento.
+Situação no Ponto Zero
+
+Nenhum dos dois diretórios estava presente.
+
+Sua criação deverá ocorrer durante a implantação.
+
+Também não foram criados antecipadamente os bancos correspondentes.
+
+Essa decisão evita estabelecer uma estrutura que possa entrar em conflito com os scripts originais.
+
+10. Princípios obrigatórios da nova implantação
+
+A reconstrução deverá seguir os seguintes princípios.
+
+10.1. Utilizar os scripts originais
+
+As operações de criação de bancos, importação e transformação deverão ser realizadas conforme os scripts desenvolvidos para o projeto.
+
+Não deverão ser substituídas por comandos improvisados que ignorem regras existentes.
+
+10.2. Respeitar a ordem das operações
+
+Antes de executar qualquer script, será necessário identificar:
+
+Dependências.
+Banco de origem.
+Banco de destino.
+Estruturas necessárias.
+Transformações realizadas.
+Efeitos sobre dados existentes.
+10.3. Evitar configurações herdadas
+
+Os procedimentos não deverão depender de:
+
+Bancos criados anteriormente.
+Tabelas residuais.
+Containers antigos.
+Caminhos absolutos de outras máquinas.
+Configurações de conexões anteriores.
+10.4. Preservar as regras de transformação
+
+A migração deverá respeitar as regras estabelecidas para:
+
+Pacientes.
+Prontuários.
+Atendimentos.
+Agendamentos.
+Colaboradores.
+Senhas.
+Datas.
+Relacionamentos.
+Status.
+Identificadores.
+10.5. Validar os resultados
+
+Cada fase deverá produzir evidências verificáveis.
+
+Entre elas:
+
+Bancos criados.
+Tabelas geradas.
+Quantidades de registros.
+Integridade referencial.
+Logs.
+Funcionamento do backend.
+Funcionamento do frontend.
+11. Estado final verificado
+
+A última verificação do ambiente apresentou os seguintes resultados.
+
+Item	Estado
+Sistema operacional	Debian 13 instalado
+Interface gráfica	XFCE disponível
+Usuário operacional	cenpsdev
+PostgreSQL	Instalado
+Bancos administrativos	3
+Bancos específicos do CENPS	0
+Docker	29.10.2
+Containers Docker	0
+Python	3.13.5
+Node.js	22.24.0
+npm	10.9.9
+7-Zip	25.01
+Diretório projetos	Vazio
+Diretório backups	Vazio
+Diretório Downloads	Preservado
+Pacote original .7z	Integridade validada
+Ambiente cenps-dev	Ainda não implantado
+Ambiente cenps-estavel	Ainda não implantado
+12. Critérios para reproduzir o Ponto Zero
+
+Em uma máquina recém-formatada ou em uma imagem de sistema restaurada, o ambiente deverá atender aos seguintes requisitos antes da implantação.
+
+Sistema operacional
+Debian 13 instalado.
+Usuário operacional com permissões administrativas.
+Diretório /home disponível.
+Sistema configurado para português brasileiro, conforme a necessidade.
+Ferramentas
+PostgreSQL instalado e acessível.
+Docker Engine instalado.
+Python 3 disponível.
+Node.js e npm disponíveis.
+7-Zip disponível.
+
+As versões verificadas nesta implantação constituem a referência de compatibilidade inicial.
+
+PostgreSQL
+Serviço instalado.
+Bancos administrativos disponíveis.
+Nenhum banco específico do CENPS previamente criado.
+Docker
+Engine disponível.
+Nenhum container anterior do CENPS.
+Diretórios
+
+Devem existir:
+
+/home/cenpsdev/projetos/
+
+/home/cenpsdev/backups/
+
+Ambos inicialmente vazios.
+
+Arquivos de instalação
+
+O pacote original deverá estar disponível em:
+
+/home/cenpsdev/Downloads/
+
+Ou em outro diretório de origem previamente definido.
+
+O pacote deverá passar por uma verificação de integridade antes de ser utilizado.
+
+13. Próxima etapa
+
+Com o Ponto Zero estabelecido, a próxima fase será:
+
+Parte 8. Análise dos arquivos originais e definição da sequência oficial de implantação do CENPS.
+
+Essa etapa deverá:
+
+Examinar o conteúdo do pacote original.
+Identificar todos os scripts relevantes.
+Ler a documentação de instalação.
+Determinar as dependências entre os scripts.
+Identificar a sequência correta de criação e atualização dos bancos.
+Definir como os ambientes de desenvolvimento e estável serão preparados.
+Estabelecer verificações para cada fase.
+
+Nenhuma operação de migração deverá ser iniciada antes dessa análise.
+
+14. Conclusão geral
+
+Foi estabelecido e validado um ambiente inicial limpo para a implantação do CENPS.
+
+A infraestrutura de software foi preservada, incluindo Debian 13, PostgreSQL, Docker, Python, Node.js, npm e 7-Zip.
+
+Os bancos de dados específicos do projeto foram eliminados, assim como os containers e as instalações anteriores.
+
+Os diretórios operacionais foram verificados e encontravam-se vazios.
+
+O pacote original cenps_20261218_171037.7z permaneceu disponível em Downloads e passou no teste de integridade.
+
+O resultado é um Ponto Zero de Implantação: um ambiente preparado para receber o CENPS sem depender de dados, estruturas ou configurações residuais de instalações anteriores.
+
+Esse estado passa a constituir a referência inicial para reproduzir a implantação em novas máquinas ou imagens restauradas.
+
+A partir dele, o desenvolvimento deverá prosseguir respeitando os scripts originais, suas dependências e as regras de transformação dos dados.
+
+A limpeza está concluída. A reconstrução do CENPS ainda não foi iniciada.

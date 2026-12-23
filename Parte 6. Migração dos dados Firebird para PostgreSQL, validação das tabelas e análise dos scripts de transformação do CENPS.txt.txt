@@ -1,0 +1,1007 @@
+Parte 6. Migração dos dados Firebird para PostgreSQL, validação das tabelas e análise dos scripts de transformação do CENPS
+
+Documento de origem: chat.txt
+Trecho considerado: aproximadamente linhas 7.900 a 10.829, correspondentes ao encerramento da conversa.
+Ambiente: Debian 13, máquina datacenpsdv, usuário cenpsdev.
+Projeto: /home/cenpsdev/projetos/cenps-dev/
+
+Resultado principal
+
+A transferência dos dados brutos do Firebird para o PostgreSQL foi concluída com sucesso. Entretanto, a transformação e atualização definitiva das tabelas utilizadas pelo CENPS não foram concluídas no trecho analisado.
+
+Essa distinção é fundamental para documentar corretamente o trabalho.
+
+A etapa terminou com:
+
+Os dados do Firebird importados para tabelas intermediárias LEG_*.
+As tabelas originais do CENPS preservadas.
+Uma comparação entre os registros antigos e os existentes.
+A identificação dos scripts responsáveis pela transformação dos dados.
+A constatação de que a migração definitiva exigia utilizar as regras de negócio já implementadas nesses scripts.
+1. Objetivo da etapa
+
+Após conseguir acessar o Firebird no Debian, a prioridade passou a ser transferir os dados legados para PostgreSQL.
+
+O objetivo era atualizar a base utilizada pelo CENPS, aproveitando a infraestrutura preparada anteriormente.
+
+O banco Firebird já estava acessível por meio do container:
+
+fb3-cenps
+
+O PostgreSQL já possuía os bancos:
+
+legado_clips_dev
+db_cenps_dev
+
+A aplicação utilizava:
+
+db_cenps_dev
+
+O trabalho deveria permitir que os dados extraídos do Firebird fossem incorporados ao banco da aplicação.
+
+Entretanto, havia uma particularidade importante: o CENPS não utilizava diretamente a estrutura original do Firebird.
+
+Os dados precisavam passar por transformações específicas antes de serem utilizados pelas tabelas definitivas do sistema.
+
+2. Arquitetura da migração
+
+A infraestrutura disponível era composta pelos seguintes elementos.
+
+Componente	Identificação
+Sistema operacional	Debian 13
+Máquina	datacenpsdv
+Usuário Linux	cenpsdev
+Container Firebird	fb3-cenps
+Imagem Firebird	jacobalberty/firebird:3.0
+Porta Firebird	127.0.0.1:3050
+Driver Python	firebird-driver
+PostgreSQL	Instalação nativa
+Porta PostgreSQL	5432
+Banco legado PostgreSQL	legado_clips_dev
+Banco da aplicação	db_cenps_dev
+Backend	main.py
+Ambiente Python	venv/
+Banco Firebird de origem
+
+O arquivo utilizado era:
+
+/home/cenpsdev/projetos/cenps-dev/firebird/legado_novo_20260921_20261218_171037.fdb
+
+Dentro do container, o arquivo era acessado em:
+
+/firebird/data/legado_novo_20260921_20261218_171037.fdb
+
+O banco continha 24 tabelas de dados, totalizando 617.761 registros.
+
+A codificação utilizada era:
+
+ISO8859_1
+
+3. Definição inicial do procedimento de migração
+
+Foi proposta uma sequência de operações:
+
+Identificar os scripts de migração existentes.
+Confirmar o banco PostgreSQL utilizado pelo backend.
+Criar uma cópia de segurança.
+Verificar as configurações de conexão.
+Executar a transferência dos dados.
+Comparar as tabelas importadas.
+Atualizar as tabelas definitivas do sistema.
+
+A preocupação inicial era evitar a substituição incorreta de dados.
+
+Foi recomendado preservar uma cópia do banco antes de executar operações que pudessem alterar registros existentes.
+
+4. Tentativa inicial de backup do PostgreSQL
+
+Foi utilizado o utilitário:
+
+pg_dump
+
+O objetivo era gerar uma cópia do banco antes da migração.
+
+Diretório previsto
+
+/home/cenpsdev/backups/
+
+Padrão do arquivo
+
+<nome_do_banco>_pre_etl_<data_hora>.dump
+
+A primeira configuração utilizava o nome:
+
+novo_db_cenps
+
+Entretanto, esse banco não existia no novo ambiente.
+
+O terminal apresentou:
+
+FATAL: banco de dados "novo_db_cenps" não existe
+
+Causa
+
+O procedimento ainda utilizava uma referência herdada de configurações anteriores.
+
+O banco correto da aplicação era:
+
+db_cenps_dev
+
+Essa situação demonstrou a importância de não reutilizar automaticamente os nomes de bancos das instalações anteriores.
+
+5. Problema de autenticação no PostgreSQL
+
+Além da referência incorreta ao banco, surgiu um problema de autenticação.
+
+A conexão TCP ao PostgreSQL utilizava:
+
+127.0.0.1:5432
+
+O usuário configurado era:
+
+postgres
+
+A tentativa retornou erro de autenticação por senha.
+
+Foram então investigados:
+
+Bancos existentes.
+Usuários PostgreSQL.
+Configurações de conexão.
+Nome do banco utilizado pelo backend.
+Diferenças entre autenticação local e TCP.
+
+A finalidade era identificar as configurações efetivamente utilizadas pelo PostgreSQL do novo Debian.
+
+O diagnóstico distinguiu dois problemas:
+
+Nome de banco incorreto.
+Credenciais incompatíveis com a autenticação configurada.
+6. Identificação dos scripts de migração
+
+Foi iniciada uma investigação dos scripts existentes no projeto.
+
+O diretório principal era:
+
+/home/cenpsdev/projetos/cenps-dev/
+
+Foram procurados arquivos relacionados a:
+
+Migração.
+Importação.
+ETL.
+Criação de bancos.
+Transformação de dados.
+
+Entre os scripts identificados estavam:
+
+Script	Finalidade
+migrar_legado_fb3_pg.py	Transferência dos dados Firebird para tabelas intermediárias PostgreSQL
+migrar_legado_20261218.py	Rotinas de migração da estrutura legada
+migrar_legado_final.py	Outra implementação da migração legada
+criar_novo_db_20261218.py	Transformação de dados legados para o banco estruturado do CENPS
+criar_novo_db_cenps.py	Versão anterior do procedimento de criação/migração
+etl_para_db_cenps.py	Script de ETL identificado entre os arquivos preservados
+
+Também foram encontrados scripts históricos e cópias de segurança.
+
+Esses arquivos passaram a ser fundamentais para compreender o funcionamento da atualização.
+
+7. Criação do script migrar_legado_fb3_pg.py
+
+Durante a etapa, foi preparado o script:
+
+migrar_legado_fb3_pg.py
+
+Localizado em:
+
+/home/cenpsdev/projetos/cenps-dev/migrar_legado_fb3_pg.py
+
+Sua finalidade era realizar a transferência direta dos dados do Firebird para PostgreSQL.
+
+Origem
+
+Firebird 3.0, acessado pelo container fb3-cenps.
+
+Destino
+
+PostgreSQL:
+
+db_cenps_dev
+
+Biblioteca Firebird
+
+firebird-driver
+
+Biblioteca PostgreSQL
+
+psycopg2
+
+O script utilizava conexões com os dois bancos e transferia os registros por meio de operações SQL.
+
+8. Análise do funcionamento do script
+
+Antes de executar a migração, foi examinado o código de migrar_legado_fb3_pg.py.
+
+Essa inspeção revelou uma característica importante.
+
+O script não atualizava diretamente as tabelas utilizadas pelo CENPS.
+
+Em vez disso, criava tabelas intermediárias com prefixo:
+
+LEG_
+
+Por exemplo:
+
+LEG_PACIENTE
+LEG_AGENDA
+LEG_ATENDIMENTO
+LEG_COLABORADOR
+
+Essas tabelas serviam como cópias dos dados extraídos do Firebird.
+
+Estrutura das tabelas intermediárias
+
+O script criava as colunas utilizando o tipo PostgreSQL:
+
+TEXT
+
+Essa estratégia permitia transferir os valores sem realizar imediatamente todas as conversões de tipos.
+
+A transformação definitiva ficaria para uma segunda etapa.
+
+9. Funcionamento das tabelas LEG_*
+
+O procedimento de importação seguia uma lógica de recriação das tabelas intermediárias.
+
+Para cada tabela do Firebird, o script:
+
+Identificava suas colunas.
+Criava o nome correspondente com prefixo LEG_.
+Removia a tabela intermediária anterior, quando existente.
+Recriava sua estrutura.
+Transferia os registros.
+Confirmava a operação.
+Registrava o resultado.
+
+A recriação utilizava operações equivalentes a:
+
+DROP TABLE IF EXISTS ... CASCADE
+
+Consequência
+
+A execução podia substituir dados anteriormente armazenados nas tabelas LEG_*.
+
+Entretanto, as tabelas definitivas do CENPS não eram o alvo direto dessa operação.
+
+Isso permitia preservar os dados da aplicação durante a transferência inicial.
+
+Limitação
+
+Como as colunas eram criadas como TEXT, as tabelas intermediárias não reproduziam integralmente:
+
+Tipos numéricos.
+Tipos de data.
+Chaves primárias.
+Chaves estrangeiras.
+Restrições de integridade.
+
+Essas características precisariam ser tratadas posteriormente.
+
+10. Verificação dos riscos antes da execução
+
+A inspeção identificou alguns pontos que exigiam atenção.
+
+Configuração da senha PostgreSQL
+
+O script continha uma configuração de senha que poderia não corresponder à autenticação efetiva do PostgreSQL.
+
+Foi necessário considerar a utilização de variáveis de ambiente.
+
+Recriação das tabelas
+
+O uso de DROP TABLE ... CASCADE poderia remover tabelas intermediárias existentes e suas dependências.
+
+Volume de registros
+
+A tabela AGENDA continha aproximadamente:
+
+161.250 registros.
+
+Portanto, a operação precisava considerar o volume de dados e o tempo de execução.
+
+Tratamento de erros
+
+Foi observado que o script possuía tratamento de exceções por tabela.
+
+Isso significava que uma falha em determinada tabela poderia provocar rollback daquela operação sem necessariamente interromper todo o processo.
+
+Consequentemente, uma mensagem final de sucesso deveria ser acompanhada de verificações das contagens.
+
+11. Execução da transferência Firebird → PostgreSQL
+
+Após a inspeção, o script foi executado utilizando o ambiente virtual Python.
+
+Diretório
+
+/home/cenpsdev/projetos/cenps-dev/
+
+Script
+
+migrar_legado_fb3_pg.py
+
+Banco de destino
+
+db_cenps_dev
+
+Configuração
+
+Foi utilizada a variável:
+
+CENPS_DB_NAME=db_cenps_dev
+
+Também foram consideradas as configurações de autenticação PostgreSQL presentes no ambiente.
+
+A execução passou a transferir os dados do Firebird para as tabelas intermediárias.
+
+Durante o processo, você perguntou se os registros estavam sendo enviados para o banco legado PostgreSQL ou diretamente para o banco da aplicação.
+
+Foi esclarecido que o destino era:
+
+db_cenps_dev
+
+Mas os registros estavam sendo inseridos nas tabelas:
+
+LEG_*
+
+Portanto, o banco legado_clips_dev não era o destino dessa execução específica.
+
+12. Conclusão da transferência inicial
+
+O terminal apresentou:
+
+MIGRAÇÃO CONCLUÍDA COM SUCESSO!
+
+Essa mensagem marcou a conclusão da transferência bruta dos dados.
+
+A conversa registrou que as 24 tabelas do Firebird haviam sido representadas no PostgreSQL por tabelas intermediárias.
+
+Resultado
+
+Origem: Firebird.
+
+Destino: db_cenps_dev.
+
+Estrutura utilizada: tabelas LEG_*.
+
+Situação: transferência inicial concluída.
+
+Entretanto, essa operação ainda não representava a atualização definitiva dos dados utilizados pelo CENPS.
+
+O backend continuava consultando as tabelas nativas.
+
+13. Auditoria das tabelas importadas
+
+Após a transferência, foi realizada uma comparação entre as tabelas intermediárias e as tabelas definitivas.
+
+O objetivo era verificar:
+
+Quais tabelas haviam sido importadas.
+Quantos registros estavam disponíveis.
+Quais tabelas já existiam no banco da aplicação.
+Se os dados importados eram mais recentes.
+Se havia diferenças entre os volumes.
+
+Foram utilizadas consultas ao catálogo PostgreSQL e contagens de registros.
+
+A inspeção retornou uma relação de 48 objetos consultados.
+
+Essa relação incluía tabelas intermediárias, tabelas nativas e views.
+
+14. Comparação entre dados legados e dados existentes
+
+A auditoria revelou uma situação importante.
+
+O banco db_cenps_dev já possuía dados em suas tabelas definitivas.
+
+Em alguns casos, o volume de registros era maior que o encontrado no Firebird.
+
+Exemplo: agendamentos
+Origem	Registros
+Firebird / LEG_AGENDA	161.250
+PostgreSQL / agendamentos	161.662
+
+Diferença: 412 registros a mais no PostgreSQL.
+
+Isso indicava que a base da aplicação não era simplesmente uma cópia vazia aguardando a importação.
+
+Ela já continha registros que precisavam ser considerados antes de qualquer substituição.
+
+Outros dados encontrados
+Tabela PostgreSQL	Registros
+agenda_externa	47.879
+agenda_responsaveis	120.910
+agendamentos	161.662
+agendaprimeiroatendimento	16.707
+atendimento_agenda	115.432
+atendimento_familiares	10.944
+atendimentos	5.830
+colaboradores	1.598
+estados	27
+estados_civis	7
+familiares	852
+funcoes	4
+historico_log_agenda	0
+horarios	10
+pacientes	12.432
+salas	15
+status_atendimento	6
+tipo_frequencia	4
+ultima_sessao	5.580
+
+Também foram identificadas views do sistema.
+
+15. Identificação das views PostgreSQL
+
+Entre as views existentes estavam:
+
+View	Registros retornados
+vw_agenda_consolidada	173.373
+vw_agendamento_categoria	161.662
+vw_agendamento_ocupado	146.056
+vw_agendamento_responsavel	120.975
+vw_situacao_pacientes	5.822
+
+Essas estruturas demonstravam que o banco PostgreSQL possuía uma organização diferente da estrutura original do Firebird.
+
+O sistema utilizava tabelas transformadas, relacionamentos e consultas derivadas.
+
+Portanto, não seria correto simplesmente substituir todas as tabelas PostgreSQL pelos dados brutos do Firebird.
+
+16. Discussão sobre a atualização das tabelas definitivas
+
+Após comparar os registros, foi observado que o banco PostgreSQL já possuía uma base populada.
+
+Foi sugerido que talvez não fosse necessário substituir imediatamente os dados existentes.
+
+Entretanto, você esclareceu que desejava realizar a atualização mesmo assim.
+
+O objetivo também era descobrir exatamente quais dados estavam presentes na base importada.
+
+Sua orientação foi:
+
+Quero atualizar com os que trouxemos do firebird, de qualquer forma, pelo menos para descobrir qual é da base de dados que foi importada.
+
+Isso mudou o foco da atividade.
+
+A prioridade passou a ser executar a transformação dos dados legados para as tabelas definitivas.
+
+17. Inspeção das estruturas das tabelas
+
+Antes da atualização, foram examinadas as colunas das tabelas intermediárias e das tabelas nativas.
+
+Entre as estruturas consideradas estavam:
+
+Tabelas intermediárias
+LEG_PACIENTE
+LEG_ATENDIMENTO
+LEG_AGENDA
+Tabelas definitivas
+pacientes
+atendimentos
+agendamentos
+
+O objetivo era identificar os campos correspondentes.
+
+Por exemplo, a tabela LEG_PACIENTE possuía campos da estrutura original do Firebird.
+
+Já a tabela pacientes utilizava nomes e tipos adaptados ao modelo do CENPS.
+
+Essa diferença exigia transformação dos valores.
+
+18. Primeira proposta de atualização direta
+
+Foi sugerido começar pela tabela de pacientes.
+
+A ideia era utilizar os dados de:
+
+LEG_PACIENTE
+
+Para atualizar:
+
+pacientes
+
+Foi considerada a utilização de:
+
+ON CONFLICT (id) DO UPDATE
+
+Esse recurso do PostgreSQL permite atualizar registros existentes e inserir registros ausentes.
+
+Entretanto, a abordagem ainda dependia de confirmar:
+
+Correspondência dos campos.
+Tipos de dados.
+Restrições de unicidade.
+Relacionamentos.
+Regras de transformação.
+
+A proposta inicial foi começar por pacientes e validar o resultado antes de avançar para as demais tabelas.
+
+19. Decisão de executar a atualização completa
+
+Você rejeitou a estratégia de atualizar uma tabela por vez.
+
+A orientação foi:
+
+não, vamos carregar tudo de uma vez, e vai dar certo.
+
+Em seguida, reforçou:
+
+Não vamos demorar, quero fazer tudo de uma vez, se quebrar, temos tudo pra refazer depois.
+
+Diante dessa decisão, foi preparado um procedimento SQL para atualizar diferentes tabelas em uma única transação.
+
+A proposta considerava:
+
+Pacientes.
+Atendimentos.
+Agendamentos.
+Dependências entre tabelas.
+Atualização de registros existentes.
+Inserção de registros ausentes.
+
+O procedimento utilizava:
+
+BEGIN
+
+COMMIT
+
+E a configuração:
+
+ON_ERROR_STOP=1
+
+A intenção era permitir rollback em caso de erro.
+
+20. Identificação de um problema na estratégia proposta
+
+Antes de prosseguir, você questionou a abordagem.
+
+O problema não era apenas a ordem de inserção dos dados.
+
+A migração do CENPS possuía regras específicas que já estavam implementadas nos scripts existentes.
+
+Você observou:
+
+acho que não sabe o que está fazendo.
+
+E esclareceu:
+
+existem scripts que fazem tudo isso, porque não está usando?
+
+A crítica foi tecnicamente relevante.
+
+Uma migração desse tipo não pode ser reconstruída com segurança apenas comparando nomes de colunas.
+
+O sistema possuía transformações específicas relacionadas a:
+
+Identificadores.
+Datas.
+Prontuários.
+Agendamentos.
+Colaboradores.
+Senhas.
+Relacionamentos.
+Restrições.
+Valores ausentes.
+Normalização de dados.
+
+Essas regras precisavam ser preservadas.
+
+A partir desse momento, a prioridade passou a ser localizar e compreender os scripts originais de migração, em vez de improvisar uma nova transformação SQL.
+
+21. Investigação dos scripts existentes
+
+Foi realizada uma busca pelos scripts de migração e ETL presentes no projeto.
+
+O diretório investigado foi:
+
+/home/cenpsdev/projetos/cenps-dev/
+
+Também foram examinados arquivos históricos.
+
+Entre os diretórios relevantes estava:
+
+/home/cenpsdev/projetos/cenps-dev/bkp/scripts/
+
+Foram identificados arquivos como:
+
+etl_para_db_cenps.py
+migrar_legado_20261218.py
+migrar_legado_final.py
+criar_novo_db_20261218.py
+criar_novo_db_cenps.py
+
+Também foram consideradas cópias históricas com padrões como:
+
+*.bkp_*
+
+O objetivo era identificar qual script representava a versão mais recente e completa da transformação.
+
+22. Análise do script etl_para_db_cenps.py
+
+Foi identificado o arquivo:
+
+bkp/scripts/etl_para_db_cenps.py
+
+O script apareceu como um possível responsável pela transformação dos dados legados para as tabelas utilizadas pela aplicação.
+
+Foi proposta a inspeção de seu conteúdo para confirmar:
+
+Banco de origem.
+Banco de destino.
+Regras de transformação.
+Tabelas processadas.
+Dependências.
+Configurações de conexão.
+
+Essa investigação era necessária antes de decidir qual script executar.
+
+O documento não registra, nesse ponto, a conclusão de uma execução completa desse ETL.
+
+23. Análise do script criar_novo_db_20261218.py
+
+Um dos scripts mais importantes identificados foi:
+
+criar_novo_db_20261218.py
+
+Esse arquivo continha rotinas de transformação do banco legado PostgreSQL para o banco estruturado do CENPS.
+
+Configuração original
+
+Banco de origem:
+
+legado_clips_20261218
+
+Banco de destino:
+
+novo_db_cenps_20261218
+
+Esses nomes correspondiam à instalação anterior.
+
+Portanto, não poderiam ser utilizados diretamente no novo ambiente sem revisar as configurações.
+
+Operação relevante
+
+Foi identificado que o script utilizava:
+
+TRUNCATE ... RESTART IDENTITY CASCADE
+
+Essa operação remove os registros das tabelas de destino e reinicia sequências de identificadores.
+
+Consequentemente, sua execução poderia substituir integralmente os dados existentes.
+
+Esse comportamento exigia atenção especial porque o banco db_cenps_dev já continha registros.
+
+24. Regras de transformação dos pacientes
+
+Foi identificada a função:
+
+migrar_pacientes
+
+Essa rotina tratava os dados de pacientes durante a transferência.
+
+Entre os comportamentos identificados estavam:
+
+Tratamento do campo PACPRONTUARIO.
+Ignorar registros com prontuário nulo ou vazio.
+Conversão de campos.
+Tratamento de exceções.
+Normalização de informações.
+
+Também foi identificado que determinadas falhas de conversão podiam resultar na atribuição de valores nulos a campos como:
+
+prontuario
+prontuario_hc
+data_nasc
+data_inclusao
+
+Esse comportamento precisava ser considerado porque poderia alterar informações durante a migração.
+
+25. Regras de transformação dos agendamentos
+
+Foi identificada a função:
+
+migrar_agendamentos
+
+Essa rotina tratava relacionamentos utilizados pelo sistema de agendamento.
+
+Entre os campos considerados estavam:
+
+horario_id
+sala_id
+
+Foi identificado um mecanismo de fallback para situações em que determinados identificadores estivessem ausentes ou inválidos.
+
+Nesses casos, o script poderia utilizar o primeiro identificador válido encontrado.
+
+Risco identificado
+
+Esse comportamento permitia concluir determinadas inserções, mas também podia mascarar problemas de integridade na origem.
+
+Por exemplo, um agendamento com referência inválida poderia acabar associado a um horário ou sala diferente do original.
+
+Por isso, o fallback precisava ser compreendido antes da execução definitiva.
+
+26. Regras de transformação dos colaboradores
+
+Foi identificada a função:
+
+migrar_colaboradores
+
+Essa rotina tratava informações de colaboradores, incluindo senhas.
+
+O script utilizava:
+
+bcrypt
+
+Foi identificado que as senhas eram novamente transformadas em hashes durante a migração.
+
+Também havia tratamento para:
+
+Limitação de 72 bytes.
+Senhas vazias.
+Valor padrão de fallback.
+
+O valor de fallback identificado era:
+
+123456
+
+Esse comportamento merece atenção porque pode alterar credenciais durante a atualização.
+
+Além disso, a repetição da migração poderia gerar novos hashes para os mesmos valores.
+
+27. Normalização dos status de atendimento
+
+Foi identificada a função:
+
+migrar_status_atendimento
+
+Ela realizava normalização de valores textuais.
+
+Um exemplo encontrado foi a conversão de:
+
+Em andamento
+
+Para:
+
+Em Andamento
+
+Embora pareça uma alteração simples, esse tipo de normalização é importante quando a aplicação depende de valores padronizados.
+
+Diferenças de capitalização podem provocar problemas em filtros, consultas e validações.
+
+28. Tratamento de estruturas legadas
+
+Também foi examinada a rotina:
+
+migrar_schema_legado
+
+Foi identificada uma diferença entre versões do script.
+
+Uma delas verificava a existência da tabela:
+
+agendaprimeiroatendimento
+
+Antes de executar uma consulta envolvendo:
+
+::regclass
+
+Essa verificação evitava falhas quando o banco ainda não possuía determinada estrutura.
+
+A diferença demonstrou a importância de identificar corretamente qual versão do script deveria ser utilizada.
+
+29. Outras questões identificadas nos scripts
+
+A análise também destacou pontos que precisariam ser verificados antes da migração definitiva.
+
+Tipos de dados
+
+As tabelas LEG_* armazenavam os valores como texto.
+
+Os scripts de transformação precisariam converter esses valores para os tipos utilizados pelo CENPS.
+
+Integridade referencial
+
+As inserções precisariam respeitar as dependências entre tabelas.
+
+Sequências PostgreSQL
+
+A utilização de identificadores explícitos poderia exigir o reajuste das sequências após a importação.
+
+Codificação
+
+Era necessário preservar corretamente os caracteres provenientes do Firebird.
+
+Registros ausentes
+
+As regras de tratamento de valores nulos e inválidos precisariam ser mantidas.
+
+Substituição de dados
+
+Operações como TRUNCATE exigiam confirmação do banco de destino e disponibilidade de backup.
+
+30. Discussão sobre os scripts auxiliares
+
+Durante a investigação, também foram examinados scripts relacionados à documentação e ao backup.
+
+Entre eles:
+
+bkp_projeto_cenps.sh
+gerar_contexto_ia.sh
+gerar_mapa_codigo.sh
+
+Foram identificados possíveis problemas de cobertura de arquivos e diretórios nos procedimentos de backup.
+
+Entretanto, você esclareceu que não desejava otimizar esses componentes naquele momento.
+
+A orientação foi:
+
+não estamos buscando otimizar nada disso
+
+O foco deveria permanecer exclusivamente na migração dos dados.
+
+Portanto, a revisão dos scripts auxiliares foi interrompida como prioridade.
+
+31. Retomada do objetivo principal
+
+Após essa discussão, o objetivo foi reafirmado.
+
+Era necessário executar a migração do Firebird para o banco PostgreSQL utilizado pelo CENPS.
+
+Entretanto, a execução deveria utilizar os scripts existentes, preservando suas regras de negócio.
+
+O fluxo completo envolvia três estruturas diferentes:
+
+Origem
+
+Firebird:
+
+legado_novo_20260921_20261218_171037.fdb
+
+Dados intermediários
+
+PostgreSQL:
+
+LEG_*
+
+Destino definitivo
+
+PostgreSQL:
+
+db_cenps_dev
+
+Tabelas nativas como:
+
+pacientes
+atendimentos
+agendamentos
+colaboradores
+
+A primeira transferência já havia sido concluída.
+
+A transformação para as tabelas definitivas ainda precisava ser executada com o script adequado.
+
+32. Inventário dos arquivos e diretórios envolvidos
+Diretórios
+Caminho	Finalidade
+/home/cenpsdev/projetos/cenps-dev/	Projeto principal
+/home/cenpsdev/projetos/cenps-dev/firebird/	Banco Firebird
+/home/cenpsdev/projetos/cenps-dev/venv/	Ambiente Python
+/home/cenpsdev/projetos/cenps-dev/bkp/scripts/	Scripts históricos e auxiliares
+/home/cenpsdev/backups/	Backups PostgreSQL
+Scripts
+Arquivo	Papel na etapa
+migrar_legado_fb3_pg.py	Importação bruta Firebird → PostgreSQL
+migrar_legado_20261218.py	Migração legada
+migrar_legado_final.py	Implementação alternativa da migração
+criar_novo_db_20261218.py	Transformação para o banco estruturado
+criar_novo_db_cenps.py	Versão anterior da transformação
+etl_para_db_cenps.py	ETL identificado nos arquivos históricos
+bkp_projeto_cenps.sh	Backup do projeto
+gerar_contexto_ia.sh	Geração de contexto técnico
+gerar_mapa_codigo.sh	Mapeamento do código
+Bancos
+legado_clips_dev
+db_cenps_dev
+legado_clips_20261218
+novo_db_cenps_20261218
+
+Os dois últimos eram referências utilizadas nos scripts anteriores e não deveriam ser confundidos com os bancos do novo ambiente.
+
+33. Resultado consolidado da Parte 6
+Atividade	Resultado
+Identificação da origem Firebird	Concluída
+Identificação do banco PostgreSQL de destino	Concluída
+Tentativa inicial de backup	Apresentou erros de nome e autenticação
+Investigação das configurações PostgreSQL	Realizada
+Identificação dos scripts de migração	Realizada
+Criação do script migrar_legado_fb3_pg.py	Concluída
+Inspeção do funcionamento do script	Concluída
+Transferência Firebird → tabelas LEG_*	Concluída com sucesso
+Auditoria das tabelas importadas	Realizada
+Comparação com as tabelas nativas	Realizada
+Identificação de diferenças nas contagens	Concluída
+Inspeção das estruturas das tabelas	Realizada
+Proposta de atualização SQL direta	Elaborada
+Execução confirmada dessa atualização direta	Não demonstrada
+Identificação dos scripts originais de ETL	Realizada
+Análise de regras de transformação	Realizada
+Identificação de riscos em criar_novo_db_20261218.py	Concluída
+Atualização definitiva das tabelas nativas	Não confirmada
+Validação final da aplicação com dados transformados	Não confirmada
+34. Conclusão geral
+
+A Parte 6 realizou um avanço importante na atualização do CENPS.
+
+O banco Firebird, disponibilizado pelo container fb3-cenps, foi utilizado como origem para uma transferência de dados ao PostgreSQL.
+
+Foi criado e executado o script:
+
+migrar_legado_fb3_pg.py
+
+A execução terminou com a mensagem:
+
+MIGRAÇÃO CONCLUÍDA COM SUCESSO!
+
+Os dados foram transferidos para o banco:
+
+db_cenps_dev
+
+Utilizando tabelas intermediárias com prefixo:
+
+LEG_*
+
+A auditoria posterior demonstrou que o banco da aplicação já continha registros em suas tabelas definitivas, inclusive com quantidades superiores às existentes na base Firebird em alguns casos.
+
+Essa constatação tornou necessária uma análise cuidadosa antes de substituir os dados.
+
+Durante a tentativa de avançar para a atualização definitiva, foi identificado que o projeto já possuía scripts especializados para realizar as transformações.
+
+Esses scripts tratavam aspectos que não poderiam ser reproduzidos corretamente por uma simples cópia de registros, incluindo:
+
+Conversões de tipos.
+Relacionamentos.
+Prontuários.
+Datas.
+Agendamentos.
+Colaboradores.
+Senhas.
+Normalização de valores.
+Regras de integridade.
+
+O principal aprendizado técnico foi que a migração possuía duas etapas distintas: a transferência bruta dos dados e sua transformação para o modelo utilizado pelo CENPS.
+
+A primeira foi concluída com sucesso.
+
+A segunda foi investigada, mas sua execução definitiva não ficou demonstrada no documento.
+
+Situação ao encerramento
+
+Concluído:
+
+Acesso ao Firebird.
+Extração dos dados.
+Transferência para PostgreSQL.
+Criação das tabelas LEG_*.
+Comparação inicial dos registros.
+Identificação dos scripts de transformação.
+
+Pendente:
+
+Selecionar a versão correta do script ETL.
+Adaptar suas configurações aos bancos legado_clips_dev e db_cenps_dev.
+Executar a transformação completa.
+Verificar as contagens e os relacionamentos.
+Validar os dados definitivos pela aplicação.
+
+Assim, a Parte 6 termina com a importação intermediária bem-sucedida e com a necessidade de concluir a transformação dos dados utilizando os scripts originais do CENPS.

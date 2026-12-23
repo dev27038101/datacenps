@@ -1,0 +1,563 @@
+Parte 3. Configuração de rede e disponibilização do CENPS para outros computadores
+
+Documento de origem: chat.txt
+Trecho considerado: aproximadamente linhas 2.963 a 3.899.
+Resultado: implantação concluída com sucesso, incluindo acesso pela rede e autenticação.
+
+
+1. Objetivo e situação inicial
+
+O trabalho começou quando você decidiu interromper temporariamente a investigação do backup e priorizar a disponibilização do CENPS na rede.
+
+A aplicação já funcionava em uma máquina virtual, mas precisava ser acessada por outros computadores.
+
+O objetivo era permitir testes por outras pessoas, sem transformar o ambiente em um servidor definitivo de produção.
+
+Ambiente existente
+Componente	Identificação
+Máquina virtual	sol
+Usuário Linux	battah
+Virtualizador	VirtualBox
+Diretório principal	/home/battah/Documentos/projetos/cenps/
+Backend	FastAPI / Uvicorn
+Frontend	React / Vite
+Banco	PostgreSQL nativo
+Banco utilizado	novo_db_cenps_20261218
+
+A necessidade principal era tornar os serviços acessíveis pela rede local, mantendo o funcionamento já obtido.
+
+2. Avaliação das alternativas de rede
+
+Inicialmente, foi considerada a utilização do modo bridge no VirtualBox.
+
+Foram analisadas três alternativas.
+
+2.1. Bridge
+
+Nesse modo, a máquina virtual recebe um endereço IP diretamente da rede local.
+
+Isso permitiria acessar o CENPS utilizando o endereço da própria máquina virtual.
+
+Entretanto, foi identificado que redes institucionais poderiam restringir essa configuração, especialmente em conexões Wi-Fi.
+
+2.2. NAT com redirecionamento de portas
+
+Essa alternativa permitiria manter a configuração NAT do VirtualBox e utilizar o endereço IP do computador hospedeiro.
+
+As conexões recebidas pelo hospedeiro seriam encaminhadas para a máquina virtual.
+
+Essa foi a alternativa adotada para os testes.
+
+2.3. Proxy reverso ou túnel
+
+Também foi mencionada a possibilidade de utilizar um serviço intermediário.
+
+Entretanto, essa solução foi considerada desnecessária para o objetivo imediato.
+
+3. Identificação da configuração de rede da máquina virtual
+
+Foi executado o comando:
+
+ip -br addr
+
+O resultado identificou a interface:
+
+enp0s3
+
+Com endereço:
+
+10.0.2.15/24
+
+Esse endereço confirmou que a máquina virtual estava utilizando a rede NAT padrão do VirtualBox.
+
+A consequência era que outros computadores não poderiam simplesmente utilizar esse IP para acessar o CENPS.
+
+Seria necessário encaminhar as conexões pelo computador hospedeiro.
+
+4. Definição dos endereços e portas
+
+Foi utilizado o seguinte endereço IP do computador hospedeiro:
+
+192.168.27.83
+
+As portas da aplicação eram:
+
+Componente	Porta	Endereço utilizado
+Backend	8000	http://192.168.27.83:8000
+Frontend	5173	http://192.168.27.83:5173
+PostgreSQL	5432	Acesso interno, sem encaminhamento externo
+
+O VirtualBox deveria encaminhar:
+
+Porta 8000 do hospedeiro para a porta 8000 da máquina virtual.
+Porta 5173 do hospedeiro para a porta 5173 da máquina virtual.
+
+A porta 5432 não precisava ser disponibilizada pela rede, porque o backend já acessava o PostgreSQL localmente.
+
+5. Inicialização do PostgreSQL
+
+Como a máquina virtual havia acabado de ser iniciada, nenhum componente da aplicação estava em execução.
+
+Foi necessário iniciar os serviços na ordem adequada.
+
+Primeiro, foi verificado o PostgreSQL utilizando:
+
+sudo systemctl status postgresql --no-pager
+
+O banco esperado era:
+
+novo_db_cenps_20261218
+
+A finalidade dessa verificação era garantir que o backend encontraria o banco disponível ao iniciar.
+
+6. Inicialização do backend para acesso externo
+
+O backend estava localizado em:
+
+/home/battah/Documentos/projetos/cenps/
+
+O arquivo utilizado era:
+
+main_beta.py
+
+O ambiente Python estava em:
+
+/home/battah/Documentos/projetos/cenps/venv/
+
+A inicialização foi realizada com Uvicorn, utilizando:
+
+uvicorn main_beta:app --host 0.0.0.0 --port 8000
+
+Importância da alteração
+
+Anteriormente, o backend podia ser iniciado utilizando 127.0.0.1, restringindo o acesso à própria máquina virtual.
+
+Com o parâmetro:
+
+--host 0.0.0.0
+
+O serviço passou a aceitar conexões pelas interfaces de rede disponíveis.
+
+Isso era indispensável para funcionar com o redirecionamento de portas do VirtualBox.
+
+7. Inicialização do frontend para acesso externo
+
+O frontend estava localizado em:
+
+/home/battah/Documentos/projetos/cenps/frontend/
+
+Foi utilizado o Vite, com a configuração:
+
+VITE_API_URL=http://192.168.27.83:8000
+
+A inicialização utilizou:
+
+npm run dev -- --host 0.0.0.0 --port 5173
+
+Com isso, o frontend passou a disponibilizar a interface na porta 5173.
+
+O endereço utilizado pelos navegadores era:
+
+http://192.168.27.83:5173/
+
+Por que foi necessário alterar VITE_API_URL?
+
+Quando o frontend utiliza:
+
+http://localhost:8000
+
+O navegador interpreta localhost como o computador no qual está sendo executado.
+
+Portanto, se outra pessoa acessasse o frontend a partir de um notebook, o navegador tentaria encontrar a API nesse notebook.
+
+Ao utilizar:
+
+http://192.168.27.83:8000
+
+As requisições passaram a ser direcionadas ao computador hospedeiro, que encaminhava a comunicação para a máquina virtual.
+
+8. Identificação do erro de login
+
+Após disponibilizar os serviços, surgiu um problema durante a autenticação.
+
+A interface carregava, mas o login apresentava:
+
+Network Error
+
+Inicialmente, foram consideradas diferentes possibilidades:
+
+Erro no endereço da API.
+Falha no encaminhamento de portas.
+Bloqueio de firewall.
+Problema de comunicação com o backend.
+Configuração incorreta de CORS.
+
+Foram orientadas verificações com:
+
+curl
+Ferramentas de desenvolvimento do navegador.
+Inspeção das requisições HTTP.
+Verificação das configurações do FastAPI.
+
+O objetivo era identificar exatamente em qual etapa a comunicação falhava.
+
+9. Identificação da verdadeira causa: CORS
+
+A investigação avançou quando foram apresentados os erros registrados no navegador.
+
+Uma das mensagens era:
+
+Access to XMLHttpRequest at 'http://192.168.27.83:8000/auth/login' from origin 'http://192.168.27.83:5173' has been blocked by CORS policy.
+
+Também apareceu:
+
+No 'Access-Control-Allow-Origin' header is present on the requested resource.
+
+E ainda:
+
+POST http://192.168.27.83:8000/auth/login net::ERR_FAILED 200 (OK)
+
+Interpretação do resultado
+
+Essa combinação de mensagens foi decisiva.
+
+A requisição estava chegando ao backend, que retornava uma resposta HTTP 200 OK.
+
+Entretanto, o navegador bloqueava o acesso à resposta porque o servidor não enviava o cabeçalho CORS necessário.
+
+Portanto, o problema não estava na indisponibilidade do backend.
+
+A comunicação pela rede funcionava, mas o navegador impedia que o frontend utilizasse a resposta da autenticação.
+
+10. Identificação dos arquivos envolvidos
+
+A requisição de autenticação passava pelos seguintes componentes do frontend:
+
+AuthContext.tsx
+
+O erro apontava para:
+
+AuthContext.tsx:101
+
+Também foi identificado:
+
+Login.tsx:32
+
+Esses arquivos participavam do processo de login.
+
+Entretanto, a correção necessária não estava nesses componentes.
+
+O problema foi localizado na configuração do middleware CORS do backend.
+
+Arquivo responsável
+
+/home/battah/Documentos/projetos/cenps/main_beta.py
+
+A configuração relevante utilizava:
+
+CORSMiddleware
+
+E a propriedade:
+
+allow_origins
+
+11. Primeira proposta de correção do CORS
+
+Inicialmente, foi considerada a inclusão explícita do endereço do frontend na lista de origens permitidas.
+
+A origem necessária era:
+
+http://192.168.27.83:5173
+
+A configuração deveria permitir que o navegador acessasse a API a partir desse endereço.
+
+Foi realizada uma inspeção do código utilizando grep, procurando:
+
+CORSMiddleware
+allow_origins
+
+A configuração estava próxima da linha 407 do arquivo main_beta.py.
+
+Entretanto, surgiu uma questão importante: o endereço IP poderia mudar.
+
+Nesse caso, seria necessário editar novamente a lista de origens autorizadas.
+
+Por isso, foi considerada uma solução mais flexível.
+
+12. Solução adotada: allow_origin_regex
+
+A solução definitiva dessa etapa foi substituir a lista fixa de origens por uma expressão regular.
+
+Em vez de autorizar somente um endereço específico, a configuração passou a aceitar origens HTTP com endereços privados de rede.
+
+A propriedade utilizada foi:
+
+allow_origin_regex
+
+Endereços contemplados
+
+A expressão regular foi preparada para aceitar:
+
+localhost
+127.0.0.1
+Endereços 192.168.x.x
+Endereços 10.x.x.x
+Endereços 172.16.x.x até 172.31.x.x
+
+Também permitia diferentes portas HTTP.
+
+Essa abordagem era adequada ao objetivo de desenvolvimento porque evitava modificar o backend sempre que o endereço IP da rede mudasse.
+
+A alteração foi realizada diretamente no arquivo main_beta.py.
+
+13. Preservação do arquivo original
+
+Antes de modificar o backend, foi preparado um procedimento para preservar a versão anterior.
+
+Arquivo original:
+
+/home/battah/Documentos/projetos/cenps/main_beta.py
+
+Padrão da cópia:
+
+main_beta.py.bak_AAAAMMDD_HHMMSS
+
+O comando proposto utilizava cp e acrescentava um identificador de data e hora ao nome da cópia.
+
+Isso permitiria recuperar a configuração anterior caso a alteração provocasse algum problema.
+
+Na sequência, foi utilizado Python para localizar a configuração antiga e substituí-la pela expressão regular.
+
+14. Aplicação e confirmação da alteração
+
+A primeira tentativa de edição foi seguida por uma execução mais direta do procedimento Python.
+
+Foi utilizado o módulo:
+
+pathlib
+
+E o módulo:
+
+re
+
+O procedimento:
+
+Abriu o arquivo main_beta.py.
+Localizou a configuração allow_origins.
+Substituiu essa configuração por allow_origin_regex.
+Gravou o arquivo modificado.
+Verificou se a substituição havia encontrado exatamente um bloco.
+
+Depois, foi executada uma verificação com grep.
+
+Resultado registrado
+
+A saída confirmou:
+
+407: allow_origin_regex=...
+
+Portanto, a alteração estava efetivamente presente na linha 407 do arquivo.
+
+Essa confirmação é importante porque demonstra que a correção não ficou apenas como sugestão: ela foi aplicada e verificada no código.
+
+15. Reinicialização do backend
+
+Após modificar o código, foi necessário reiniciar o Uvicorn.
+
+O procedimento consistiu em:
+
+Interromper o processo anterior.
+Iniciar novamente main_beta:app.
+Verificar a inicialização.
+Confirmar que o backend estava ouvindo na porta 8000.
+
+A execução apresentou:
+
+INFO: Started server process [4542]
+
+INFO: Waiting for application startup.
+
+INFO: Application startup complete.
+
+INFO: Uvicorn running on http://0.0.0.0:8000
+
+Essas mensagens confirmaram que o backend iniciou corretamente após a alteração.
+
+Não houve erro de sintaxe impedindo a execução.
+
+16. Teste final de autenticação
+
+Após reiniciar o backend, foi orientado um novo teste pelo navegador.
+
+Endereço:
+
+http://192.168.27.83:5173/
+
+Também foi recomendado utilizar:
+
+Ctrl+Shift+R
+
+Isso forçaria o navegador a atualizar os recursos da página, reduzindo a possibilidade de utilizar conteúdo antigo em cache.
+
+O objetivo era confirmar que:
+
+O frontend carregava.
+A requisição de login chegava ao backend.
+O navegador aceitava a resposta HTTP.
+O erro de CORS havia desaparecido.
+A autenticação funcionava normalmente.
+Resultado confirmado pelo usuário
+
+Após o procedimento, você informou:
+
+tudo certo, só sucesso, mas a grande questão agora é:
+
+Essa confirmação encerrou a configuração da rede com sucesso.
+
+O problema de autenticação havia sido solucionado, e a aplicação estava disponível para os testes pretendidos.
+
+17. Discussão sobre a futura implantação em produção
+
+Depois de confirmar o funcionamento, a conversa avançou para questões de arquitetura.
+
+Você perguntou se Debian ou Ubuntu seriam adequados para executar o CENPS permanentemente.
+
+Também esclareceu que o servidor definitivo não seria uma máquina virtual.
+
+Foram discutidas as diferenças entre:
+
+Ambiente virtualizado de desenvolvimento.
+Servidor físico dedicado.
+Serviços executados em modo de desenvolvimento.
+Serviços preparados para produção.
+Recomendações abordadas
+
+Sistema operacional
+
+Debian Stable ou Ubuntu Server LTS foram considerados opções adequadas.
+
+Backend
+
+Foi destacada a diferença entre utilizar Uvicorn durante o desenvolvimento e preparar um serviço permanente para produção.
+
+Frontend
+
+Foi abordada a necessidade de substituir o servidor de desenvolvimento Vite por uma distribuição apropriada para produção.
+
+PostgreSQL
+
+Foi reforçada a recomendação de não expor a porta 5432 diretamente à rede.
+
+CORS
+
+Também foi explicado que a expressão regular ampla, adequada aos testes, deveria ser restringida em produção.
+
+Isso porque ela autorizava origens de diferentes endereços privados, incluindo outros dispositivos da rede.
+
+Decisão
+
+Você decidiu não executar essas alterações naquele momento.
+
+A configuração de produção ficou como uma atividade futura.
+
+Isso não representava uma pendência da implantação de desenvolvimento, que já havia alcançado seu objetivo.
+
+18. Orientações para continuidade do projeto
+
+Na parte final desse segmento, também foram discutidas formas de preservar o contexto técnico do trabalho entre conversas.
+
+Foi sugerido utilizar um registro resumido de continuidade, contendo:
+
+Arquitetura do ambiente.
+Sistema operacional.
+Endereços IP.
+Bancos utilizados.
+Portas.
+Arquivos modificados.
+Decisões tomadas.
+Próxima atividade.
+
+Foi mencionado como exemplo:
+
+docs/handoff.md
+
+Também foi recomendado manter separados os assuntos relacionados a:
+
+Infraestrutura e implantação.
+Migração de dados e PostgreSQL.
+Desenvolvimento da interface.
+
+Essas orientações eram organizacionais e não exigiram novas modificações na aplicação.
+
+19. Inventário técnico da Parte 3A
+Arquivos
+Arquivo	Finalidade
+main_beta.py	Backend FastAPI e configuração CORS
+main_beta.py.bak_AAAAMMDD_HHMMSS	Padrão de cópia de segurança do backend
+AuthContext.tsx	Gerenciamento da autenticação no frontend
+Login.tsx	Formulário de login
+client.ts	Configuração de comunicação com a API
+.env	Configurações de ambiente
+docs/handoff.md	Exemplo de documento sugerido para continuidade
+Diretórios
+Diretório	Finalidade
+/home/battah/Documentos/projetos/cenps/	Projeto principal
+/home/battah/Documentos/projetos/cenps/frontend/	Frontend
+/home/battah/Documentos/projetos/cenps/venv/	Ambiente Python
+/home/battah/Documentos/projetos/cenps/frontend/src/	Código-fonte do frontend
+Configurações
+Configuração	Valor
+IP da máquina virtual	10.0.2.15
+Interface da máquina virtual	enp0s3
+IP do hospedeiro	192.168.27.83
+Porta do backend	8000
+Porta do frontend	5173
+Porta PostgreSQL	5432
+Banco utilizado	novo_db_cenps_20261218
+Aplicação FastAPI	main_beta:app
+Host de execução	0.0.0.0
+Variável da API	VITE_API_URL
+Middleware	CORSMiddleware
+Configuração corrigida	allow_origin_regex
+20. Resultado consolidado da Parte 3A
+Atividade	Resultado
+Avaliação das alternativas de rede	Concluída
+Identificação da configuração NAT	Concluída
+Identificação do IP da máquina virtual	Concluída
+Identificação do IP do hospedeiro	Concluída
+Definição do redirecionamento de portas	Concluída
+Inicialização do PostgreSQL	Concluída
+Inicialização do backend para acesso pela rede	Concluída
+Inicialização do frontend para acesso pela rede	Concluída
+Configuração de VITE_API_URL	Concluída
+Identificação do erro de autenticação	Concluída
+Diagnóstico do bloqueio CORS	Concluído
+Identificação da configuração em main_beta.py	Concluída
+Substituição por allow_origin_regex	Executada e confirmada
+Reinicialização do Uvicorn	Concluída com sucesso
+Teste final de funcionamento	Sucesso confirmado pelo usuário
+Preparação para produção	Discutida e adiada por decisão do usuário
+21. Conclusão geral da Parte 3A
+
+Esta etapa foi concluída com sucesso.
+
+O CENPS, anteriormente acessível apenas no ambiente local da máquina virtual, passou a funcionar pela rede utilizando o endereço do computador hospedeiro.
+
+A configuração utilizou o NAT do VirtualBox, com encaminhamento das portas 8000 e 5173.
+
+O backend FastAPI e o frontend Vite foram configurados para aceitar conexões externas, e a variável VITE_API_URL foi ajustada para utilizar o endereço 192.168.27.83.
+
+Durante os testes, foi identificado um problema de CORS que impedia o navegador de utilizar a resposta da autenticação, embora o backend estivesse respondendo às requisições.
+
+A solução foi modificar o arquivo main_beta.py, substituindo a configuração fixa allow_origins por allow_origin_regex.
+
+A alteração foi aplicada, verificada na linha 407 e seguida da reinicialização bem-sucedida do Uvicorn.
+
+O resultado final foi confirmado expressamente por você:
+
+tudo certo, só sucesso
+
+Portanto, não devem ser registradas pendências de funcionamento da rede ou da autenticação ao final dessa etapa.
+
+As recomendações para produção constituem um trabalho futuro, distinto da implantação de desenvolvimento concluída.
+
